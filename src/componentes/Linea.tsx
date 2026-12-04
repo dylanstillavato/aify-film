@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
-import { ajustarZoomATodo, colocar, cortarEn, importar, seleccionar } from '../acciones';
+import { ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
 
 const CAB = 156;
-const ALTO = { video: 68, audio: 52 } as const;
+const ALTO = { video: 68, audio: 52, texto: 46 } as const;
 const REGLA = 28;
 const BORDE = 7;
 
@@ -48,7 +48,7 @@ function limitar(p: Proyecto, a: Arrastre, dx: number) {
   for (const c of p.clips) {
     if (!a.ids.has(c.id)) continue;
     const m = p.medios[c.medio];
-    const fija = m?.tipo === 'imagen';
+    const fija = !m || m.tipo === 'imagen'; // fotos y textos se estiran sin límite
     if (a.tipo === 'mover') dx = Math.max(dx, -c.start);
     else if (a.tipo === 'izq') {
       dx = Math.max(dx, -c.start);
@@ -228,13 +228,14 @@ export function Linea() {
 
   // ── Soltar medios (desde la biblioteca o desde el Finder) ──────
   const sobreCarril = (e: React.DragEvent, pista: Pista) => {
-    const id = e.dataTransfer.types.includes('x-medio');
+    if (pista.tipo === 'texto') return;
+    const id = e.dataTransfer.types.includes('x-medio') || e.dataTransfer.types.includes('x-ruta');
     const archivos = e.dataTransfer.types.includes('Files');
     if (!id && !archivos) return;
     e.preventDefault();
     const medioId = (window as any).__arrastrandoMedio as string | undefined;
     const m: Medio | undefined = medioId ? proyecto.medios[medioId] : undefined;
-    const dur = m ? m.duracion : 5;
+    const dur = m ? m.duracion : (window as any).__arrastrandoDur || 3;
     let t = tiempoDe(e.clientX);
     const tp = pegar(t, new Set());
     const te = pegar(t + dur, new Set()) - dur;
@@ -245,6 +246,11 @@ export function Linea() {
     e.preventDefault();
     const f = fantasma;
     setFantasma(null);
+    const ruta = e.dataTransfer.getData('x-ruta');
+    if (ruta) {
+      colocarRuta(ruta, pista.id, f ? f.t : tiempoDe(e.clientX));
+      return;
+    }
     const id = e.dataTransfer.getData('x-medio');
     if (id) {
       colocar(id, pista.id, f ? f.t : tiempoDe(e.clientX));
@@ -312,7 +318,7 @@ export function Linea() {
                       alto={ALTO[pista.tipo]}
                       seleccionado={sel.has(c.id)}
                       tipo={pista.tipo}
-                      apagado={pista.tipo === 'video' ? !!pista.oculta : !!pista.muda}
+                      apagado={pista.tipo === 'audio' ? !!pista.muda : !!pista.oculta}
                       onPointerDown={(e) => alPulsarClip(e, c, pista)}
                     />
                   ))}
@@ -333,7 +339,7 @@ function CabeceraPista({ pista }: { pista: Pista }) {
     <div className={`cab cab-${pista.tipo}`}>
       <span className="cab-nombre">{pista.nombre}</span>
       <div className="cab-botones">
-        {pista.tipo === 'video' ? (
+        {pista.tipo !== 'audio' ? (
           <button className={pista.oculta ? 'apagado' : ''} title={pista.oculta ? 'Mostrar pista' : 'Ocultar pista'} onClick={() => cambiarPista({ oculta: !pista.oculta })}>
             <Icono n={pista.oculta ? 'ojoNo' : 'ojo'} t={14} />
           </button>
@@ -357,7 +363,7 @@ const ClipVista = memo(function ClipVista(props: {
   zoom: number;
   alto: number;
   seleccionado: boolean;
-  tipo: 'video' | 'audio';
+  tipo: 'video' | 'audio' | 'texto';
   apagado: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
 }) {
@@ -369,12 +375,20 @@ const ClipVista = memo(function ClipVista(props: {
       className={`clip clip-${tipo}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
       onPointerDown={props.onPointerDown}
-      title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(c.in + c.dur)}` : ''}
+      title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(c.in + c.dur)}` : c.texto ? `${c.texto}\nDoble clic para editar` : ''}
+      onDoubleClick={
+        tipo === 'texto'
+          ? () => {
+              seleccionar(c.id);
+              requestAnimationFrame(() => (document.querySelector('.texto-clip') as HTMLTextAreaElement | null)?.focus());
+            }
+          : undefined
+      }
     >
       {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}
       {tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} ancho={ancho} />}
       <div className="clip-nombre">
-        {m?.nombre ?? '¿?'}
+        {tipo === 'texto' ? (c.texto || '').replace(/\*/g, '') : m?.nombre ?? '¿?'}
         {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
         {st?.error ? ' · error' : ''}
       </div>

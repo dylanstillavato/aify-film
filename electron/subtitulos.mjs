@@ -1,0 +1,109 @@
+// Textos (subtítulos y títulos) → archivo ASS para quemarlos con libass al exportar.
+// El mismo estilo que pinta la vista previa: fuente, tamaño (px sobre el lienzo), color,
+// color de las palabras *destacadas*, mayúsculas, posición vertical, caja, contorno,
+// sombra y brillo.
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** #RRGGBB + opacidad (0-1) → &HAABBGGRR de ASS (AA = transparencia). */
+export function colorAss(hex = '#FFFFFF', opacidad = 1) {
+  const h = hex.replace('#', '').padEnd(6, 'F');
+  const a = Math.round((1 - opacidad) * 255).toString(16).padStart(2, '0');
+  return `&H${a}${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`.toUpperCase();
+}
+
+function tiempo(t) {
+  const cs = Math.max(0, Math.round(t * 100));
+  const h = Math.floor(cs / 360000);
+  const m = Math.floor((cs % 360000) / 6000);
+  const s = Math.floor((cs % 6000) / 100);
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+}
+
+const escapar = (t) => t.replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\n/g, '\\N');
+
+/** Texto con *destacadas* → ASS con color (y un poco más grande) en esas palabras. */
+export function textoAss(texto, estilo) {
+  let t = estilo.mayusculas ? texto.toUpperCase() : texto;
+  t = escapar(t);
+  if (!estilo.colorDestacado) return t.replace(/\*/g, '');
+  const base = colorAss(estilo.color);
+  const dest = colorAss(estilo.colorDestacado);
+  return t.replace(/\*([^*]+)\*/g, `{\\c${dest}\\fscx112\\fscy112}$1{\\c${base}\\fscx100\\fscy100}`);
+}
+
+function lineaEstilo(nombre, e) {
+  const caja = !!e.caja;
+  const contorno = e.contorno?.grosor ?? 0;
+  // Con caja (BorderStyle 3) el contorno es el relleno de la caja.
+  const colorBorde = caja ? colorAss(e.caja.color, e.caja.opacidad ?? 0.6) : colorAss(e.contorno?.color ?? '#000000');
+  const bord = caja ? Math.round(e.tamano * 0.28) : contorno;
+  const sombra = e.sombra ? Math.max(2, Math.round(e.tamano * 0.05)) : 0;
+  return [
+    `Style: ${nombre}`,
+    e.fuente || 'Helvetica',
+    Math.round(e.tamano),
+    colorAss(e.color),
+    colorAss(e.colorDestacado || e.color),
+    colorBorde,
+    colorAss('#000000', 0.55),
+    e.negrita === false ? 0 : -1,
+    0, 0, 0, 100, 100, 0, 0,
+    caja ? 3 : 1,
+    bord,
+    sombra,
+    5, 40, 40, 0, 1,
+  ].join(',');
+}
+
+/**
+ * Construye el ASS. `textos` = [{ start, dur, texto, rol }] donde rol es 'subtitulo' o 'titulo';
+ * `estilos` = { subtitulo, titulo }.
+ */
+export function construirAss(textos, estilosBase, W, H) {
+  // Tamaños guardados en px sobre 1080 de ancho: se escalan al lienzo (1920 en 16:9, 1440 en 4:3).
+  const k = W / 1080;
+  const escalar = (e) => ({ ...e, tamano: e.tamano * k, contorno: e.contorno ? { ...e.contorno, grosor: e.contorno.grosor * k } : null });
+  const estilos = { subtitulo: escalar(estilosBase.subtitulo), titulo: escalar(estilosBase.titulo) };
+  const cab = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${W}`,
+    `PlayResY: ${H}`,
+    'WrapStyle: 0',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    lineaEstilo('subtitulo', estilos.subtitulo),
+    lineaEstilo('titulo', estilos.titulo),
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+  const ev = [];
+  for (const t of textos) {
+    const e = estilos[t.rol] || estilos.subtitulo;
+    const x = Math.round(W / 2);
+    const y = Math.round((e.posicionY ?? 0.7) * H);
+    const ancho = Math.round(W * (e.ancho ?? 0.84));
+    const margen = Math.round((W - ancho) / 2);
+    const capa = t.rol === 'titulo' ? 2 : 1;
+    // Brillo: una copia desenfocada debajo, del mismo color.
+    if (e.brillo) {
+      ev.push(`Dialogue: ${capa - 1},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})\\blur12\\bord6\\3c${colorAss(e.color)}\\alpha&H90&}${textoAss(t.texto, { ...e, colorDestacado: null })}`);
+    }
+    ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})}${textoAss(t.texto, e)}`);
+  }
+  return [...cab, ...ev, ''].join('\n');
+}
+
+/** Copia a `dir` las fuentes de los estilos (libass las busca por nombre en fontsdir). */
+export function prepararFuentes(estilos, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const e of Object.values(estilos)) {
+    if (e?.archivoFuente && fs.existsSync(e.archivoFuente)) fs.copyFileSync(e.archivoFuente, path.join(dir, path.basename(e.archivoFuente)));
+  }
+  return dir;
+}

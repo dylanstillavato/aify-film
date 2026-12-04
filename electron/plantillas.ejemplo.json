@@ -1,0 +1,17 @@
+{
+ "global": ["Sin emojis en subtítulos, ganchos ni captions", "El gancho es la primera frase hablada", "Terminar en seco con la última palabra, sin cartela"],
+ "plantillas": [
+  {
+   "id": "ejemplo",
+   "nombre": "Ejemplo · reel con subtítulos de 3 en 3",
+   "destinoLinea": null,
+   "formato": "9:16",
+   "look": null,
+   "subtitulos": {"modo": "n-palabras", "palabras": 3, "fuente": "Helvetica Neue", "archivoFuente": null, "tamano": 64, "color": "#FFFFFF", "colorDestacado": "#C6FF3D", "mayusculas": false, "posicionY": 0.68, "caja": null, "contorno": {"color": "#000000", "grosor": 4}, "sombra": true, "brillo": false, "ancho": 0.84, "negrita": true},
+   "hook": {"fuente": "Helvetica Neue", "archivoFuente": null, "tamano": 84, "color": "#FFFFFF", "colorDestacado": "#C6FF3D", "mayusculas": true, "posicionY": 0.22, "caja": {"color": "#000000", "opacidad": 0.55}, "contorno": null, "sombra": false, "brillo": false, "ancho": 0.84, "negrita": true, "duracion": 2.5},
+   "musica": null,
+   "sfx": "",
+   "reglasIA": ["Escribe para alguien que no te conoce"]
+  }
+ ]
+}

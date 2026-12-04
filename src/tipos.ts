@@ -16,8 +16,8 @@ export interface Medio {
 
 export interface Pista {
   id: string;
-  tipo: 'video' | 'audio';
-  papel?: 'voz' | 'musica' | 'sfx';
+  tipo: 'video' | 'audio' | 'texto';
+  papel?: 'voz' | 'musica' | 'sfx' | 'subtitulo' | 'titulo';
   nombre: string;
   oculta?: boolean;
   muda?: boolean;
@@ -37,6 +37,43 @@ export interface Clip {
   y?: number;
   enlace?: string;
   look?: string;
+  texto?: string;
+}
+
+export interface EstiloTexto {
+  fuente: string;
+  archivoFuente: string | null;
+  tamano: number;
+  color: string;
+  colorDestacado: string | null;
+  mayusculas: boolean;
+  posicionY: number;
+  caja: { color: string; opacidad: number } | null;
+  contorno: { color: string; grosor: number } | null;
+  sombra: boolean;
+  brillo: boolean;
+  ancho?: number;
+  duracion?: number;
+  negrita?: boolean;
+}
+
+export interface Plantilla {
+  id: string;
+  nombre: string;
+  destinoLinea: string | null;
+  formato: Formato;
+  look: string | null;
+  subtitulos: EstiloTexto & { modo: 'palabra' | 'frase' | 'n-palabras'; palabras?: number; notas?: string };
+  hook: EstiloTexto;
+  musica: string | null;
+  sfx?: string;
+  reglasIA: string[];
+}
+
+export interface Palabra {
+  s: number;
+  e: number;
+  t: string;
 }
 
 export interface Proyecto {
@@ -45,6 +82,12 @@ export interface Proyecto {
   formato: Formato;
   fps: number;
   cliente: string | null;
+  plantilla?: string | null;
+  reglasIA?: string[];
+  ducking?: boolean;
+  look?: string | null;
+  modoSubtitulos?: { modo: 'palabra' | 'frase' | 'n-palabras'; palabras: number };
+  estilos: { subtitulo: EstiloTexto; titulo: EstiloTexto };
   medios: Record<string, Medio>;
   pistas: Pista[];
   clips: Clip[];
@@ -57,6 +100,8 @@ export interface EstadoMedio {
   picos?: number[];
   tira?: { url: string; n: number; intervalo: number; ancho: number; alto: number };
   error?: string;
+  lookUrl?: Record<string, string>;
+  lookPct?: Record<string, number>;
 }
 
 export interface Destino {
@@ -67,6 +112,23 @@ export interface Destino {
 
 declare global {
   interface Window {
+    film2: {
+      textoDisponible(): Promise<boolean>;
+      textoCache(m: Medio): Promise<Palabra[] | null>;
+      transcribir(m: Medio): Promise<Palabra[]>;
+      alProgresoTexto(fn: (d: { clave: string; pct: number }) => void): () => void;
+      looks(): Promise<{ nombre: string; ruta: string }[]>;
+      elegirLook(): Promise<string | null>;
+      proxyLook(id: string, m: Medio, look: string): Promise<boolean>;
+      sonidos(): Promise<{ nombre: string; archivos: { nombre: string; ruta: string; url: string }[] }[]>;
+      urlFuente(ruta: string | null): Promise<string | null>;
+      proponer(prompt: string): Promise<any>;
+      iaDisponible(): Promise<boolean>;
+      plantillas(): Promise<{ global: string[]; plantillas: Plantilla[] }>;
+      clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
+      programar(op: any): Promise<{ ok: boolean; post_id?: string; resumen?: string; error?: string | null }>;
+      alProgresoAify(fn: (d: { paso: string }) => void): () => void;
+    };
     film: {
       elegirMedios(): Promise<string[]>;
       analizar(ruta: string): Promise<Medio>;

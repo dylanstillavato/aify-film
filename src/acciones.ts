@@ -1,6 +1,6 @@
-import { aFotograma, duracionProyecto, enlazados, fin, nuevoId, partir, proyectoVacio, puntosDeEdicion, sobrescribir } from '../shared/modelo.mjs';
-import { ajustar, almacen, cambiar, irA, medios, reiniciarHistorial, reloj } from './estado';
-import type { Clip, Medio, Proyecto } from './tipos';
+import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos } from '../shared/modelo.mjs';
+import { ajustar, almacen, cambiar, ia, irA, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import type { Clip, EstiloTexto, Medio, Palabra, Plantilla, Proyecto } from './tipos';
 
 const est = () => almacen.get();
 const proy = () => est().proyecto;
@@ -37,6 +37,22 @@ export function prepararTodos(p: Proyecto) {
   for (const [id, m] of Object.entries(p.medios)) {
     medios.set((s) => ({ ...s, [id]: { proxyPct: 0 } }));
     window.film.preparar(id, m);
+    window.film2.textoCache(m).then((ws) => ws && textos.set((t) => ({ ...t, [m.clave]: ws })));
+  }
+  pedirProxiesDeColor(p);
+}
+
+/** Pide el proxy con color de cada (medio, look) que use el montaje. */
+export function pedirProxiesDeColor(p: Proyecto) {
+  const pedidos = new Set<string>();
+  for (const c of p.clips) {
+    if (!c.look || !c.medio) continue;
+    const k = `${c.medio}|${c.look}`;
+    const st = medios.get()[c.medio];
+    if (pedidos.has(k) || st?.lookUrl?.[c.look] || st?.lookPct?.[c.look] !== undefined) continue;
+    pedidos.add(k);
+    medios.set((s) => ({ ...s, [c.medio]: { ...s[c.medio], lookPct: { ...s[c.medio]?.lookPct, [c.look!]: 0 } } }));
+    window.film2.proxyLook(c.medio, p.medios[c.medio], c.look);
   }
 }
 
@@ -67,6 +83,8 @@ export function colocar(medioId: string, pistaId: string | null, start: number, 
     const s = aFotograma(Math.max(0, start), p.fps);
     const d = dur ?? Math.max(1 / p.fps, m.duracion - desde);
     const base: Clip = { id: nuevoId('c'), medio: medioId, pista: pista.id, start: s, in: desde, dur: d, volumen: 1, escala: 1, x: 0, y: 0 };
+    // El color de la plantilla entra solo en los vídeos (no en fotos ni audio).
+    if (m.tipo === 'video' && p.look) base.look = p.look;
     let clips = sobrescribir(p.clips, pista.id, s, s + d);
     const nuevos: Clip[] = [base];
     const voz = pistaVozPorDefecto(p);
@@ -197,11 +215,12 @@ export function nuevoProyecto() {
   reiniciarHistorial();
   irA(0);
   ajustar({ proyecto: proyectoVacio() as Proyecto, ruta: null, guardado: true, seleccion: [] });
+  ia.set((x) => ({ ...x, propuestas: null, firma: '' }));
   medios.set({});
 }
 
 export function cargarProyecto(json: string, ruta: string | null) {
-  const p = JSON.parse(json) as Proyecto;
+  const p = normalizarProyecto(JSON.parse(json)) as Proyecto;
   reiniciarHistorial();
   irA(0);
   ajustar({ proyecto: p, ruta, guardado: !!ruta, seleccion: [] });
@@ -217,4 +236,184 @@ export async function guardar(como = false) {
 export async function abrir() {
   const r = await window.film.abrir();
   if (r) cargarProyecto(r.json, r.ruta);
+}
+
+// ── Desde una ruta (biblioteca de sonidos): importar y colocar ────
+export async function colocarRuta(ruta: string, pistaId: string | null, t: number) {
+  const [id] = await importar([ruta]);
+  if (id) colocar(id, pistaId, t);
+}
+
+// ── Fase 2: cortar por el texto ──────────────────────────────────
+const pistasLibres = (p: Proyecto) => new Set(p.pistas.filter((t) => !t.bloqueada).map((t) => t.id));
+
+export function palabrasMontaje() {
+  return palabrasDelMontaje(proy(), textos.get()) as (Palabra & { clip: string })[];
+}
+
+/** Transcribe los brutos que suenan en las pistas de voz (los que aún no tienen texto). */
+export async function transcribirMontaje() {
+  const p = proy();
+  const voz = new Set(p.pistas.filter((t) => t.papel === 'voz').map((t) => t.id));
+  const ids = [...new Set(p.clips.filter((c) => voz.has(c.pista)).map((c) => c.medio))];
+  for (const id of ids) {
+    const m = p.medios[id];
+    if (!m || textos.get()[m.clave]) continue;
+    progresoTexto.set((s) => ({ ...s, [m.clave]: 0 }));
+    try {
+      const ws = await window.film2.transcribir(m);
+      textos.set((t) => ({ ...t, [m.clave]: ws }));
+    } catch (e: any) {
+      progresoTexto.set((s) => ({ ...s, [m.clave]: -1 }));
+      throw e;
+    } finally {
+      progresoTexto.set((s) => {
+        const { [m.clave]: _x, ...resto } = s;
+        return resto;
+      });
+    }
+  }
+}
+
+/** Quita tramos de tiempo cerrando el hueco en todas las pistas libres (un paso de deshacer). */
+export function quitarTramos(rangos: [number, number][], margen = 0) {
+  const fps = proy().fps;
+  const r = unirRangos(rangos.map(([a, b]) => [aFotograma(a + margen, fps), aFotograma(b - margen, fps)] as [number, number]).filter(([a, b]) => b - a >= 1 / fps));
+  if (!r.length) return 0;
+  const quitado = r.reduce((s: number, [a, b]: number[]) => s + (b - a), 0);
+  cambiar((p) => ({ ...p, clips: quitarRangos(p.clips, r, pistasLibres(p)) }), { seleccion: [] });
+  return quitado;
+}
+
+/** Rango de una selección de palabras (de la primera a la última), hasta el inicio de la siguiente. */
+export function rangoDePalabras(ws: Palabra[], i: number, j: number): [number, number] {
+  const a = Math.min(i, j);
+  const b = Math.max(i, j);
+  const ini = a > 0 ? Math.max(ws[a - 1].e, ws[a].s - 0.12) : ws[a].s - 0.05;
+  const fin_ = b + 1 < ws.length ? Math.min(ws[b + 1].s, ws[b].e + 0.12) : ws[b].e + 0.1;
+  return [Math.max(0, ini), fin_];
+}
+
+export function quitarMuletillas() {
+  const ws = palabrasMontaje();
+  const rangos: [number, number][] = [];
+  ws.forEach((w, i) => {
+    const limpia = w.t.toLowerCase().replace(/[^\p{L}]/gu, '');
+    if (MULETILLAS.test(limpia)) rangos.push(rangoDePalabras(ws, i, i));
+    // Palabra repetida seguida («que que»): fuera la primera.
+    else if (i + 1 < ws.length && limpia && limpia === ws[i + 1].t.toLowerCase().replace(/[^\p{L}]/gu, '') && ws[i + 1].s - w.e < 0.4) rangos.push([w.s, ws[i + 1].s]);
+  });
+  return quitarTramos(rangos);
+}
+
+/**
+ * Silencios: huecos entre palabras de más de `umbral` s (dentro de lo que suena en voz),
+ * dejando `respiro` a cada lado para no comerse finales ni ataques.
+ */
+export function quitarSilencios(umbral = 0.45, respiro = 0.12) {
+  const ws = palabrasMontaje();
+  const rangos: [number, number][] = [];
+  for (let i = 0; i + 1 < ws.length; i++) {
+    const hueco = ws[i + 1].s - ws[i].e;
+    if (hueco > umbral) rangos.push([ws[i].e + respiro, ws[i + 1].s - respiro]);
+  }
+  // Antes de la primera palabra
+  if (ws.length && ws[0].s > umbral) rangos.push([0, ws[0].s - respiro]);
+  return quitarTramos(rangos);
+}
+
+// ── Fase 4: subtítulos y títulos ─────────────────────────────────
+const pistaDe = (p: Proyecto, papel: string) => p.pistas.find((t) => t.tipo === 'texto' && t.papel === papel);
+
+/** Agrupa las palabras del montaje según el modo y crea los subtítulos (sustituye los que haya). */
+export function generarSubtitulos(modo: 'palabra' | 'frase' | 'n-palabras', n = 3) {
+  const ws = palabrasMontaje();
+  const prop = ia.get().propuestas;
+  const corr = prop?.correcciones || {};
+  const dest = new Set((prop?.destacadas || []).map((x) => x.toLowerCase()));
+  const grupos: (Palabra & { clip: string })[][] = [];
+  let g: (Palabra & { clip: string })[] = [];
+  const max = modo === 'palabra' ? 1 : modo === 'n-palabras' ? n : Math.max(n, 7);
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i];
+    g.push(w);
+    const sig = ws[i + 1];
+    const pausa = sig ? sig.s - w.e > 0.35 : true;
+    const puntuacion = /[.,;:?!…]$/.test(w.t);
+    if (g.length >= max || pausa || (modo !== 'palabra' && puntuacion) || (sig && sig.clip !== w.clip && modo === 'frase')) {
+      grupos.push(g);
+      g = [];
+    }
+  }
+  if (g.length) grupos.push(g);
+  cambiar((p) => {
+    const pista = pistaDe(p, 'subtitulo');
+    if (!pista) return p;
+    const fps = p.fps;
+    const nuevos: Clip[] = grupos.map((gr, k) => {
+      const ini = aFotograma(gr[0].s, fps);
+      const sig = grupos[k + 1];
+      const finG = sig ? Math.min(sig[0].s, gr[gr.length - 1].e + 0.6) : gr[gr.length - 1].e + 0.3;
+      const texto = gr
+        .map((w) => {
+          const limpia = w.t.replace(/[^\p{L}\p{N}'’-]/gu, '');
+          const t = corr[w.t] ?? corr[limpia] ?? w.t;
+          return dest.has(limpia.toLowerCase()) ? `*${t.replace(/[.,;:]$/, '')}*` : t;
+        })
+        .join(' ')
+        .replace(/\s*([.,;:])$/, modo === 'frase' ? '$1' : '');
+      return { id: nuevoId('c'), medio: '', pista: pista.id, start: ini, in: 0, dur: Math.max(1 / fps, aFotograma(finG, fps) - ini), texto };
+    });
+    return { ...p, modoSubtitulos: { modo, palabras: n }, clips: [...p.clips.filter((c) => c.pista !== pista.id), ...nuevos] };
+  });
+  return grupos.length;
+}
+
+/** Pone un título (hook) al principio, sustituyendo el que hubiera en ese tramo. */
+export function ponerTitulo(texto: string, start = 0) {
+  cambiar((p) => {
+    const pista = pistaDe(p, 'titulo');
+    if (!pista) return p;
+    const dur = p.estilos.titulo.duracion || 2.5;
+    const clips = sobrescribir(p.clips, pista.id, start, start + dur);
+    return { ...p, clips: [...clips, { id: nuevoId('c'), medio: '', pista: pista.id, start, in: 0, dur, texto }] };
+  });
+}
+
+export function editarEstilo(rol: 'subtitulo' | 'titulo', cambios: Partial<EstiloTexto>) {
+  cambiar((p) => ({ ...p, estilos: { ...p.estilos, [rol]: { ...p.estilos[rol], ...cambios } } }));
+}
+
+// ── Fase 3: color ────────────────────────────────────────────────
+export function ponerLook(ids: Set<string> | 'todos', look: string | null) {
+  cambiar((p) => ({
+    ...p,
+    look: ids === 'todos' ? look : p.look,
+    clips: p.clips.map((c) => {
+      const m = p.medios[c.medio];
+      const sirve = m && m.tipo === 'video' && (ids === 'todos' || ids.has(c.id));
+      return sirve ? { ...c, look: look || undefined } : c;
+    }),
+  }));
+  pedirProxiesDeColor(proy());
+}
+
+// ── Fase 5: plantillas ───────────────────────────────────────────
+export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
+  const { modo, palabras, notas: _n, ...sub } = pl.subtitulos;
+  cambiar((p) => ({
+    ...p,
+    plantilla: pl.id,
+    formato: pl.formato,
+    cliente: pl.destinoLinea,
+    reglasIA: [...reglasGlobales, ...pl.reglasIA],
+    look: pl.look,
+    modoSubtitulos: { modo, palabras: palabras || 3 },
+    estilos: { subtitulo: sub as EstiloTexto, titulo: pl.hook },
+    clips: p.clips.map((c) => (p.medios[c.medio]?.tipo === 'video' ? { ...c, look: pl.look || undefined } : c)),
+  }));
+  pedirProxiesDeColor(proy());
+  // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
+  const p = proy();
+  if (p.clips.some((c) => c.pista === pistaDe(p, 'subtitulo')?.id)) generarSubtitulos(modo, palabras || 3);
 }

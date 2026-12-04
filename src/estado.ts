@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { proyectoVacio } from '../shared/modelo.mjs';
-import type { EstadoMedio, Proyecto } from './tipos';
+import type { EstadoMedio, Palabra, Proyecto } from './tipos';
 
 export type Herramienta = 'seleccion' | 'cuchilla';
 
@@ -105,4 +105,34 @@ export function irA(t: number) {
 }
 export function reproducir(si?: boolean) {
   reloj.set((r) => ({ ...r, reproduciendo: si ?? !r.reproduciendo }));
+}
+
+// ── Transcripciones (por clave de medio) y su progreso ────────────
+export const textos = crearAlmacen<Record<string, Palabra[]>>({});
+export const progresoTexto = crearAlmacen<Record<string, number>>({});
+export function useTextos() {
+  return useSyncExternalStore(textos.suscribir, textos.get);
+}
+export function useProgresoTexto() {
+  return useSyncExternalStore(progresoTexto.suscribir, progresoTexto.get);
+}
+
+// ── Propuestas de la IA ───────────────────────────────────────────
+export interface Propuestas {
+  hooks: string[];
+  caption: string;
+  destacadas: string[];
+  correcciones: Record<string, string>;
+  notas: string[];
+  cuando: number;
+}
+export const ia = crearAlmacen<{ propuestas: Propuestas | null; pensando: boolean; error: string | null; auto: boolean; firma: string }>({
+  propuestas: null,
+  pensando: false,
+  error: null,
+  auto: true,
+  firma: '',
+});
+export function useIa() {
+  return useSyncExternalStore(ia.suscribir, ia.get);
 }

@@ -1,0 +1,114 @@
+import { useEffect, useState } from 'react';
+import { aplicarPlantilla, editarEstilo } from '../acciones';
+import { cambiar, useEstado } from '../estado';
+import type { EstiloTexto, Plantilla } from '../tipos';
+
+let cache: { global: string[]; plantillas: Plantilla[] } | null = null;
+export async function cargarPlantillas() {
+  if (!cache) cache = await window.film2.plantillas();
+  return cache;
+}
+
+function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto }) {
+  const ed = (c: Partial<EstiloTexto>) => editarEstilo(rol, c);
+  return (
+    <div className="editor-estilo">
+      <label className="campo">
+        <span>Tamaño</span>
+        <input type="range" min={14} max={240} step={1} value={e.tamano} onChange={(x) => ed({ tamano: Number(x.target.value) })} />
+        <span className="valor">{Math.round(e.tamano)}</span>
+      </label>
+      <label className="campo">
+        <span>Altura</span>
+        <input type="range" min={0.05} max={0.95} step={0.01} value={e.posicionY} onChange={(x) => ed({ posicionY: Number(x.target.value) })} />
+        <span className="valor">{Math.round(e.posicionY * 100)}%</span>
+      </label>
+      <div className="fila-colores">
+        <label>
+          Color <input type="color" value={e.color} onChange={(x) => ed({ color: x.target.value })} />
+        </label>
+        <label>
+          Destacado <input type="color" value={e.colorDestacado || e.color} onChange={(x) => ed({ colorDestacado: x.target.value })} />
+        </label>
+      </div>
+      <div className="fila-casillas">
+        <label>
+          <input type="checkbox" checked={e.mayusculas} onChange={(x) => ed({ mayusculas: x.target.checked })} /> Mayúsculas
+        </label>
+        <label>
+          <input type="checkbox" checked={!!e.caja} onChange={(x) => ed({ caja: x.target.checked ? { color: '#000000', opacidad: 0.55 } : null })} /> Caja
+        </label>
+        <label>
+          <input type="checkbox" checked={!!e.contorno} onChange={(x) => ed({ contorno: x.target.checked ? { color: '#000000', grosor: 4 } : null })} /> Contorno
+        </label>
+        <label>
+          <input type="checkbox" checked={e.sombra} onChange={(x) => ed({ sombra: x.target.checked })} /> Sombra
+        </label>
+        <label>
+          <input type="checkbox" checked={e.brillo} onChange={(x) => ed({ brillo: x.target.checked })} /> Brillo
+        </label>
+      </div>
+      <div className="tenue mini">Fuente: {e.fuente}</div>
+    </div>
+  );
+}
+
+export function PanelPlantilla() {
+  const proyecto = useEstado((e) => e.proyecto);
+  const [datos, setDatos] = useState(cache);
+  useEffect(() => {
+    cargarPlantillas().then(setDatos);
+  }, []);
+  const actual = datos?.plantillas.find((p) => p.id === proyecto.plantilla);
+
+  return (
+    <div className="panel-plantilla">
+      <p className="ayuda">Una plantilla pone el formato, el color de los clips de vídeo, el estilo de subtítulos y títulos, las reglas que sigue la IA y la carpeta de exportar.</p>
+      <div className="lista-plantillas">
+        {datos?.plantillas.map((pl) => (
+          <button key={pl.id} className={`plantilla${pl.id === proyecto.plantilla ? ' activa' : ''}`} onClick={() => aplicarPlantilla(pl, datos.global)}>
+            <span className="muestra" style={{ color: pl.subtitulos.color, background: pl.subtitulos.caja?.color || '#222', fontFamily: pl.subtitulos.fuente }}>
+              Aa
+            </span>
+            <span>
+              <b>{pl.nombre}</b>
+              <br />
+              <span className="tenue mini">
+                {pl.formato} · {pl.subtitulos.modo === 'palabra' ? 'palabra a palabra' : pl.subtitulos.modo === 'frase' ? 'por frase' : `de ${pl.subtitulos.palabras} en ${pl.subtitulos.palabras}`}
+                {pl.look ? ' · con color' : ''}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {proyecto.plantilla && (
+        <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, plantilla: null, reglasIA: datos?.global || [] }))}>
+          Quitar plantilla (deja los estilos)
+        </button>
+      )}
+
+      <h4>Subtítulos (T1)</h4>
+      <EditorEstilo rol="subtitulo" e={proyecto.estilos.subtitulo} />
+      <h4>Títulos (T2)</h4>
+      <EditorEstilo rol="titulo" e={proyecto.estilos.titulo} />
+
+      <h4>Música</h4>
+      <label className="interruptor">
+        <input type="checkbox" checked={proyecto.ducking !== false} onChange={(e) => cambiar((p) => ({ ...p, ducking: e.target.checked }))} />
+        Bajar la música cuando se habla (A2 bajo A1)
+      </label>
+      {actual?.sfx && <p className="ayuda">{actual.sfx}</p>}
+
+      {!!proyecto.reglasIA?.length && (
+        <>
+          <h4>Reglas para la IA</h4>
+          <ul className="notas">
+            {proyecto.reglasIA.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

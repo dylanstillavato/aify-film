@@ -1,3 +1,4 @@
+import { Programar } from './Programar';
 import { useEffect, useState } from 'react';
 import { duracionProyecto, FORMATOS } from '../../shared/modelo.mjs';
 import { ajustar, almacen, useEstado } from '../estado';
@@ -24,6 +25,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   const [limpia, setLimpia] = useState(true);
   const [rapido, setRapido] = useState(proyecto.formato === '16:9');
   const [pct, setPct] = useState<number | null>(null);
+  const [programar, setProgramar] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ salida: string; biblioteca: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const f = FORMATOS[proyecto.formato];
@@ -101,7 +103,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
         <div className="dato tenue ruta">{destino ? `${destino.carpeta}/${fecha}_${slug(pieza)}.mp4` : ''}</div>
         <label className="casilla">
           <input type="checkbox" checked={limpia} onChange={(e) => setLimpia(e.target.checked)} />
-          Copia limpia a la Biblioteca de Drive (con color, sin textos, sin música ni efectos)
+          Copia limpia (con color, sin textos, música ni efectos): a la Biblioteca si la hay, si no junto al final
         </label>
         <label className="casilla">
           <input type="checkbox" checked={rapido} onChange={(e) => setRapido(e.target.checked)} />
@@ -120,6 +122,9 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
             {resultado.biblioteca && <div className="tenue">{resultado.biblioteca}</div>}
             <button className="boton-sec" onClick={() => window.film.mostrarEnFinder(resultado.salida)}>
               Mostrar en Finder
+            </button>
+            <button className="boton" onClick={() => setProgramar(resultado.salida)}>
+              Programar en Aify
             </button>
           </div>
         )}
@@ -140,6 +145,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
           )}
         </div>
       </div>
+    {programar && <Programar archivo={programar} cerrar={() => setProgramar(null)} />}
     </div>
   );
 }
