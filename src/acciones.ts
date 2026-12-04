@@ -1,4 +1,4 @@
-import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayVoz, separarBroll } from '../shared/modelo.mjs';
+import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { Clip, EstiloTexto, Medio, Palabra, Plantilla, Proyecto } from './tipos';
 
@@ -505,10 +505,16 @@ export async function brollArriba() {
   const fraseDe = new Map(rutas.map((r, i) => [r, frases[i]]));
   const tx = textos.get();
   const med = medios.get();
+  // Persona en cámara (detector de caras del Mac): sin alguien en plano, es b-roll aunque se oiga hablar.
+  const v1 = p.clips.filter((c) => c.pista === 'v1' && p.medios[c.medio]?.tipo === 'video');
+  const caras = await window.film2.caras(v1.map((c) => ({ medio: p.medios[c.medio], in: c.in, dur: c.dur })));
+  const carasDe = new Map(v1.map((c, i) => [c.id, caras[i]]));
   const esHablado = (c: Clip) => {
     const m = p.medios[c.medio];
     if (!m || m.tipo !== 'video' || !m.audio) return false;
-    return hayVoz(c, { palabras: tx[m.clave] || undefined, frase: fraseDe.get(m.ruta) ?? undefined, picos: med[c.medio]?.picos });
+    const voz = hayVoz(c, { palabras: tx[m.clave] || undefined, frase: fraseDe.get(m.ruta) ?? undefined, picos: med[c.medio]?.picos });
+    const r = carasDe.get(c.id);
+    return voz && (r === null || r === undefined ? true : hayPersona(r)); // sin detector: solo la voz
   };
   const r = separarBroll(p, esHablado);
   if (r.p !== p) cambiar(() => r.p as Proyecto, { seleccion: [] });

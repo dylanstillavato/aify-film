@@ -143,6 +143,8 @@ declare global {
       alUsb(fn: (d: { nombre: string; ruta: string }) => void): () => void;
       leerProyecto(ruta: string): Promise<string>;
       priorizar(clave: string): Promise<void>;
+      caras(lista: { medio: Medio; in: number; dur: number }[]): Promise<({ fotos: number; conCara: number; area: number; max: number } | null)[]>;
+      alProgresoCaras(fn: (d: { hecho: number; total: number }) => void): () => void;
       frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;
       proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;
       alMini(fn: (d: { ruta: string; url: string }) => void): () => void;

@@ -325,15 +325,17 @@ export function Linea() {
         <div className="grupo">
           <button
             className="boton-texto"
-            title="Deja abajo (V1) los clips en los que se habla, en orden y pegados, y sube los B-rolls a V2 encima de donde estaban"
+            title="Deja abajo (V1) los clips en los que sale alguien hablando a cámara, en orden y pegados, y sube el resto (B-roll) a V2 encima de donde estaba"
             onClick={async () => {
-              const r = await brollArriba();
+              const quitar = window.film2.alProgresoCaras(({ hecho, total }) => setAvisoLinea(`Mirando quién sale en cámara… ${hecho}/${total}`));
+              setAvisoLinea('Mirando quién sale en cámara…');
+              const r = await brollArriba().finally(quitar);
               setAvisoLinea(
                 !r.hablados
-                  ? 'No encuentro clips con voz en V1.'
+                  ? 'No encuentro clips con alguien hablando a cámara en V1.'
                   : !r.broll
-                    ? 'Todos los clips de V1 tienen voz: no hay B-roll que subir.'
-                    : `${r.hablados} clips con voz abajo, ${r.broll} B-rolls arriba. ⌘Z para deshacer.`,
+                    ? 'En todos los clips de V1 sale alguien hablando: no hay B-roll que subir.'
+                    : `${r.hablados} clips con alguien hablando abajo, ${r.broll} B-rolls arriba. ⌘Z para deshacer.`,
               );
               setTimeout(() => setAvisoLinea(null), 5000);
             }}

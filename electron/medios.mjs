@@ -232,3 +232,45 @@ async function hacerProxyLook(medio, base, salida, cadenaLook, onProgreso) {
   fs.renameSync(tmp, salida);
   return salida;
 }
+
+// ── Persona en cámara ────────────────────────────────────────────
+// Para separar los clips hablados del b-roll no basta el sonido (en un evento hay voces
+// de fondo en todo): miramos si sale alguien en plano. Detector de caras de macOS
+// (electron/caras, Vision): solo dice si hay una cara y su tamaño, no quién es.
+const CARAS = (() => {
+  const r = path.join(path.dirname(new URL(import.meta.url).pathname), 'caras', 'caras');
+  return r.replace(`app.asar${'/'}`, 'app.asar.unpacked/');
+})();
+fs.mkdirSync(path.join(CACHE, 'caras'), { recursive: true });
+
+/**
+ * Para un tramo [desde, desde+dur] del medio: cuántos de 5 fotogramas tienen una cara y
+ * el tamaño mediano de la mayor (fracción del fotograma). En caché por medio y tramo.
+ */
+export async function carasEnTramo(medio, desde, dur) {
+  const k = `${medio.clave}-${desde.toFixed(2)}-${dur.toFixed(2)}`;
+  const f = path.join(CACHE, 'caras', `${k}.json`);
+  if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (!fs.existsSync(CARAS) || medio.tipo !== 'video') return null;
+  return enCola(0, medio.clave, async () => {
+    const fuente = fs.existsSync(path.join(CACHE, 'proxies', `${medio.clave}.mp4`)) ? path.join(CACHE, 'proxies', `${medio.clave}.mp4`) : medio.ruta;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'caras-'));
+    try {
+      const imgs = [];
+      for (const [i, x] of [0.1, 0.3, 0.5, 0.7, 0.9].entries()) {
+        const img = path.join(tmp, `${i}.jpg`);
+        await ejecutar(FFMPEG, ['-hide_banner', '-y', '-ss', (desde + dur * x).toFixed(3), '-i', fuente, '-frames:v', '1', '-vf', 'scale=-2:480', '-q:v', '4', img]).catch(() => {});
+        if (fs.existsSync(img)) imgs.push(img);
+      }
+      if (!imgs.length) return null;
+      const out = String(await ejecutar(CARAS, imgs));
+      const r = out.trim().split('\n').map((l) => JSON.parse(l));
+      const areas = r.map((x) => x.area).sort((a, b) => a - b);
+      const res = { fotos: r.length, conCara: r.filter((x) => x.n > 0).length, area: areas[Math.floor(areas.length / 2)], max: areas[areas.length - 1] };
+      fs.writeFileSync(f, JSON.stringify(res));
+      return res;
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+}

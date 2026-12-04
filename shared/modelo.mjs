@@ -354,6 +354,11 @@ export function separarBroll(p, esHablado) {
   return { p: { ...p, clips: [...clips, ...v2Nuevos] }, hablados: hablados.length, broll: broll.length };
 }
 
+/** ¿Sale alguien en cámara? Cara en 3 de 5 fotogramas y de un tamaño que no sea público de fondo. */
+export function hayPersona(r) {
+  return !!r && r.conCara >= Math.ceil(r.fotos * 0.6) && r.area >= 0.005;
+}
+
 /** ¿Se habla en este tramo? Por las palabras si están, si no por la forma de onda (picos cada 10 ms, 0-255). */
 export function hayVoz(c, { palabras, picos, frase } = {}) {
   // Palabras de verdad: fuera [MÚSICA], [Motor], (risas)…

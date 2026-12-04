@@ -59,3 +59,11 @@ test('B-roll arriba: hablados pegados en V1, b-roll en V2 donde estaba', () => {
   assert.equal(hayVoz({ in: 0, dur: 5 }, { frase: '[MÚSICA] [MÚSICA]' }), false);
   assert.equal(hayVoz({ in: 0, dur: 5 }, { frase: 'Esto es lo que te llevas' }), true);
 });
+
+import { hayPersona } from '../shared/modelo.mjs';
+test('persona en cámara', () => {
+  assert.equal(hayPersona({ fotos: 5, conCara: 4, area: 0.029, max: 0.045 }), true);
+  assert.equal(hayPersona({ fotos: 5, conCara: 0, area: 0, max: 0 }), false);
+  assert.equal(hayPersona({ fotos: 5, conCara: 3, area: 0.0026, max: 0.0047 }), false); // público de fondo
+  assert.equal(hayPersona({ fotos: 5, conCara: 2, area: 0, max: 0.014 }), false);
+});

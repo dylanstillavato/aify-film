@@ -54,6 +54,8 @@ contextBridge.exposeInMainWorld('film2', {
   leerProyecto: (ruta) => ipcRenderer.invoke('proyecto:leer', ruta),
   proyectos: () => ipcRenderer.invoke('inicio:proyectos'),
   frasesGuardadas: (rutas) => ipcRenderer.invoke('ordenar:frases', rutas),
+  caras: (lista) => ipcRenderer.invoke('medios:caras', lista),
+  alProgresoCaras: escuchar('caras:progreso'),
   priorizar: (clave) => ipcRenderer.invoke('medios:priorizar', clave),
   alMini: escuchar('inicio:mini'),
   hayAutoguardado: () => ipcRenderer.invoke('inicio:hayAutoguardado'),

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { binarioClaude, conAify, proponer } from './claude.mjs';
 import { exportar, leerLook } from './exportar.mjs';
-import { analizar, onda, priorizar, proxy, proxyConLook, tira } from './medios.mjs';
+import { analizar, carasEnTramo, onda, priorizar, proxy, proxyConLook, tira } from './medios.mjs';
 import { textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
@@ -411,6 +411,16 @@ ipcMain.handle('ordenar:copiar', async (_e, videos) => {
   return out;
 });
 ipcMain.handle('ordenar:frases', async (_e, rutas) => frasesGuardadas(rutas));
+ipcMain.handle('medios:caras', async (_e, lista) => {
+  let hechos = 0;
+  return Promise.all(
+    lista.map((x) =>
+      carasEnTramo(x.medio, x.in, x.dur)
+        .catch(() => null)
+        .finally(() => enviar('caras:progreso', { hecho: ++hechos, total: lista.length })),
+    ),
+  );
+});
 ipcMain.handle('medios:priorizar', async (_e, clave) => priorizar(clave));
 ipcMain.handle('proyecto:leer', async (_e, ruta) => {
   const json = fs.readFileSync(ruta, 'utf8');
