@@ -1,5 +1,5 @@
-import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos } from '../shared/modelo.mjs';
-import { ajustar, almacen, cambiar, ia, irA, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos } from '../shared/modelo.mjs';
+import { ajustar, almacen, cambiar, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { Clip, EstiloTexto, Medio, Palabra, Plantilla, Proyecto } from './tipos';
 
 const est = () => almacen.get();
@@ -214,7 +214,7 @@ export function ajustarZoomATodo(anchoVisible: number) {
 export function nuevoProyecto() {
   reiniciarHistorial();
   irA(0);
-  ajustar({ proyecto: proyectoVacio() as Proyecto, ruta: null, guardado: true, seleccion: [] });
+  ajustar({ proyecto: normalizarProyecto(proyectoVacio()) as Proyecto, ruta: null, guardado: true, seleccion: [], pantalla: 'editor' });
   ia.set((x) => ({ ...x, propuestas: null, firma: '' }));
   medios.set({});
 }
@@ -223,7 +223,8 @@ export function cargarProyecto(json: string, ruta: string | null) {
   const p = normalizarProyecto(JSON.parse(json)) as Proyecto;
   reiniciarHistorial();
   irA(0);
-  ajustar({ proyecto: p, ruta, guardado: !!ruta, seleccion: [] });
+  ajustar({ proyecto: p, ruta, guardado: !!ruta, seleccion: [], pantalla: 'editor' });
+  ia.set((x) => ({ ...x, propuestas: null, firma: '' }));
   prepararTodos(p);
 }
 
@@ -231,6 +232,17 @@ export async function guardar(como = false) {
   const e = est();
   const ruta = await window.film.guardar(JSON.stringify(e.proyecto, null, 1), como ? null : e.ruta);
   if (ruta) ajustar({ ruta, guardado: true });
+  return !!ruta;
+}
+
+/** Volver a la pantalla de inicio (guarda antes si el proyecto ya tiene archivo). */
+export async function irAInicio() {
+  const e = est();
+  reproducir(false);
+  if (!e.guardado && e.proyecto.clips.length) {
+    if (!(await guardar())) return;
+  }
+  ajustar({ pantalla: 'inicio', seleccion: [] });
 }
 
 export async function abrir() {
@@ -401,18 +413,8 @@ export function ponerLook(ids: Set<string> | 'todos', look: string | null) {
 
 // ── Fase 5: plantillas ───────────────────────────────────────────
 export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
-  const { modo, palabras, notas: _n, ...sub } = pl.subtitulos;
-  cambiar((p) => ({
-    ...p,
-    plantilla: pl.id,
-    formato: pl.formato,
-    cliente: pl.destinoLinea,
-    reglasIA: [...reglasGlobales, ...pl.reglasIA],
-    look: pl.look,
-    modoSubtitulos: { modo, palabras: palabras || 3 },
-    estilos: { subtitulo: sub as EstiloTexto, titulo: pl.hook },
-    clips: p.clips.map((c) => (p.medios[c.medio]?.tipo === 'video' ? { ...c, look: pl.look || undefined } : c)),
-  }));
+  const { modo, palabras } = pl.subtitulos;
+  cambiar((p) => conPlantilla(p, pl, reglasGlobales) as Proyecto);
   pedirProxiesDeColor(proy());
   // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
   const p = proy();

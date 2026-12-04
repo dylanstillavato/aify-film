@@ -230,3 +230,51 @@ export function tiemposDePalabras(clip) {
 
 /** Escala del «pop» de entrada en el fotograma n desde que aparece el texto (3 fotogramas). */
 export const POP = [1.16, 1.07, 1.02];
+
+/** El proyecto con una plantilla aplicada (formato, estilos, color, reglas para la IA y destino). */
+export function conPlantilla(p, pl, reglasGlobales = []) {
+  const { modo, palabras, notas: _n, ...sub } = pl.subtitulos;
+  return {
+    ...p,
+    plantilla: pl.id,
+    formato: pl.formato,
+    cliente: pl.destinoLinea,
+    reglasIA: [...reglasGlobales, ...(pl.reglasIA || [])],
+    look: pl.look,
+    modoSubtitulos: { modo, palabras: palabras || 3 },
+    estilos: { subtitulo: sub, titulo: pl.hook },
+    clips: p.clips.map((c) => (p.medios[c.medio]?.tipo === 'video' ? { ...c, look: pl.look || undefined } : c)),
+  };
+}
+
+/**
+ * Pone los medios uno detrás de otro en V1 (los vídeos con su audio enlazado en la pista de voz;
+ * el audio suelto, en la de música). `medios` = [[id, medio], …] en el orden del montaje.
+ */
+export function montarEnOrden(p, medios) {
+  const v1 = p.pistas.find((t) => t.tipo === 'video' && t.id === 'v1') || p.pistas.filter((t) => t.tipo === 'video').pop();
+  const voz = p.pistas.find((t) => t.papel === 'voz');
+  const musica = p.pistas.find((t) => t.papel === 'musica');
+  const primero = medios.find(([, m]) => m.tipo === 'video')?.[1];
+  const fps = primero ? [24, 25, 30, 50, 60].reduce((a, b) => (Math.abs(b - primero.fps) < Math.abs(a - primero.fps) ? b : a)) : p.fps;
+  let t = 0;
+  let tAudio = 0;
+  const clips = [];
+  for (const [id, m] of medios) {
+    if (m.tipo === 'audio') {
+      clips.push({ id: nuevoId('c'), medio: id, pista: musica.id, start: tAudio, in: 0, dur: m.duracion, volumen: 1, escala: 1, x: 0, y: 0 });
+      tAudio += m.duracion;
+      continue;
+    }
+    const dur = Math.max(1 / fps, Math.floor(m.duracion * fps + 1e-6) / fps); // nunca más allá del final del bruto
+    const c = { id: nuevoId('c'), medio: id, pista: v1.id, start: t, in: 0, dur, volumen: 1, escala: 1, x: 0, y: 0 };
+    if (m.tipo === 'video' && p.look) c.look = p.look;
+    clips.push(c);
+    if (m.tipo === 'video' && m.audio && voz) {
+      c.enlace = nuevoId('e');
+      clips.push({ ...c, id: nuevoId('c'), pista: voz.id, look: undefined });
+    }
+    t = aFotograma(t + dur, fps);
+  }
+  return { ...p, fps, medios: { ...p.medios, ...Object.fromEntries(medios) }, clips: [...p.clips, ...clips] };
+}

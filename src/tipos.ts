@@ -130,6 +130,19 @@ declare global {
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
       programar(op: any): Promise<{ ok: boolean; post_id?: string; resumen?: string; error?: string | null }>;
       alProgresoAify(fn: (d: { paso: string }) => void): () => void;
+      ordenarElegir(): Promise<string | null>;
+      ordenarBuscar(carpeta: string, op: { dias: number | null; nuevos: boolean }): Promise<{ brutos: { ruta: string; tam: number; mtime: number }[]; yaOrdenados: number }>;
+      ordenarAnalizar(brutos: any[], op: { frases: boolean }): Promise<any[]>;
+      ordenarAgrupar(fichas: any[]): Promise<{ videos: any[]; descartes: any[]; ids: Record<string, string> }>;
+      ordenarCopiar(videos: any[]): Promise<{ dir: string; rutas: string[]; proyecto: string }[]>;
+      ordenarCancelar(): Promise<void>;
+      alProgresoOrden(fn: (d: { fase: string; hecho?: number; total?: number; bytes?: boolean }) => void): () => void;
+      alUsb(fn: (d: { nombre: string; ruta: string }) => void): () => void;
+      leerProyecto(ruta: string): Promise<string>;
+      proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;
+      alMini(fn: (d: { ruta: string; url: string }) => void): () => void;
+      hayAutoguardado(): Promise<{ nombre: string; ruta: string | null; guardado: boolean } | null>;
+      abrirEnFinder(ruta: string): Promise<string>;
     };
     film: {
       elegirMedios(): Promise<string[]>;

@@ -8,6 +8,7 @@ import type { EstadoMedio, Palabra, Proyecto } from './tipos';
 export type Herramienta = 'seleccion' | 'cuchilla';
 
 export interface Estado {
+  pantalla: 'inicio' | 'editor';
   proyecto: Proyecto;
   seleccion: string[];
   herramienta: Herramienta;
@@ -45,6 +46,7 @@ export const almacen = crearAlmacen<Estado>({
   ruta: null,
   guardado: true,
   exportando: false,
+  pantalla: 'inicio',
 });
 
 export function useEstado<S>(sel: (e: Estado) => S): S {

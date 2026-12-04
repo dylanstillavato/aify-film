@@ -42,4 +42,18 @@ contextBridge.exposeInMainWorld('film2', {
   clientesAify: () => ipcRenderer.invoke('aify:clientes'),
   programar: (op) => ipcRenderer.invoke('aify:programar', op),
   alProgresoAify: escuchar('aify:progreso'),
+  // Ordenar vídeos
+  ordenarElegir: () => ipcRenderer.invoke('ordenar:elegir'),
+  ordenarBuscar: (carpeta, op) => ipcRenderer.invoke('ordenar:buscar', carpeta, op),
+  ordenarAnalizar: (brutos, op) => ipcRenderer.invoke('ordenar:analizar', brutos, op),
+  ordenarAgrupar: (fichas) => ipcRenderer.invoke('ordenar:agrupar', fichas),
+  ordenarCopiar: (videos) => ipcRenderer.invoke('ordenar:copiar', videos),
+  ordenarCancelar: () => ipcRenderer.invoke('ordenar:cancelar'),
+  alProgresoOrden: escuchar('ordenar:progreso'),
+  alUsb: escuchar('usb:conectado'),
+  leerProyecto: (ruta) => ipcRenderer.invoke('proyecto:leer', ruta),
+  proyectos: () => ipcRenderer.invoke('inicio:proyectos'),
+  alMini: escuchar('inicio:mini'),
+  hayAutoguardado: () => ipcRenderer.invoke('inicio:hayAutoguardado'),
+  abrirEnFinder: (ruta) => ipcRenderer.invoke('finder:abrir', ruta),
 });

@@ -12,10 +12,21 @@ import { exportar, leerLook } from './exportar.mjs';
 import { analizar, onda, proxy, proxyConLook, tira } from './medios.mjs';
 import { textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
+import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados } from './ordenar.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const BOVEDA = process.env.AIFY_BOVEDA || path.join(os.homedir(), 'Desktop/AIFY OS');
 const AUTOGUARDADO = () => path.join(app.getPath('userData'), 'autoguardado.aifyfilm');
+const RECIENTES = () => path.join(app.getPath('userData'), 'recientes.json');
+/** Apunta un proyecto como reciente (los últimos 40). */
+function anotarReciente(ruta) {
+  let r = [];
+  try {
+    r = JSON.parse(fs.readFileSync(RECIENTES(), 'utf8'));
+  } catch {}
+  fs.writeFileSync(RECIENTES(), JSON.stringify([ruta, ...r.filter((x) => x !== ruta)].slice(0, 40)));
+  app.addRecentDocument(ruta);
+}
 
 app.setName('@Film');
 let ventana;
@@ -149,7 +160,7 @@ ipcMain.handle('proyecto:guardar', async (_e, json, ruta) => {
   }
   fs.mkdirSync(path.dirname(destino), { recursive: true });
   fs.writeFileSync(destino, json);
-  app.addRecentDocument(destino);
+  if (!destino.startsWith(app.getPath('userData'))) anotarReciente(destino);
   return destino;
 });
 
@@ -160,6 +171,7 @@ ipcMain.handle('proyecto:abrir', async () => {
     filters: [{ name: 'Proyecto de @Film', extensions: ['aifyfilm'] }],
   });
   if (r.canceled) return null;
+  anotarReciente(r.filePaths[0]);
   return { ruta: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
 });
 
@@ -277,11 +289,9 @@ ipcMain.handle('ia:disponible', async () => !!binarioClaude());
 // ── Fase 5: plantillas ────────────────────────────────────────────
 // Tus plantillas viven fuera del repo (llevan reglas de tus clientes): en la bóveda
 // (resources/film/plantillas.json) o en ~/Library/Application Support/@Film/plantillas.json.
-ipcMain.handle('plantillas:listar', async () => {
-  const candidatas = [path.join(BOVEDA, 'resources/film/plantillas.json'), path.join(app.getPath('userData'), 'plantillas.json'), path.join(AQUI, 'plantillas.ejemplo.json')];
-  const ruta = candidatas.find((r) => fs.existsSync(r));
-  return JSON.parse(fs.readFileSync(ruta, 'utf8'));
-});
+const rutaPlantillas = () =>
+  [path.join(BOVEDA, 'resources/film/plantillas.json'), path.join(app.getPath('userData'), 'plantillas.json'), path.join(AQUI, 'plantillas.ejemplo.json')].find((r) => fs.existsSync(r));
+ipcMain.handle('plantillas:listar', async () => JSON.parse(fs.readFileSync(rutaPlantillas(), 'utf8')));
 
 // ── Fase 6: programar en Aify (con tu Claude y el conector de Aify) ─
 /** Desfase de Madrid para una fecha (en invierno +01:00, en verano +02:00). */
@@ -339,10 +349,170 @@ ipcMain.handle('aify:programar', async (_e, op) => {
   }
 });
 
+
+// ── Ordenar vídeos: de una carpeta o un USB a un proyecto por vídeo ─
+let ordenando = null; // { cancelado, hijo }
+const pararOrden = () => {
+  if (ordenando) {
+    ordenando.cancelado = true;
+    ordenando.hijo?.kill('SIGTERM');
+  }
+};
+ipcMain.handle('ordenar:elegir', async () => {
+  const r = await dialog.showOpenDialog(ventana, { title: 'Carpeta con los brutos', properties: ['openDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('ordenar:buscar', async (_e, carpeta, op) => buscarBrutos(carpeta, op || {}));
+ipcMain.handle('ordenar:analizar', async (_e, brutos, { frases = true } = {}) => {
+  pararOrden();
+  const yo = (ordenando = { cancelado: false });
+  const fichas = [];
+  for (const [i, b] of brutos.entries()) {
+    if (yo.cancelado) throw new Error('cancelado');
+    enviar('ordenar:progreso', { fase: 'Mirando cada bruto', hecho: i, total: brutos.length });
+    fichas.push(await ficha(b));
+  }
+  if (frases && whisperDisponible())
+    for (const [i, f] of fichas.entries()) {
+      if (yo.cancelado) throw new Error('cancelado');
+      enviar('ordenar:progreso', { fase: 'Escuchando lo que se dice', hecho: i, total: fichas.length });
+      await inicioHablado(f);
+    }
+  for (const f of fichas) {
+    f.hojaUrl = f.hoja ? servidor.url(f.hoja) : null;
+  }
+  return fichas;
+});
+ipcMain.handle('ordenar:agrupar', async (_e, fichas) => {
+  const yo = ordenando || (ordenando = { cancelado: false });
+  const pl = JSON.parse(fs.readFileSync(rutaPlantillas(), 'utf8')).plantillas;
+  return agrupar(fichas, pl, { alHijo: (h) => (yo.hijo = h), alPaso: (fase) => enviar('ordenar:progreso', { fase }) });
+});
+ipcMain.handle('ordenar:cancelar', async () => pararOrden());
+/** Copia los brutos de cada vídeo a su carpeta; devuelve las rutas copiadas y dónde guardar el proyecto. */
+ipcMain.handle('ordenar:copiar', async (_e, videos) => {
+  const yo = (ordenando = { cancelado: false });
+  const fecha = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+  const total = videos.reduce((a, v) => a + v.brutos.reduce((b, x) => b + x.tam, 0), 0);
+  let hecho = 0;
+  const out = [];
+  for (const v of videos) {
+    if (yo.cancelado) throw new Error('cancelado');
+    let dir = carpetaPieza(BOVEDA, v.linea, v.tipo, fecha, v.titulo);
+    // Dos vídeos con el mismo título el mismo día: el segundo lleva -2.
+    for (let n = 2; out.some((o) => o.dir === dir); n++) dir = `${carpetaPieza(BOVEDA, v.linea, v.tipo, fecha, v.titulo)}-${n}`;
+    const rutas = await copiarPieza(dir, v.brutos, (bytes) => {
+      hecho += bytes;
+      enviar('ordenar:progreso', { fase: `Copiando «${v.titulo}»`, hecho, total, bytes: true });
+    });
+    out.push({ dir, rutas, proyecto: path.join(dir, `${path.basename(dir)}.aifyfilm`) });
+  }
+  marcarOrdenados(videos.flatMap((v) => v.brutos));
+  return out;
+});
+ipcMain.handle('proyecto:leer', async (_e, ruta) => {
+  const json = fs.readFileSync(ruta, 'utf8');
+  anotarReciente(ruta);
+  return json;
+});
+
+// ── Pantalla de inicio: tus proyectos (recientes + los que hay en la bóveda) ─
+function buscarProyectos() {
+  const vistos = new Set();
+  const out = [];
+  const meter = (r) => {
+    if (vistos.has(r) || !fs.existsSync(r)) return;
+    vistos.add(r);
+    out.push(r);
+  };
+  try {
+    JSON.parse(fs.readFileSync(RECIENTES(), 'utf8')).forEach(meter);
+  } catch {}
+  const andar = (dir, nivel) => {
+    if (nivel > 5) return;
+    let es = [];
+    try {
+      es = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of es) {
+      if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === 'brutos' || e.name === 'exportar') continue;
+      const r = path.join(dir, e.name);
+      if (e.isDirectory()) andar(r, nivel + 1);
+      else if (e.name.endsWith('.aifyfilm')) meter(r);
+    }
+  };
+  andar(path.join(BOVEDA, 'resources'), 0);
+  andar(path.join(os.homedir(), 'Movies'), 0);
+  return out;
+}
+const MINIS = path.join(os.homedir(), 'Library/Caches/aify-film/minis');
+ipcMain.handle('inicio:proyectos', async () => {
+  fs.mkdirSync(MINIS, { recursive: true });
+  const lista = [];
+  for (const ruta of buscarProyectos()) {
+    try {
+      const st = fs.statSync(ruta);
+      const p = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+      const clips = (p.clips || []).filter((c) => c.medio && p.medios?.[c.medio]);
+      const duracion = clips.reduce((a, c) => Math.max(a, c.start + c.dur), 0);
+      // Miniatura: un fotograma del primer clip de vídeo (en caché por proyecto y fecha).
+      const v = clips.filter((c) => p.medios[c.medio].tipo !== 'audio').sort((a, b) => a.start - b.start)[0];
+      const mini = path.join(MINIS, `${Buffer.from(ruta).toString('base64url').slice(-60)}-${Math.round(st.mtimeMs)}.jpg`);
+      lista.push({ ruta, nombre: p.nombre || path.basename(ruta, '.aifyfilm'), formato: p.formato, cliente: p.cliente, plantilla: p.plantilla, modificado: st.mtimeMs, duracion, brutos: Object.keys(p.medios || {}).length, mini, fuente: v ? { ruta: p.medios[v.medio].ruta, t: v.in + Math.min(1, v.dur / 2) } : null });
+    } catch {}
+  }
+  lista.sort((a, b) => b.modificado - a.modificado);
+  // Las miniaturas se hacen después, sin hacer esperar a la lista.
+  setTimeout(async () => {
+    for (const x of lista) {
+      if (!x.fuente) continue;
+      if (!fs.existsSync(x.mini)) {
+        if (!fs.existsSync(x.fuente.ruta)) continue;
+        await new Promise((res) => execFile(FFMPEG, ['-hide_banner', '-nostdin', '-y', '-ss', String(x.fuente.t), '-i', x.fuente.ruta, '-frames:v', '1', '-vf', 'scale=-2:360', '-q:v', '5', x.mini], () => res()));
+      }
+      if (fs.existsSync(x.mini)) enviar('inicio:mini', { ruta: x.ruta, url: servidor.url(x.mini) });
+    }
+  }, 0);
+  return lista.map(({ fuente, mini, ...x }) => x);
+});
+ipcMain.handle('inicio:hayAutoguardado', async () => {
+  try {
+    const d = JSON.parse(fs.readFileSync(AUTOGUARDADO(), 'utf8'));
+    return d.proyecto?.clips?.length ? { nombre: d.proyecto.nombre, ruta: d.ruta, guardado: d.guardado } : null;
+  } catch {
+    return null;
+  }
+});
+ipcMain.handle('finder:abrir', async (_e, ruta) => shell.openPath(ruta));
+
+/** Avisa a la ventana cuando se conecta un USB, una tarjeta o un disco externo. */
+function vigilarVolumenes() {
+  let antes = new Set(fs.readdirSync('/Volumes'));
+  fs.watch('/Volumes', () => {
+    setTimeout(async () => {
+      let ahora;
+      try {
+        ahora = new Set(fs.readdirSync('/Volumes'));
+      } catch {
+        return;
+      }
+      for (const v of ahora) {
+        if (antes.has(v)) continue;
+        const ruta = path.join('/Volumes', v);
+        if (await esExterno(ruta)) enviar('usb:conectado', { nombre: v, ruta });
+      }
+      antes = ahora;
+    }, 1500);
+  });
+}
+
 app.whenReady().then(async () => {
   servidor = await arrancarServidor();
   menu();
   crearVentana();
+  vigilarVolumenes();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) crearVentana();
   });
