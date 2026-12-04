@@ -1774,8 +1774,8 @@ html.captura #raiz {
 }
 .rejilla-graficos {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
 }
 .tarjeta-grafico {
   display: flex;
@@ -1828,4 +1828,12 @@ html.captura #raiz {
 }
 .segmentado.anims button {
   text-align: center;
+}
+
+.rejilla-graficos.emojis {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.rejilla-graficos.emojis .tarjeta-grafico {
+  padding: 3px;
 }

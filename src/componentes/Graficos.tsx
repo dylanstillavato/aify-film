@@ -3,6 +3,7 @@
 // con palabra destacada. Como los subtítulos, todo depende solo del tiempo local del clip, así
 // que la exportación (que fotografía esta capa) sale igual que la vista previa.
 import type { Clip, Grafico, TipoGrafico } from '../tipos';
+import { Objeto, OBJETOS } from './Objetos';
 
 const SERIF = '"Hoefler Text", "Baskerville", Georgia, serif';
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -13,9 +14,27 @@ const lim = (x: number) => Math.max(0, Math.min(1, x));
 const suave = (x: number) => 1 - Math.pow(1 - lim(x), 3);
 
 /** Cómo es cada tipo: nombre, duración, datos de ejemplo y altura (0-1) por defecto. */
-export const TIPOS_GRAFICO: Record<TipoGrafico, { nombre: string; dur: number; y: number; datos: Record<string, string>; campos: [string, string][] }> = {
-  cifra: { nombre: 'Cifra entre corchetes', dur: 2, y: 0.62, datos: { texto: '97 a 60' }, campos: [['texto', 'Texto']] },
+type DefGrafico = { nombre: string; dur: number; y: number; datos: Record<string, string>; campos: [string, string][]; antiguo?: boolean; objeto?: boolean };
+// Los objetos dibujados quedan para los vídeos que ya los llevan; el catálogo ahora son emojis.
+const obj = (nombre: string, texto: string): DefGrafico => ({ nombre, dur: 2.5, y: 0.3, datos: { texto }, campos: [['texto', 'Texto debajo (opcional)']], objeto: true, antiguo: true });
+/** Cómo es cada tipo. Los `antiguo` siguen funcionando en los vídeos pero ya no salen en el catálogo. */
+export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
+  emoji: { nombre: 'Emoji', dur: 2, y: 0.3, datos: { emoji: '🔍', texto: '', unicolor: '' }, campos: [['emoji', 'Emoji'], ['texto', 'Texto debajo (opcional)']], objeto: true },
+  lupa: obj('Lupa', ''),
+  portatil: obj('Portátil', ''),
+  movil: obj('Móvil', ''),
+  casa: obj('Casa', ''),
+  llave: obj('Llave', ''),
+  bombilla: obj('Bombilla', ''),
+  reloj: obj('Reloj', ''),
+  dinero: obj('Dinero', ''),
+  ubicacion: obj('Ubicación', ''),
+  check: obj('Hecho', ''),
+  subida: obj('Sube', ''),
+  corazon: obj('Corazón', ''),
+  cifra: { nombre: 'Cifra entre corchetes', dur: 2, y: 0.62, datos: { texto: '97 a 60' }, campos: [['texto', 'Texto']], antiguo: true },
   contador: {
+    antiguo: true,
     nombre: 'Contador',
     dur: 2.5,
     y: 0.4,
@@ -29,6 +48,7 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, { nombre: string; dur: number; y
     ],
   },
   grafica: {
+    antiguo: true,
     nombre: 'Gráfica que se dibuja',
     dur: 4,
     y: 0.42,
@@ -40,6 +60,7 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, { nombre: string; dur: number; y
     ],
   },
   comentario: {
+    antiguo: true,
     nombre: 'Comentario',
     dur: 3,
     y: 0.22,
@@ -51,8 +72,8 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, { nombre: string; dur: number; y
       ['hace', 'Cuándo'],
     ],
   },
-  etiqueta: { nombre: 'Etiqueta con destellos', dur: 2, y: 0.28, datos: { texto: 'ordenando' }, campos: [['texto', 'Texto']] },
-  titular: { nombre: 'Titular serif', dur: 3, y: 0.2, datos: { texto: 'Cómo *piensa* el sistema' }, campos: [['texto', 'Texto (*destacada*)']] },
+  etiqueta: { nombre: 'Etiqueta con destellos', dur: 2, y: 0.28, datos: { texto: 'ordenando' }, campos: [['texto', 'Texto']], antiguo: true },
+  titular: { nombre: 'Titular serif', dur: 3, y: 0.2, datos: { texto: 'Cómo *piensa* el sistema' }, campos: [['texto', 'Texto (*destacada*)']], antiguo: true },
 };
 
 /** Entra (0→1) al principio y sale (1→0) en los últimos 0,2 s. */
@@ -268,7 +289,10 @@ export function GraficoEnPantalla({ c, local, ancho }: { c: Clip; local: number;
   const k = (ancho / 1080) * (g.escala ?? 1);
   const y = g.y ?? TIPOS_GRAFICO[g.tipo]?.y ?? 0.5;
   const props = { g, local, dur: c.dur, k };
-  const cuerpo =
-    g.tipo === 'cifra' ? <Cifra {...props} /> : g.tipo === 'contador' ? <Contador {...props} /> : g.tipo === 'grafica' ? <Grafica {...props} /> : g.tipo === 'comentario' ? <Comentario {...props} /> : g.tipo === 'etiqueta' ? <Etiqueta {...props} /> : <Titular {...props} />;
+  const cuerpo = OBJETOS.includes(g.tipo) || g.tipo === 'emoji' ? (
+    <Objeto {...props} />
+  ) : g.tipo === 'cifra' ? <Cifra {...props} /> : g.tipo === 'contador' ? <Contador {...props} /> : g.tipo === 'grafica' ? <Grafica {...props} /> : g.tipo === 'comentario' ? <Comentario {...props} /> : g.tipo === 'etiqueta' ? <Etiqueta {...props} /> : (
+    <Titular {...props} />
+  );
   return <div style={{ position: 'absolute', left: '50%', top: `${y * 100}%`, transform: 'translate(-50%, -50%)' }}>{cuerpo}</div>;
 }

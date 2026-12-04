@@ -6,10 +6,21 @@ import { cambiar, reloj, useIa } from '../estado';
 import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import type { Clip, TipoGrafico } from '../tipos';
 import { GraficoEnPantalla, TIPOS_GRAFICO } from './Graficos';
+import { acentoObjeto } from './Objetos';
 
-const ANCHO = 150;
+const ANCHO = 120;
 
-function Muestra({ tipo }: { tipo: TipoGrafico }) {
+/** Catálogo de emojis (los del iPhone; con «Un color» salen en silueta). */
+const EMOJIS: [string, string][] = [
+  ['🔍', 'lupa'], ['💻', 'portátil'], ['📱', 'móvil'], ['🏠', 'casa'], ['🔑', 'llave'], ['💡', 'bombilla'],
+  ['⏰', 'reloj'], ['💰', 'dinero'], ['💶', 'billete'], ['📍', 'ubicación'], ['✅', 'hecho'], ['❌', 'no'],
+  ['📈', 'sube'], ['📉', 'baja'], ['❤️', 'corazón'], ['🔥', 'fuego'], ['🚀', 'cohete'], ['⭐', 'estrella'],
+  ['👀', 'ojos'], ['🎯', 'diana'], ['💬', 'mensaje'], ['📸', 'cámara'], ['🎬', 'claqueta'], ['🛋️', 'sofá'],
+  ['🛁', 'bañera'], ['🍳', 'cocina'], ['🛏️', 'cama'], ['🪴', 'planta'], ['✨', 'brillo'], ['🎉', 'fiesta'],
+  ['🤯', 'alucinar'], ['😱', 'sorpresa'], ['🤔', 'pensar'], ['👇', 'abajo'], ['👉', 'derecha'], ['⚠️', 'atención'],
+];
+
+function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, string> }) {
   const def = TIPOS_GRAFICO[tipo];
   const [t, setT] = useState(0);
   useEffect(() => {
@@ -29,15 +40,17 @@ function Muestra({ tipo }: { tipo: TipoGrafico }) {
       vivo = false;
     };
   }, [def.dur]);
-  const c: Clip = { id: 'muestra', medio: '', pista: 'g', start: 0, in: 0, dur: def.dur, grafico: { tipo, datos: def.datos, y: 0.5 } };
+  // Los objetos, en tarjeta cuadrada y grandes (en el vídeo ocupan un tercio del ancho).
+  const c: Clip = { id: 'muestra', medio: '', pista: 'g', start: 0, in: 0, dur: def.dur, grafico: { tipo, datos: datos || def.datos, y: 0.5, escala: def.objeto ? 1.7 : 1 } };
   return (
-    <div className="muestra-grafico" style={{ width: ANCHO, height: (ANCHO * 16) / 9 }}>
+    <div className="muestra-grafico" style={{ width: '100%', aspectRatio: def.objeto ? '1' : '9 / 16' }}>
       {t < def.dur && <GraficoEnPantalla c={c} local={t} ancho={ANCHO} />}
     </div>
   );
 }
 
 export function PanelGraficos() {
+  const [unicolor, setUnicolor] = useState<'' | 'si'>('');
   const ia = useIa();
   const [aviso, setAviso] = useState<string | null>(null);
   return (
@@ -45,7 +58,7 @@ export function PanelGraficos() {
       <button
         className="boton"
         disabled={ia.pensando}
-        title="Tu Claude lee lo que se dice y pone cifras, contadores, gráficas, etiquetas y titulares donde ayudan"
+        title="Tu Claude lee lo que se dice y pone emojis animados donde ayudan"
         onClick={async () => {
           setAviso(null);
           const r = await graficosConIA();
@@ -56,14 +69,21 @@ export function PanelGraficos() {
       </button>
       {aviso && <p className="ayuda">{aviso}</p>}
       <p className="ayuda">Pulsa uno para ponerlo en el cabezal. Luego lo editas en la pestaña Texto y lo arrastras en el visor.</p>
-      <div className="rejilla-graficos">
-        {(Object.keys(TIPOS_GRAFICO) as TipoGrafico[]).map((tipo) => (
-          <button key={tipo} className="tarjeta-grafico" onClick={() => anadirGrafico(tipo)} title={`Poner «${TIPOS_GRAFICO[tipo].nombre}» en el cabezal`}>
-            <Muestra tipo={tipo} />
-            <span>{TIPOS_GRAFICO[tipo].nombre}</span>
+      <div className="segmentado">
+        {(['', 'si'] as const).map((u) => (
+          <button key={u} className={unicolor === u ? 'activo' : ''} onClick={() => setUnicolor(u)}>
+            {u ? 'Un color' : 'Como en el iPhone'}
           </button>
         ))}
       </div>
+      <div className="rejilla-graficos emojis">
+        {EMOJIS.map(([e, n]) => (
+          <button key={e} className="tarjeta-grafico" onClick={() => anadirGrafico('emoji', undefined, { emoji: e, texto: '', unicolor })} title={`Poner ${n} en el cabezal`}>
+            <Muestra tipo="emoji" datos={{ emoji: e, texto: '', unicolor }} />
+          </button>
+        ))}
+      </div>
+      <p className="ayuda">Cualquier otro: ponlo y cambia el emoji en la pestaña Texto.</p>
     </div>
   );
 }
@@ -92,8 +112,9 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
   const def = TIPOS_GRAFICO[g.tipo];
   const fuentesMac = useFuentesMac();
   const textoOscuro = g.tipo === 'comentario';
-  const conFondo = g.tipo === 'grafica' || g.tipo === 'comentario';
-  const conAcento = g.tipo === 'grafica' || g.tipo === 'titular' || g.tipo === 'etiqueta';
+  const esObjeto = !!def.objeto;
+  const conFondo = g.tipo === 'grafica' || g.tipo === 'comentario' || esObjeto;
+  const conAcento = g.tipo === 'grafica' || g.tipo === 'titular' || g.tipo === 'etiqueta' || esObjeto;
   const moverClip = (cambios: Partial<Clip>) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, ...cambios } : x)) }));
   return (
     <div className="editor-grafico">
@@ -109,6 +130,15 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         </label>
       ))}
 
+      {g.tipo === 'emoji' && (
+        <div className="segmentado">
+          {(['', 'si'] as const).map((u) => (
+            <button key={u} className={(g.datos.unicolor || '') === u ? 'activo' : ''} onClick={() => editar({ datos: { unicolor: u } })}>
+              {u ? 'Un color' : 'Como en el iPhone'}
+            </button>
+          ))}
+        </div>
+      )}
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
         <option value="">La suya</option>
@@ -133,14 +163,14 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
       <Colores valor={g.color} defecto={textoOscuro ? '#0F0F0F' : '#FFFFFF'} poner={(color) => editar({ color })} />
       {conAcento && (
         <>
-          <span className="etiqueta-mini">{g.tipo === 'titular' ? 'Palabra destacada' : g.tipo === 'grafica' ? 'Último punto' : 'Destellos'}</span>
-          <Colores valor={g.acento} defecto={g.tipo === 'etiqueta' ? '#FFFFFF' : '#F2E14C'} poner={(acento) => editar({ acento })} />
+          <span className="etiqueta-mini">{g.tipo === 'emoji' ? (g.datos.unicolor === 'si' ? 'Color del emoji' : 'Destello al entrar') : esObjeto ? 'Color del objeto' : g.tipo === 'titular' ? 'Palabra destacada' : g.tipo === 'grafica' ? 'Último punto' : 'Destellos'}</span>
+          <Colores valor={g.acento} defecto={g.tipo === 'emoji' ? (g.datos.unicolor === 'si' ? '#FFFFFF' : '#F2E14C') : esObjeto ? acentoObjeto(g.tipo) : g.tipo === 'etiqueta' ? '#FFFFFF' : '#F2E14C'} poner={(acento) => editar({ acento })} />
         </>
       )}
       {conFondo && (
         <>
-          <span className="etiqueta-mini">Fondo</span>
-          <Colores valor={g.fondo} defecto={g.tipo === 'grafica' ? '#1F2BD9' : '#FFFFFF'} poner={(fondo) => editar({ fondo })} />
+          <span className="etiqueta-mini">{esObjeto ? 'Fondo del texto' : 'Fondo'}</span>
+          <Colores valor={g.fondo} defecto={g.tipo === 'grafica' ? '#1F2BD9' : esObjeto ? '#0F0F0F' : '#FFFFFF'} poner={(fondo) => editar({ fondo })} />
         </>
       )}
 

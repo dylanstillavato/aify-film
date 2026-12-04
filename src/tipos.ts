@@ -219,7 +219,10 @@ declare global {
   }
 }
 
-export type TipoGrafico = 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular';
+export type TipoGrafico =
+  | 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular' // los primeros (ya no salen en el catálogo)
+  | 'emoji'
+  | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
 export interface Grafico {
   tipo: TipoGrafico;
