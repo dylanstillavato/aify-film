@@ -25,6 +25,7 @@ export interface Pista {
 }
 
 export interface Clip {
+  desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
   origen?: 'broll-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
   id: string;
   medio: string;
@@ -58,6 +59,7 @@ export interface LineaDiseno {
   negativo?: boolean; // invierte lo que hay detrás (modo diferencia), sin trazo ni sombra
   fuente?: string; // familia de la fuente (si no, la del tipo de línea)
   cursiva?: boolean; // si no se dice, la serif va en cursiva
+  tam?: 'pequeno' | 'mediano' | 'grande' | 'enorme'; // tamaño elegido a mano (si no, el del tipo de línea)
   tono?: 'azul' | 'naranja'; // negativo: el color que debe salir (el de diferencia se calcula con el fondo)
 }
 export interface Diseno {

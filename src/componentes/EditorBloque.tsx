@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 // Inspector de un subtítulo en bloque: por línea, tipo, color (negativo azul / naranja o el
 // que quieras), fuente y mayúsculas; del bloque, altura y alineación. Con varios bloques
 // seleccionados, el cambio se aplica a todos (a la línea del mismo tipo).
 import { planAutomatico, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
-import { almacen, cambiar } from '../estado';
+import { almacen, cambiar, moverPalabras } from '../estado';
 import type { Clip, Diseno, LineaDiseno } from '../tipos';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja' }[] = [
@@ -47,6 +47,7 @@ function cambiarDisenos(id: string, fn: (d: Diseno, propio: boolean) => Diseno) 
 }
 
 export function EditorBloque({ c }: { c: Clip }) {
+  const modoPalabras = useSyncExternalStore(moverPalabras.suscribir, moverPalabras.get);
   const d = c.diseno;
   const palabras = (tiemposDePalabras(c) as { t: string }[]).map((x) => x.t);
   if (!d) {
@@ -117,6 +118,23 @@ export function EditorBloque({ c }: { c: Clip }) {
                     <input type="checkbox" checked={l.cursiva ?? !!l.serif} onChange={(e) => lineaDe(i, { cursiva: e.target.checked })} /> Cursiva
                   </label>
                 </div>
+                <div className="segmentado tamanos">
+                  {(
+                    [
+                      ['pequeno', 'Pequeño'],
+                      ['mediano', 'Mediano'],
+                      ['grande', 'Grande'],
+                      ['enorme', 'Enorme'],
+                    ] as const
+                  ).map(([k, n]) => {
+                    const actual = l.tam ?? (l.tipo === 'pequena' ? 'pequeno' : l.tipo === 'grande' ? 'grande' : 'enorme');
+                    return (
+                      <button key={k} className={actual === k ? 'activo' : ''} onClick={() => lineaDe(i, { tam: k })}>
+                        {n}
+                      </button>
+                    );
+                  })}
+                </div>
                 <label className="campo campo-texto">
                   <span>Fuente</span>
                   <select value={l.fuente || ''} onChange={(e) => lineaDe(i, { fuente: e.target.value || undefined })}>
@@ -133,6 +151,19 @@ export function EditorBloque({ c }: { c: Clip }) {
           </div>
         );
       })}
+      <div className="segmentado">
+        <button className={!modoPalabras ? 'activo' : ''} onClick={() => moverPalabras.set(false)} title="Al arrastrar en el visor se mueve el bloque entero">
+          Mover el bloque
+        </button>
+        <button className={modoPalabras ? 'activo' : ''} onClick={() => moverPalabras.set(true)} title="Al arrastrar en el visor se mueve cada palabra por separado">
+          Palabra a palabra
+        </button>
+      </div>
+      {c.desplazaPalabras && Object.keys(c.desplazaPalabras).length > 0 && (
+        <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, desplazaPalabras: undefined } : x)) }))}>
+          Recolocar las palabras
+        </button>
+      )}
       <label className="campo">
         <span>Altura</span>
         <input type="range" min={0.03} max={0.8} step={0.01} value={d.y} onChange={(e) => cambiarDisenos(c.id, (dd) => ({ ...dd, y: Number(e.target.value) }))} />

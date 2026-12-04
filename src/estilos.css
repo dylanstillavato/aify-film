@@ -1625,3 +1625,8 @@ html.captura #raiz {
   object-fit: contain;
   cursor: pointer;
 }
+
+.segmentado.tamanos button {
+  font-size: 11px;
+  padding: 4px 2px;
+}

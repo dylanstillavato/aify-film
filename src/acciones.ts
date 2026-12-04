@@ -752,19 +752,102 @@ export async function bloquesConIA(soloSeleccion = true) {
 }
 
 /** Subtítulo a mano en el cabezal (2 s), listo para escribir en el Inspector. */
-export function anadirSubtitulo(rol: 'subtitulo' | 'titulo' = 'subtitulo') {
-  const t = aFotograma(reloj.get().t, proy().fps);
+/** Subtítulo nuevo vacío para `pista` entre `a` y `b`, con la forma del estilo (bloque si va en bloques). */
+function subtituloNuevo(p: Proyecto, pistaId: string, a: number, b: number, rol: 'subtitulo' | 'titulo', id: string): Clip {
+  const e = p.estilos.subtitulo;
+  const base: Clip = { id, medio: '', pista: pistaId, start: a, in: 0, dur: b - a, texto: rol === 'titulo' ? 'Título' : 'Texto', tiempos: [0] };
+  if (rol === 'subtitulo' && e.bloques)
+    base.diseno = { y: 0.14, alinear: 'centro', lineas: [{ n: 1, tipo: 'clave', color: e.colorDestacado ?? undefined, ...(e.negativo ? { negativo: true, tono: 'azul' as const } : {}) }] };
+  return base;
+}
+
+/**
+ * Hueco para un subtítulo nuevo en `t` sin pisar los demás: si cae en un hueco, lo ocupa (hasta
+ * 2 s); si cae dentro de otro, ese se acorta hasta `t` y el nuevo ocupa el resto.
+ */
+function hacerHueco(p: Proyecto, pistaId: string, t: number) {
+  const fps = p.fps;
+  const min = 0.3;
+  const hermanos = p.clips.filter((c) => c.pista === pistaId).sort((x, y) => x.start - y.start);
+  const dentro = hermanos.find((c) => t > c.start + 1e-3 && t < c.start + c.dur - 1e-3);
+  if (dentro) {
+    let corte = aFotograma(t, fps);
+    corte = Math.min(Math.max(corte, dentro.start + min), dentro.start + dentro.dur - min);
+    if (corte <= dentro.start || corte >= dentro.start + dentro.dur) return null;
+    const fin0 = dentro.start + dentro.dur;
+    return { a: corte, b: fin0, acortar: { id: dentro.id, dur: corte - dentro.start } };
+  }
+  const siguiente = hermanos.find((c) => c.start >= t - 1e-3);
+  const a = aFotograma(t, fps);
+  const b = Math.min(a + 2, siguiente ? siguiente.start : a + 2);
+  if (b - a < min) return null;
+  return { a, b, acortar: null };
+}
+
+function insertarEn(rol: 'subtitulo' | 'titulo', t: number) {
   const id = nuevoId('c');
+  let hecho = false;
   cambiar(
     (p) => {
       const pista = pistaDe(p, rol);
       if (!pista) return p;
-      const clips = sobrescribir(p.clips, pista.id, t, t + 2);
-      return { ...p, clips: [...clips, { id, medio: '', pista: pista.id, start: t, in: 0, dur: 2, texto: rol === 'titulo' ? 'Título' : 'Texto' }] };
+      const h = hacerHueco(p, pista.id, t);
+      if (!h) return p;
+      hecho = true;
+      const clips = p.clips.map((c) => {
+        if (!h.acortar || c.id !== h.acortar.id) return c;
+        // Las palabras que quedaban después del corte se van (siguen en el resto del clip).
+        const ws = (tiemposDePalabras(c) as { t: string; s: number }[]).filter((w) => w.s < h.acortar!.dur - 0.05);
+        if (!ws.length) return { ...c, dur: h.acortar.dur };
+        let lineas = c.diseno?.lineas;
+        if (lineas) {
+          let quedan = ws.length;
+          lineas = lineas.map((l) => { const n = Math.min(l.n, quedan); quedan -= n; return { ...l, n }; }).filter((l) => l.n > 0);
+        }
+        return { ...c, dur: h.acortar.dur, texto: ws.map((w) => w.t).join(' '), tiempos: ws.map((w) => w.s), diseno: c.diseno && lineas ? { ...c.diseno, lineas } : c.diseno };
+      });
+      return { ...p, clips: [...clips, subtituloNuevo(p, pista.id, h.a, h.b, rol, id)] };
     },
     { seleccion: [id] },
   );
-  return id;
+  if (hecho) setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea.texto-clip')?.select(), 60);
+  return hecho ? id : null;
+}
+
+/** «+ Subtítulo»: en el cabezal, sin pisar los que hay (ocupa el hueco o parte el que está debajo). */
+export function anadirSubtitulo(rol: 'subtitulo' | 'titulo' = 'subtitulo') {
+  return insertarEn(rol, reloj.get().t);
+}
+
+/**
+ * Añade un subtítulo justo antes (-1) o después (1) de otro: en el hueco que haya entre los dos;
+ * si están pegados, el de al lado cede su última (o primera) parte.
+ */
+export function insertarJunto(id: string, dir: -1 | 1) {
+  const p = proy();
+  const c = p.clips.find((x) => x.id === id);
+  if (!c) return null;
+  const pista = p.pistas.find((t) => t.id === c.pista);
+  const rol = pista?.papel === 'titulo' ? 'titulo' : 'subtitulo';
+  const hermanos = p.clips.filter((x) => x.pista === c.pista).sort((a, b) => a.start - b.start);
+  const k = hermanos.findIndex((x) => x.id === id);
+  const fin0 = c.start + c.dur;
+  if (dir === 1) {
+    const sig = hermanos[k + 1];
+    const hueco = (sig ? sig.start : fin0 + 2) - fin0;
+    // Con hueco, empieza donde acaba este; si no, parte este tras su última palabra (o por la mitad).
+    if (hueco >= 0.3) return insertarEn(rol, fin0);
+    const ws = tiemposDePalabras(c) as { s: number }[];
+    const ultima = ws.length ? ws[ws.length - 1].s : 0;
+    return insertarEn(rol, c.start + Math.min(c.dur - Math.min(0.6, c.dur / 2), Math.max(c.dur / 2, ultima + 0.4)));
+  }
+  const ant = hermanos[k - 1];
+  const finAnt = ant ? ant.start + ant.dur : Math.max(0, c.start - 2);
+  if (c.start - finAnt >= 0.3) return insertarEn(rol, Math.max(finAnt, c.start - 2));
+  if (!ant) return null;
+  const ws = tiemposDePalabras(ant) as { s: number }[];
+  const ultima = ws.length ? ws[ws.length - 1].s : 0;
+  return insertarEn(rol, ant.start + Math.min(ant.dur - Math.min(0.6, ant.dur / 2), Math.max(ant.dur / 2, ultima + 0.4)));
 }
 
 /** Pone un título (hook) al principio, sustituyendo el que hubiera en ese tramo. */

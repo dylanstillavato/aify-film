@@ -15,6 +15,7 @@ import {
   editarSeleccion,
   moverCapa,
   unirSubtitulos,
+  insertarJunto,
 } from '../acciones';
 import { almacen } from '../estado';
 
@@ -65,6 +66,13 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
         ] as Item[])
       : []),
     ...(nTexto >= 2 ? ([{ t: `Unir ${nTexto} subtítulos en uno`, atajo: '⌘J', fn: unirSubtitulos }, '-'] as Item[]) : []),
+    ...(nTexto === 1 && n === 1
+      ? ([
+          { t: 'Añadir subtítulo antes', fn: () => insertarJunto(sel[0].id, -1) },
+          { t: 'Añadir subtítulo después', fn: () => insertarJunto(sel[0].id, 1) },
+          '-',
+        ] as Item[])
+      : []),
     { t: 'Copiar ajustes', atajo: '⌥⌘C', fn: copiarAjustes, off: n !== 1 },
     { t: n > 1 ? `Pegar ajustes en ${n} clips` : 'Pegar ajustes', atajo: '⌥⌘V', fn: pegarAjustes, off: !hayAjustesCopiados() },
     '-',

@@ -3,7 +3,7 @@ import { EditorBloque } from './EditorBloque';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { useEffect, useState } from 'react';
-import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos } from '../acciones';
+import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto } from '../acciones';
 import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
@@ -141,6 +141,14 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
       <div className="inspector-cuerpo">
         <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />
         {bloques ? <EditorBloque c={clip} /> : <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>}
+        <div className="fila-botones">
+          <button className="boton-sec" title="Añade un subtítulo nuevo justo antes de este (sin borrar nada)" onClick={() => insertarJunto(id, -1)}>
+            + Añadir antes
+          </button>
+          <button className="boton-sec" title="Añade un subtítulo nuevo justo después de este (sin borrar nada)" onClick={() => insertarJunto(id, 1)}>
+            + Añadir después
+          </button>
+        </div>
         {rol !== 'Título' && (
           <div className="fila-botones">
             <button className="boton-sec" onClick={() => borrarSubtitulos(almacen.get().seleccion.length > 1 ? almacen.get().seleccion : [id])}>

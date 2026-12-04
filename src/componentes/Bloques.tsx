@@ -16,6 +16,9 @@ const SALE = 0.15; // s que tarda un bloque en salir
 export const TONOS = { azul: '#1E78FF', naranja: '#FF6A00' } as const;
 export const tinteDe = (l: LineaDiseno) => (l.tono ? TONOS[l.tono] : l.color || TONOS.azul);
 
+/** Tamaño elegido a mano, en veces el tamaño base del estilo. */
+export const TAMANOS = { pequeno: 0.78, mediano: 1.5, grande: 2.5, enorme: 3.25 } as const;
+
 const lim = (x: number) => Math.max(0, Math.min(1, x));
 const suave = (x: number) => 1 - (1 - x) * (1 - x);
 
@@ -25,6 +28,7 @@ function forma(l: LineaDiseno, e: EstiloTexto) {
   // Serif y cursiva valen para cualquier línea (no solo la clave); la fuente elegida manda.
   if (l.serif && l.tipo !== 'clave') f = { ...f, fuente: SERIF, peso: l.tipo === 'pequena' ? 500 : 700, esp: -0.02 };
   f = { ...f, cursiva: l.cursiva ?? (!!l.serif || f.cursiva) };
+  if (l.tam) f = { ...f, px: (e.tamano || 66) * TAMANOS[l.tam] };
   return l.fuente ? { ...f, fuente: `"${l.fuente}", ${l.serif ? SERIF : SANS}` } : f;
 }
 function formaBase(l: LineaDiseno, e: EstiloTexto) {
@@ -99,6 +103,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte }: { c: Clip; e:
   const salida = suave(lim((local - (c.dur - SALE)) / SALE));
   let k = 0;
   const lineas = d.lineas.map((l, i) => {
+    const inicio = k;
     const palabras = ps.slice(k, k + l.n);
     k += l.n;
     const f = forma(l, e);
@@ -138,13 +143,16 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte }: { c: Clip; e:
         {palabras.map((p, j) => {
           const a = suave(lim((local - p.s) / ENTRA));
           const t = l.mayus ? p.t.toUpperCase() : p.t;
+          const g = inicio + j;
+          const dp = c.desplazaPalabras?.[g];
           return (
             <span
               key={j}
+              data-palabra={g}
               style={{
                 display: 'inline-block',
                 opacity: a,
-                transform: `translateX(${(1 - a) * -0.22}em)`,
+                transform: `${dp ? `translate(${dp.x * ancho}px, ${dp.y * alto}px) ` : ''}translateX(${(1 - a) * -0.22}em)`,
                 filter: mov((1 - a) * 18 * escala) || undefined,
                 marginRight: j < palabras.length - 1 ? '0.22em' : 0,
                 ...(neg

@@ -2,7 +2,7 @@
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
 import { useRef } from 'react';
 import { fin, FORMATOS } from '../../shared/modelo.mjs';
-import { ajustar, almacen, cambiarSinPaso, marcarPaso, reloj } from '../estado';
+import { ajustar, almacen, moverPalabras, cambiarSinPaso, marcarPaso, reloj } from '../estado';
 import type { Clip } from '../tipos';
 
 /** Clip visual (vídeo o imagen) que se ve arriba del todo en t. */
@@ -14,6 +14,18 @@ function visualArriba(t: number, preferidos: string[]) {
   for (const pista of p.pistas) {
     const c = activos.find((x) => x.pista === pista.id);
     if (c) return c;
+  }
+  return null;
+}
+
+/** Palabra de un bloque bajo el punto: { clip, i }. */
+function palabraEn(x: number, y: number) {
+  for (const el of [...document.querySelectorAll<HTMLElement>('.lienzo [data-clip] [data-palabra]')].reverse()) {
+    const b = el.getBoundingClientRect();
+    if (b.width && x >= b.left - 4 && x <= b.right + 4 && y >= b.top - 4 && y <= b.bottom + 4) {
+      const clip = el.closest<HTMLElement>('[data-clip]')!.dataset.clip!;
+      return { clip, i: Number(el.dataset.palabra) };
+    }
   }
   return null;
 }
@@ -52,6 +64,36 @@ export function MoverEnVisor() {
         if (ev.button !== 0) return;
         const e = almacen.get();
         const t = reloj.get().t;
+        // Palabra a palabra: se mueve solo la palabra que tienes debajo.
+        const pal = moverPalabras.get() ? palabraEn(ev.clientX, ev.clientY) : null;
+        if (pal) {
+          if (!e.seleccion.includes(pal.clip)) ajustar({ seleccion: [pal.clip] });
+          const c0 = e.proyecto.clips.find((c) => c.id === pal.clip) as Clip;
+          const r = caja.current!.getBoundingClientRect();
+          const o = c0.desplazaPalabras?.[pal.i] ?? { x: 0, y: 0 };
+          let movido = false;
+          try {
+            (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
+          } catch {}
+          const mover = (m: PointerEvent) => {
+            const dx = (m.clientX - ev.clientX) / r.width;
+            const dy = (m.clientY - ev.clientY) / r.height;
+            if (!movido && Math.hypot(dx * r.width, dy * r.height) < 3) return;
+            if (!movido) marcarPaso();
+            movido = true;
+            cambiarSinPaso((p) => ({
+              ...p,
+              clips: p.clips.map((c) => (c.id === pal.clip ? { ...c, desplazaPalabras: { ...c.desplazaPalabras, [pal.i]: { x: o.x + dx, y: o.y + dy } } } : c)),
+            }));
+          };
+          const soltar = () => {
+            window.removeEventListener('pointermove', mover);
+            window.removeEventListener('pointerup', soltar);
+          };
+          window.addEventListener('pointermove', mover);
+          window.addEventListener('pointerup', soltar);
+          return;
+        }
         const id = textoEn(ev.clientX, ev.clientY) || visualArriba(t, e.seleccion)?.id;
         if (!id) return;
         if (!e.seleccion.includes(id)) ajustar({ seleccion: [id] });
@@ -61,7 +103,9 @@ export function MoverEnVisor() {
         const x0 = c0.x ?? 0;
         const y0 = c0.y ?? 0;
         let movido = false;
-        (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
+        try {
+            (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
+          } catch {}
         const mover = (m: PointerEvent) => {
           const dx = (m.clientX - ev.clientX) / r.width;
           const dy = (m.clientY - ev.clientY) / r.height;
