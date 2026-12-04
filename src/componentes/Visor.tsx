@@ -24,13 +24,18 @@ export function Visor() {
     let ultimo = performance.now();
     let raf = 0;
     const tick = (ahora: number) => {
-      const dt = Math.min(0.1, (ahora - ultimo) / 1000);
+      const dt = Math.min(0.25, (ahora - ultimo) / 1000);
       ultimo = ahora;
       const r = reloj.get();
       const p = almacen.get().proyecto;
       if (r.reproduciendo) {
         const tot = duracionProyecto(p);
-        if (listo) {
+        const tm = motor.tiempoMaestro;
+        // Manda el sonido si está sonando y no has saltado a otro sitio; si no, el reloj.
+        if (tm !== null && Math.abs(tm - r.t) < 0.5) {
+          if (tm >= tot) reloj.set({ t: tot, reproduciendo: false });
+          else reloj.set({ t: Math.max(r.t, tm), reproduciendo: true });
+        } else if (listo) {
           const nt = r.t + dt;
           if (nt >= tot) reloj.set({ t: tot, reproduciendo: false });
           else reloj.set({ t: nt, reproduciendo: true });
