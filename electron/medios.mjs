@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { FFMPEG, FFPROBE } from './binarios.mjs';
 
 export const CACHE = path.join(os.homedir(), 'Library/Caches/aify-film');
 for (const d of ['proxies', 'ondas', 'tiras']) fs.mkdirSync(path.join(CACHE, d), { recursive: true });
@@ -31,7 +32,7 @@ function ejecutar(bin, args) {
 /** Analiza un archivo y devuelve el medio (sin id). */
 export async function analizar(ruta) {
   const ext = path.extname(ruta).toLowerCase();
-  const out = JSON.parse(await ejecutar('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ruta]));
+  const out = JSON.parse(await ejecutar(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ruta]));
   const v = out.streams.find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
   const a = out.streams.find((s) => s.codec_type === 'audio');
   let tipo = 'video';
@@ -64,7 +65,7 @@ export async function analizar(ruta) {
 
 function ffmpegConProgreso(args, duracion, onProgreso) {
   return new Promise((res, rej) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', ...args]);
+    const p = spawn(FFMPEG, ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', ...args]);
     let err = '';
     p.stdout.on('data', (b) => {
       const m = String(b).match(/out_time_us=(\d+)/g);
@@ -102,7 +103,7 @@ export async function onda(medio) {
   const salida = path.join(CACHE, 'ondas', `${medio.clave}.json`);
   if (fs.existsSync(salida)) return JSON.parse(fs.readFileSync(salida, 'utf8'));
   const crudo = await new Promise((res, rej) => {
-    const p = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
     const trozos = [];
     p.stdout.on('data', (b) => trozos.push(b));
     p.stderr.on('data', () => {});
@@ -136,12 +137,12 @@ export async function tira(medio) {
   const altoT = Math.max(2, Math.round((anchoT * medio.alto) / medio.ancho / 2) * 2);
   let info;
   if (medio.tipo === 'imagen') {
-    await ejecutar('ffmpeg', ['-hide_banner', '-y', '-i', medio.ruta, '-frames:v', '1', '-vf', `scale=${anchoT}:${altoT}`, ruta]);
+    await ejecutar(FFMPEG, ['-hide_banner', '-y', '-i', medio.ruta, '-frames:v', '1', '-vf', `scale=${anchoT}:${altoT}`, ruta]);
     info = { ruta, n: 1, intervalo: 1e9, ancho: anchoT, alto: altoT };
   } else {
     const nT = Math.max(1, Math.min(120, Math.ceil(medio.duracion)));
     const intervalo = medio.duracion / nT;
-    await ejecutar('ffmpeg', [
+    await ejecutar(FFMPEG, [
       '-hide_banner', '-y', '-skip_frame', 'nokey', '-i', medio.ruta,
       '-vf', `fps=1/${intervalo.toFixed(4)},scale=${anchoT}:${altoT},tile=${nT}x1`,
       '-frames:v', '1', '-q:v', '5', ruta,
@@ -150,4 +151,24 @@ export async function tira(medio) {
   }
   fs.writeFileSync(meta, JSON.stringify(info));
   return info;
+}
+
+/**
+ * Proxy con el look ya aplicado (vista previa exacta del color, viñeta incluida). Uno por
+ * medio y look; el look se aplica sobre el proxy escalado, que es mucho más rápido.
+ */
+export async function proxyConLook(medio, cadenaLook, onProgreso) {
+  const h = crypto.createHash('sha1').update(cadenaLook).digest('hex').slice(0, 10);
+  const salida = path.join(CACHE, 'proxies', `${medio.clave}-${h}.mp4`);
+  if (fs.existsSync(salida)) return salida;
+  const base = await proxy(medio);
+  const tmp = `${salida}.tmp.mp4`;
+  const comun = ['-i', base, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${cadenaLook},format=yuv420p`, '-g', String(Math.max(1, Math.round(medio.fps / 2))), '-c:a', 'copy', '-movflags', '+faststart'];
+  try {
+    await ffmpegConProgreso([...comun, '-c:v', 'h264_videotoolbox', '-b:v', '5M', tmp], medio.duracion, onProgreso);
+  } catch {
+    await ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', tmp], medio.duracion, onProgreso);
+  }
+  fs.renameSync(tmp, salida);
+  return salida;
 }

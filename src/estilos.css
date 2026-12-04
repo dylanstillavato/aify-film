@@ -145,7 +145,7 @@ input[type='range'] {
 }
 .centro {
   display: grid;
-  grid-template-columns: 290px 1fr 290px;
+  grid-template-columns: 300px 1fr 320px;
   min-height: 0;
 }
 .separador {
@@ -665,4 +665,344 @@ input[type='range'] {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* ── Textos en el visor ── */
+.capa-textos {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+.texto-en-pantalla {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  white-space: pre-wrap;
+}
+.clip-texto {
+  background: #5a3e8f;
+  border-color: #8b6cff;
+}
+.clip-texto .clip-nombre {
+  background: transparent;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.cab-texto .cab-nombre {
+  color: #c9b8ff;
+}
+
+/* ── Columnas con pestañas ── */
+.columna {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+}
+.columna > .panel {
+  flex: 1;
+}
+.columna:first-child {
+  border-right: 1px solid var(--linea);
+}
+.columna:last-child {
+  border-left: 1px solid var(--linea);
+}
+.columna .biblioteca,
+.columna .inspector {
+  border: 0;
+}
+.pestanas {
+  display: flex;
+  gap: 2px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid var(--linea);
+}
+.pestanas button {
+  flex: 1;
+  background: none;
+  border: 0;
+  color: var(--tenue);
+  padding: 6px 4px 7px;
+  font-size: 12px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.pestanas button.activa {
+  color: var(--texto);
+  border-bottom-color: var(--acento);
+}
+.panel-scroll {
+  overflow: auto;
+  padding: 10px 12px 16px;
+}
+.panel-scroll h4 {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--tenue);
+}
+.fila-botones {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.fila-botones .campo-texto {
+  flex: 1;
+}
+.mini {
+  font-size: 11px;
+}
+.aviso {
+  background: #2a2340;
+  border: 1px solid #4a3d7a;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.aviso code {
+  background: #0006;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+.texto-montaje {
+  margin-top: 6px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  outline: none;
+  user-select: none;
+}
+.texto-montaje p {
+  margin: 0 0 10px;
+}
+.palabra {
+  cursor: pointer;
+  border-radius: 3px;
+}
+.palabra:hover {
+  background: #ffffff14;
+}
+.palabra.suena {
+  background: var(--acento);
+  color: #fff;
+}
+.palabra.elegida {
+  background: #c6ff3d33;
+  text-decoration: line-through;
+  text-decoration-color: #ff6b6b;
+}
+.interruptor {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  flex: 1;
+}
+.segmentado {
+  display: flex;
+  background: #0003;
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.segmentado button {
+  flex: 1;
+  background: none;
+  border: 0;
+  color: var(--tenue);
+  padding: 6px 2px;
+  font-size: 11.5px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.segmentado button.activo {
+  background: var(--acento);
+  color: #fff;
+}
+.propuesta {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  background: #ffffff08;
+  border: 1px solid var(--linea);
+  border-radius: 7px;
+  color: var(--texto);
+  padding: 8px 10px;
+  margin-bottom: 5px;
+  font-size: 13px;
+  cursor: pointer;
+  gap: 8px;
+}
+.propuesta:hover {
+  border-color: var(--acento);
+}
+.propuesta .mas {
+  margin-left: auto;
+  color: var(--acento);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  background: #c6ff3d22;
+  color: #c6ff3d;
+  border-radius: 10px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.caption,
+.texto-clip {
+  width: 100%;
+  box-sizing: border-box;
+  background: #0004;
+  border: 1px solid var(--linea);
+  color: var(--texto);
+  border-radius: 6px;
+  padding: 8px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+  margin-bottom: 6px;
+}
+.notas {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--tenue);
+}
+.notas li {
+  margin-bottom: 4px;
+}
+.esqueleto {
+  height: 120px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, #ffffff08, #ffffff14, #ffffff08);
+  background-size: 200% 100%;
+  animation: brillo 1.2s linear infinite;
+}
+@keyframes brillo {
+  to {
+    background-position: -200% 0;
+  }
+}
+.lista-plantillas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.plantilla {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  background: #ffffff06;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  color: var(--texto);
+  padding: 7px 9px;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.plantilla.activa {
+  border-color: var(--acento);
+  background: #8b6cff1f;
+}
+.plantilla .muestra {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  flex: none;
+}
+.editor-estilo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fila-colores,
+.fila-casillas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  align-items: center;
+}
+.fila-colores input[type='color'] {
+  width: 28px;
+  height: 20px;
+  border: 0;
+  background: none;
+  padding: 0;
+  vertical-align: middle;
+}
+.buscar {
+  width: 100%;
+  box-sizing: border-box;
+  background: #0004;
+  border: 1px solid var(--linea);
+  color: var(--texto);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+}
+.grupo-titulo {
+  background: none;
+  border: 0;
+  color: var(--texto);
+  width: 100%;
+  text-align: left;
+  padding: 6px 0;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.sonido {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: grab;
+}
+.sonido:hover {
+  background: #ffffff0d;
+}
+.sonido-nombre {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sonido button {
+  background: none;
+  border: 0;
+  color: var(--tenue);
+  cursor: pointer;
+  width: 20px;
+}
+.sonido .escuchar.activo,
+.sonido .mas:hover {
+  color: var(--acento);
+}
+.caja-tiktok {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 8px;
+  margin: 6px 0;
 }

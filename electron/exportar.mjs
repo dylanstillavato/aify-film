@@ -13,6 +13,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { argsGrafo, FFMPEG } from './binarios.mjs';
+import { construirAss, prepararFuentes } from './subtitulos.mjs';
 import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
@@ -131,12 +133,26 @@ export function construirGrafo(proyecto, op = {}) {
       vfinal = et;
     }
   }
-  filtros.push(`[${vfinal}]format=yuv420p,setsar=1[vout]`);
+  // Textos (subtítulos y títulos) quemados con libass; la copia limpia va sin ellos.
+  let quemar = '';
+  const pistasTexto = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && !t.oculta).map((t) => t.id));
+  const textos = proyecto.clips
+    .filter((c) => pistasTexto.has(c.pista) && c.texto)
+    .map((c) => ({ ...c, rol: proyecto.pistas.find((t) => t.id === c.pista)?.papel || 'subtitulo' }));
+  if (!op.limpia && textos.length && op.dirTmp) {
+    const estilos = proyecto.estilos;
+    const ass = path.join(op.dirTmp, 'textos.ass');
+    fs.writeFileSync(ass, construirAss(textos, estilos, W, H));
+    const fuentes = prepararFuentes(estilos, path.join(op.dirTmp, 'fuentes'));
+    const esc = (x) => x.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+    quemar = `,ass=filename='${esc(ass)}':fontsdir='${esc(fuentes)}'`;
+  }
+  filtros.push(`[${vfinal}]format=yuv420p${quemar},setsar=1[vout]`);
 
   // ── Audio ─────────────────────────────────────────────
   // En la copia limpia solo suenan las pistas de voz (sonido de cámara), sin música ni efectos.
   const pistasAudio = proyecto.pistas.filter((p) => p.tipo === 'audio' && !p.muda && (!op.limpia || p.papel === 'voz'));
-  const sonidos = [];
+  const porPapel = { voz: [], musica: [], sfx: [] };
   for (const pista of pistasAudio) {
     for (const c of proyecto.clips.filter((c) => c.pista === pista.id)) {
       const m = medio(c);
@@ -148,12 +164,35 @@ export function construirGrafo(proyecto, op = {}) {
         `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
           `volume=${n(c.volumen ?? 1)},adelay=${ms}:all=1[${et}]`,
       );
-      sonidos.push(et);
+      (porPapel[pista.papel] || porPapel.sfx).push(et);
     }
   }
-  if (!sonidos.length) filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[aout]`);
-  else if (sonidos.length === 1) filtros.push(`[${sonidos[0]}]apad,atrim=duration=${n(total)}[aout]`);
-  else filtros.push(`${sonidos.map((x) => `[${x}]`).join('')}amix=inputs=${sonidos.length}:normalize=0:duration=longest,apad,atrim=duration=${n(total)}[aout]`);
+  const mezclar = (lista, nombre) => {
+    if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
+    else filtros.push(`${lista.map((x) => `[${x}]`).join('')}amix=inputs=${lista.length}:normalize=0:duration=longest[${nombre}]`);
+    return nombre;
+  };
+  const finales = [];
+  let voz = porPapel.voz.length ? mezclar(porPapel.voz, `mvoz${k++}`) : null;
+  if (porPapel.musica.length) {
+    let musica = mezclar(porPapel.musica, `mmus${k++}`);
+    if (voz && proyecto.ducking !== false) {
+      // La música baja sola mientras hay voz (unos 10 dB) y vuelve en los silencios.
+      const llave = `llave${k++}`;
+      const v2 = `v${k++}`;
+      filtros.push(`[${voz}]asplit=2[${v2}][${llave}]`);
+      const dk = `duck${k++}`;
+      filtros.push(`[${musica}][${llave}]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350:makeup=1[${dk}]`);
+      voz = v2;
+      musica = dk;
+    }
+    finales.push(musica);
+  }
+  if (voz) finales.push(voz);
+  if (porPapel.sfx.length) finales.push(mezclar(porPapel.sfx, `msfx${k++}`));
+  if (!finales.length) filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[aout]`);
+  else if (finales.length === 1) filtros.push(`[${finales[0]}]apad,atrim=duration=${n(total)}[aout]`);
+  else filtros.push(`${finales.map((x) => `[${x}]`).join('')}amix=inputs=${finales.length}:normalize=0:duration=longest,apad,atrim=duration=${n(total)}[aout]`);
 
   return { entradas, grafo: filtros.join(';\n'), total, W, H };
 }
@@ -175,18 +214,18 @@ const CODIF_AUDIO = ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'];
 
 /** Argumentos de ffmpeg para una salida (`limpia` = copia de Biblioteca). */
 export function argsFfmpeg(proyecto, { salida, scriptGrafo, rapido = false, limpia = false }) {
-  const g = construirGrafo(proyecto, { limpia });
+  const g = construirGrafo(proyecto, { limpia, dirTmp: path.dirname(scriptGrafo) });
   fs.writeFileSync(scriptGrafo, g.grafo);
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
   for (const e of g.entradas) args.push(...e);
-  args.push('-/filter_complex', scriptGrafo, '-map', '[vout]', '-map', '[aout]');
+  args.push(...argsGrafo(scriptGrafo), '-map', '[vout]', '-map', '[aout]');
   args.push(...(limpia ? CODIF_LIMPIA(proyecto.fps) : CODIF_VIDEO(proyecto.fps, rapido)), ...CODIF_AUDIO);
   args.push('-t', n(g.total), '-movflags', '+faststart', salida);
   return { args, total: g.total };
 }
 
 function pasada(args, total, onProgreso, alHijo) {
-  const hijo = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const hijo = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   alHijo(hijo);
   let errores = '';
   hijo.stdout.on('data', (b) => {

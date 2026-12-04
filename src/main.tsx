@@ -10,8 +10,20 @@ window.addEventListener('drop', (e) => e.preventDefault());
 
 // Proxies, ondas y miniaturas que van llegando del proceso principal.
 window.film.alProgresoMedio(({ id, ...datos }) => {
-  estado.medios.set((s) => ({ ...s, [id]: { ...s[id], ...datos } }));
+  estado.medios.set((s) => {
+    const prev = s[id] || {};
+    return {
+      ...s,
+      [id]: {
+        ...prev,
+        ...datos,
+        lookUrl: { ...prev.lookUrl, ...datos.lookUrl },
+        lookPct: { ...prev.lookPct, ...datos.lookPct },
+      },
+    };
+  });
 });
+window.film2.alProgresoTexto(({ clave, pct }) => estado.progresoTexto.set((s) => ({ ...s, [clave]: pct })));
 
 // Gancho para las pruebas automáticas (CDP) y para depurar desde la consola.
 (window as any).__film = { acciones, estado };

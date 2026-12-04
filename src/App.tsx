@@ -6,6 +6,10 @@ import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
 import { Icono } from './componentes/Iconos';
 import { Inspector } from './componentes/Inspector';
+import { PanelIA, useIAAutomatica } from './componentes/PanelIA';
+import { PanelPlantilla } from './componentes/PanelPlantilla';
+import { PanelSonidos } from './componentes/PanelSonidos';
+import { PanelTexto } from './componentes/PanelTexto';
 import { Linea } from './componentes/Linea';
 import { Visor } from './componentes/Visor';
 import type { Formato } from './tipos';
@@ -17,6 +21,9 @@ export function App() {
   const [exportar, setExportar] = useState(false);
   const [altoLinea, setAltoLinea] = useState(360);
   const exportarRef = useRef(setExportar);
+  const [derecha, setDerecha] = useState<'clip' | 'texto' | 'ia' | 'plantilla'>('clip');
+  const [izquierda, setIzquierda] = useState<'medios' | 'sonidos'>('medios');
+  useIAAutomatica();
 
   // Recuperar el último trabajo al abrir
   useEffect(() => {
@@ -131,13 +138,35 @@ export function App() {
         </button>
       </header>
       <main className="centro">
-        <Biblioteca />
+        <div className="columna">
+          <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos']]} />
+          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll"><PanelSonidos /></div>}
+        </div>
         <Visor />
-        <Inspector />
+        <div className="columna">
+          <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['ia', 'IA'], ['plantilla', 'Plantilla']]} />
+          {derecha === 'clip' ? (
+            <Inspector />
+          ) : (
+            <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : derecha === 'ia' ? <PanelIA /> : <PanelPlantilla />}</div>
+          )}
+        </div>
       </main>
       <div className="separador" onPointerDown={arrastrarSeparador} />
       <Linea />
       {exportar && <Exportar cerrar={() => setExportar(false)} />}
+    </div>
+  );
+}
+
+function Pestanas<T extends string>({ valor, cambiar, opciones }: { valor: T; cambiar: (v: T) => void; opciones: [T, string][] }) {
+  return (
+    <div className="pestanas">
+      {opciones.map(([v, et]) => (
+        <button key={v} className={valor === v ? 'activa' : ''} onClick={() => cambiar(v)}>
+          {et}
+        </button>
+      ))}
     </div>
   );
 }

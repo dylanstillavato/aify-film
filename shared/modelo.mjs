@@ -29,7 +29,13 @@ export function proyectoVacio(nombre = 'Sin título') {
     fps: 30,
     cliente: null,
     medios: {},
+    plantilla: null,
+    reglasIA: [],
+    ducking: true,
+    estilos: estilosPorDefecto(),
     pistas: [
+      { id: 't2', tipo: 'texto', papel: 'titulo', nombre: 'T2 Títulos', oculta: false, bloqueada: false },
+      { id: 't1', tipo: 'texto', papel: 'subtitulo', nombre: 'T1 Subtítulos', oculta: false, bloqueada: false },
       { id: 'v2', tipo: 'video', nombre: 'V2 B-roll', oculta: false, bloqueada: false },
       { id: 'v1', tipo: 'video', nombre: 'V1 Principal', oculta: false, bloqueada: false },
       { id: 'a1', tipo: 'audio', papel: 'voz', nombre: 'A1 Voz', muda: false, bloqueada: false },
@@ -38,6 +44,25 @@ export function proyectoVacio(nombre = 'Sin título') {
     ],
     clips: [],
   };
+}
+
+/** Estilo de texto neutro (lo cambia la plantilla del cliente). Tamaños en px sobre 1080 de ancho. */
+export function estilosPorDefecto() {
+  return {
+    subtitulo: { fuente: 'Helvetica Neue', archivoFuente: null, tamano: 64, color: '#FFFFFF', colorDestacado: '#C6FF3D', mayusculas: false, posicionY: 0.68, caja: null, contorno: { color: '#000000', grosor: 4 }, sombra: true, brillo: false, ancho: 0.84 },
+    titulo: { fuente: 'Helvetica Neue', archivoFuente: null, tamano: 84, color: '#FFFFFF', colorDestacado: '#C6FF3D', mayusculas: true, posicionY: 0.22, caja: { color: '#000000', opacidad: 0.55 }, contorno: null, sombra: false, brillo: false, ancho: 0.84, duracion: 2.5 },
+  };
+}
+
+/** Pone al día un proyecto guardado con una versión anterior (sin pistas de texto, etc.). */
+export function normalizarProyecto(p) {
+  const base = proyectoVacio(p.nombre);
+  const out = { ...base, ...p, estilos: { ...base.estilos, ...(p.estilos || {}) } };
+  const faltan = base.pistas.filter((t) => t.tipo === 'texto' && !out.pistas.some((x) => x.id === t.id));
+  out.pistas = [...faltan, ...out.pistas];
+  const orden = { texto: 0, video: 1, audio: 2 };
+  out.pistas = [...out.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]);
+  return out;
 }
 
 export const fin = (c) => c.start + c.dur;
@@ -120,4 +145,73 @@ export function timecode(t, fps = 30) {
   const s = Math.floor(tot / fps);
   const p = (n) => String(n).padStart(2, '0');
   return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}:${p(ff)}`;
+}
+
+/**
+ * Quita tramos [a, b) de la línea de tiempo y cierra el hueco (ripple) en todas las pistas
+ * de `pistas` (las no bloqueadas): lo que cae dentro se va, lo que lo cruza se parte y lo de
+ * después se adelanta. Es lo que hace «cortar por el texto». Rangos en tiempo de línea.
+ */
+export function quitarRangos(clips, rangos, pistas) {
+  const orden = unirRangos(rangos).sort((x, y) => y[0] - x[0]); // de atrás adelante
+  let out = clips;
+  for (const [a, b] of orden) {
+    const d = b - a;
+    const nuevos = [];
+    for (const c of out) {
+      if (!pistas.has(c.pista)) {
+        nuevos.push(c);
+        continue;
+      }
+      const f = fin(c);
+      if (f <= a + 1e-6) nuevos.push(c); // antes
+      else if (c.start >= b - 1e-6) nuevos.push({ ...c, start: c.start - d }); // después
+      else {
+        // Cruza el tramo: queda lo de antes de a y lo de después de b (pegado en a).
+        if (c.start < a - 1e-6) nuevos.push({ ...c, dur: a - c.start });
+        if (f > b + 1e-6) {
+          const corte = b - c.start;
+          nuevos.push({ ...c, id: c.start < a - 1e-6 ? nuevoId('c') : c.id, start: a, in: c.in + corte, dur: f - b });
+        }
+      }
+    }
+    out = nuevos;
+  }
+  return out;
+}
+
+/** Une rangos que se tocan o se solapan. */
+export function unirRangos(rangos) {
+  const r = rangos.filter(([a, b]) => b - a > 1e-4).map(([a, b]) => [a, b]).sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const x of r) {
+    if (out.length && x[0] <= out[out.length - 1][1] + 1e-4) out[out.length - 1][1] = Math.max(out[out.length - 1][1], x[1]);
+    else out.push(x);
+  }
+  return out;
+}
+
+/** Muletillas que se pueden quitar sin cambiar el sentido. */
+export const MULETILLAS = /^(e+h*|e+m+|m+|a+h+|u+m+|eh+m+|ehm+)$/i;
+
+/**
+ * Palabras del montaje en tiempo de línea: las de los clips de las pistas de voz, con su
+ * clip y su tiempo en la línea. `textos` = { [claveMedio]: [{ s, e, t }] } en tiempo del archivo.
+ */
+export function palabrasDelMontaje(p, textos) {
+  const voz = new Set(p.pistas.filter((t) => t.tipo === 'audio' && t.papel === 'voz').map((t) => t.id));
+  const out = [];
+  for (const c of p.clips.filter((x) => voz.has(x.pista)).sort((x, y) => x.start - y.start)) {
+    const m = p.medios[c.medio];
+    const ws = m && textos[m.clave];
+    if (!ws) continue;
+    for (const w of ws) {
+      const mitad = (w.s + w.e) / 2;
+      if (mitad < c.in || mitad >= c.in + c.dur) continue;
+      const s = Math.max(c.start, c.start + (w.s - c.in));
+      const e = Math.min(fin(c), c.start + (w.e - c.in));
+      out.push({ s, e, t: w.t, clip: c.id });
+    }
+  }
+  return out.sort((a, b) => a.s - b.s);
 }

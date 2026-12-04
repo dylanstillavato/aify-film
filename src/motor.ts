@@ -66,11 +66,12 @@ class MotorPista {
   }
 
   /** Devuelve false si el activo no está listo para reproducir (el reloj espera). */
-  actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean): boolean {
+  actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean, ganancia = 1): boolean {
     const clips = p.clips.filter((c) => c.pista === this.pistaId).sort((a, b) => a.start - b.start);
     const activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
     const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
-    const url = (c: Clip | null) => (c ? med[c.medio]?.urlProxy : undefined);
+    // Con color: el proxy con el look aplicado, en cuanto está listo.
+    const url = (c: Clip | null) => (c ? (c.look && med[c.medio]?.lookUrl?.[c.look]) || med[c.medio]?.urlProxy : undefined);
     const tipoActivo = activo ? p.medios[activo.medio]?.tipo : null;
     let listo = true;
 
@@ -106,7 +107,7 @@ class MotorPista {
         v.style.transform = transformar(activo!);
       } else {
         el.muted = muda;
-        el.volume = Math.max(0, Math.min(1, activo!.volumen ?? 1));
+        el.volume = Math.max(0, Math.min(1, (activo!.volumen ?? 1) * ganancia));
       }
     }
     for (const r of this.ranuras) {
@@ -142,19 +143,25 @@ export class Motor {
   actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean): boolean {
     const vivas = new Set(p.pistas.map((x) => x.id));
     for (const [id, mp] of this.pistas) {
-      if (!vivas.has(id)) {
+      if (!vivas.has(id) || !p.pistas.find((x) => x.id === id && x.tipo !== 'texto')) {
         mp.destruir();
         this.pistas.delete(id);
       }
     }
     let listo = true;
+    // Música por debajo de la voz (como el ducking de la exportación).
+    const vozActiva =
+      p.ducking !== false &&
+      p.pistas.some((x) => x.papel === 'voz' && !x.muda && p.clips.some((c) => c.pista === x.id && t >= c.start && t < fin(c)));
     for (const pista of p.pistas) {
+      if (pista.tipo === 'texto') continue;
       let mp = this.pistas.get(pista.id);
       if (!mp) {
         mp = new MotorPista(pista.id, pista.tipo === 'video', pista.tipo === 'video' ? this.capas(pista.id) : null);
         this.pistas.set(pista.id, mp);
       }
-      if (!mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !!pista.muda)) listo = false;
+      const ganancia = pista.papel === 'musica' && vozActiva ? 0.32 : 1;
+      if (!mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !!pista.muda, ganancia)) listo = false;
     }
     return listo;
   }

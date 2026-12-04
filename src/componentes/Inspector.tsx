@@ -1,6 +1,7 @@
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
-import { desenlazar, editarClip } from '../acciones';
-import { cambiar, useEstado } from '../estado';
+import { useEffect, useState } from 'react';
+import { desenlazar, editarClip, ponerLook } from '../acciones';
+import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
 const db = (v: number) => (v <= 0.0001 ? '-∞' : (20 * Math.log10(v)).toFixed(1));
@@ -23,6 +24,7 @@ export function Inspector() {
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
+  if (clip && pista?.tipo === 'texto') return <InspectorTexto id={clip.id} texto={clip.texto || ''} dur={clip.dur} rol={pista.papel === 'titulo' ? 'Título' : 'Subtítulo'} />;
   if (!clip || !medio || !pista) {
     return (
       <div className="panel inspector">
@@ -90,6 +92,7 @@ export function Inspector() {
             <Deslizador etiqueta="Horizontal" valor={clip.x ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ x: v })} />
             <Deslizador etiqueta="Vertical" valor={clip.y ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ y: v })} />
             <p className="ayuda">Doble clic en un deslizador lo devuelve a su valor inicial.</p>
+            {medio.tipo === 'video' && <SelectorLook ids={new Set(clips.map((c) => c.id))} look={clip.look ?? null} medioId={clip.medio} />}
           </>
         )}
         {pista.tipo === 'audio' && (
@@ -106,5 +109,60 @@ export function Inspector() {
         )}
       </div>
     </div>
+  );
+}
+
+function InspectorTexto({ id, texto, dur, rol }: { id: string; texto: string; dur: number; rol: string }) {
+  return (
+    <div className="panel inspector">
+      <div className="panel-titulo">
+        <span>{rol}</span>
+        <span className="tenue">{dur.toFixed(2)} s</span>
+      </div>
+      <div className="inspector-cuerpo">
+        <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarClip(id, { texto: e.target.value })} />
+        <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>
+      </div>
+    </div>
+  );
+}
+
+let looksCache: { nombre: string; ruta: string }[] | null = null;
+
+function SelectorLook({ ids, look, medioId }: { ids: Set<string>; look: string | null; medioId: string }) {
+  const [looks, setLooks] = useState(looksCache || []);
+  const st = useMedios()[medioId];
+  useEffect(() => {
+    if (!looksCache) window.film2.looks().then((l) => setLooks((looksCache = l)));
+  }, []);
+  const opciones = look && !looks.some((l) => l.ruta === look) ? [...looks, { nombre: look.split('/').pop()!, ruta: look }] : looks;
+  const pct = look ? st?.lookPct?.[look] : undefined;
+  return (
+    <>
+      <h4>Color</h4>
+      <label className="campo campo-texto">
+        <span>Look</span>
+        <select
+          value={look || ''}
+          onChange={async (e) => {
+            let v: string | null = e.target.value || null;
+            if (v === '__elegir') v = await window.film2.elegirLook();
+            if (v !== '__elegir') ponerLook(ids, v);
+          }}
+        >
+          <option value="">Sin color</option>
+          {opciones.map((l) => (
+            <option key={l.ruta} value={l.ruta}>
+              {l.nombre}
+            </option>
+          ))}
+          <option value="__elegir">Elegir archivo (.cube / .ffgraph)…</option>
+        </select>
+      </label>
+      {look && !st?.lookUrl?.[look] && <div className="tenue mini">Preparando la vista previa con color{pct ? ` ${Math.round(pct * 100)}%` : '…'}</div>}
+      <button className="boton-sec" onClick={() => ponerLook('todos', look)}>
+        Aplicar a todos los clips de vídeo
+      </button>
+    </>
   );
 }

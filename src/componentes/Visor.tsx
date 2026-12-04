@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { duracionProyecto, FORMATOS, pistasVideoAbajoArriba, timecode, ZONA_SEGURA_REEL } from '../../shared/modelo.mjs';
 import { saltarEdicion } from '../acciones';
 import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
 import { Motor } from '../motor';
+import { CapaTextos } from './CapaTextos';
 import { Icono } from './Iconos';
 
 export function Visor() {
@@ -14,6 +15,7 @@ export function Visor() {
   const lienzo = useRef<HTMLDivElement>(null);
   const { w, h } = FORMATOS[proyecto.formato];
   const total = duracionProyecto(proyecto);
+  const [anchoLienzo, setAnchoLienzo] = useState(0);
 
   // Bucle del reloj + motor
   useEffect(() => {
@@ -57,6 +59,7 @@ export function Visor() {
         lienzo.current.style.width = `${Math.floor(w * esc)}px`;
         lienzo.current.style.height = `${Math.floor(h * esc)}px`;
       }
+      setAnchoLienzo(Math.floor(w * esc));
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -79,6 +82,9 @@ export function Visor() {
               }}
             />
           ))}
+          <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
+            <CapaTextos ancho={anchoLienzo} />
+          </div>
           {zonaSegura && proyecto.formato === '9:16' && (
             <div className="zona-segura" style={{ zIndex: 50 }}>
               <div style={{ top: 0, left: 0, right: 0, height: `${(z.arriba / h) * 100}%` }} />

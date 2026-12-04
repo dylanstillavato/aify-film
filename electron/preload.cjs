@@ -25,3 +25,21 @@ contextBridge.exposeInMainWorld('film', {
   alProgresoExport: escuchar('exportar:progreso'),
   alMenu: escuchar('menu'),
 });
+
+contextBridge.exposeInMainWorld('film2', {
+  textoDisponible: () => ipcRenderer.invoke('texto:disponible'),
+  textoCache: (medio) => ipcRenderer.invoke('texto:cache', medio),
+  transcribir: (medio) => ipcRenderer.invoke('texto:transcribir', medio),
+  alProgresoTexto: escuchar('texto:progreso'),
+  looks: () => ipcRenderer.invoke('looks:listar'),
+  elegirLook: () => ipcRenderer.invoke('looks:elegir'),
+  proxyLook: (id, medio, look) => ipcRenderer.invoke('medios:proxyLook', id, medio, look),
+  sonidos: () => ipcRenderer.invoke('sonidos:listar'),
+  urlFuente: (ruta) => ipcRenderer.invoke('fuentes:url', ruta),
+  proponer: (prompt) => ipcRenderer.invoke('ia:proponer', prompt),
+  iaDisponible: () => ipcRenderer.invoke('ia:disponible'),
+  plantillas: () => ipcRenderer.invoke('plantillas:listar'),
+  clientesAify: () => ipcRenderer.invoke('aify:clientes'),
+  programar: (op) => ipcRenderer.invoke('aify:programar', op),
+  alProgresoAify: escuchar('aify:progreso'),
+});
