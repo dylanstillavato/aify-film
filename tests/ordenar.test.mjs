@@ -87,3 +87,15 @@ test('trozos cortados: cada uno con su audio, no todos juntos', () => {
   assert.notEqual(en.v1a, en.v1b);
   assert.notEqual(en.v1b, en.v1c);
 });
+
+import { nuevaPista, ocupada } from '../shared/modelo.mjs';
+test('pistas nuevas: vídeo encima, audio debajo', () => {
+  const p = normalizarProyecto(proyectoVacio('x'));
+  const v = nuevaPista(p, 'video', 'v1');
+  const iv = v.p.pistas.findIndex((t) => t.id === v.id);
+  assert.equal(v.p.pistas[iv + 1].id, 'v1');
+  const a = nuevaPista(p, 'audio');
+  assert.equal(a.p.pistas[a.p.pistas.length - 1].id, a.id);
+  assert.equal(ocupada({ clips: [{ pista: 'v1', start: 0, dur: 5 }] }, 'v1', 4, 6), true);
+  assert.equal(ocupada({ clips: [{ pista: 'v1', start: 0, dur: 5 }] }, 'v1', 5, 6), false);
+});

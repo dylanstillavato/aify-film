@@ -414,3 +414,37 @@ export function hayVoz(c, { palabras, picos, frase } = {}) {
   const q = (x) => o[Math.floor(x * (o.length - 1))];
   return q(0.6) > 95 && q(0.9) - q(0.2) > 45;
 }
+
+/**
+ * Pista nueva. Vídeo: encima de `junto` (o encima de todas las de vídeo). Audio: debajo de
+ * `junto` (o al final). Devuelve { p, id }.
+ * @param {any} p
+ * @param {'video'|'audio'} tipo
+ * @param {string|null} [junto]
+ */
+export function nuevaPista(p, tipo, junto = null) {
+  const mismas = p.pistas.filter((t) => t.tipo === tipo);
+  const letra = tipo === 'video' ? 'v' : 'a';
+  let n = mismas.length + 1;
+  while (p.pistas.some((t) => t.id === `${letra}${n}`)) n++;
+  const id = `${letra}${n}`;
+  const pista = tipo === 'video'
+    ? { id, tipo, nombre: `V${n} Vídeo`, oculta: false, bloqueada: false }
+    : { id, tipo, nombre: `A${n} Audio`, muda: false, bloqueada: false };
+  const pistas = [...p.pistas];
+  const ref = junto ? pistas.findIndex((t) => t.id === junto) : -1;
+  if (tipo === 'video') {
+    const i = ref >= 0 ? ref : pistas.findIndex((t) => t.tipo === 'video');
+    pistas.splice(i < 0 ? pistas.length : i, 0, pista);
+  } else {
+    const ultima = pistas.map((t) => t.tipo).lastIndexOf('audio');
+    const i = ref >= 0 ? ref + 1 : ultima + 1;
+    pistas.splice(i, 0, pista);
+  }
+  return { p: { ...p, pistas }, id };
+}
+
+/** ¿Hay algún clip en la pista entre a y b? */
+export function ocupada(p, pistaId, a, b) {
+  return p.clips.some((c) => c.pista === pistaId && c.start < b - 1e-3 && a < c.start + c.dur - 1e-3);
+}

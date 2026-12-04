@@ -1,4 +1,4 @@
-import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces } from '../shared/modelo.mjs';
+import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { Clip, EstiloTexto, Medio, Palabra, Plantilla, Proyecto } from './tipos';
 
@@ -88,7 +88,11 @@ function pistaVideoPrincipal(p: Proyecto) {
  * Un vídeo con sonido en la pista de vídeo de abajo arrastra su audio a la pista de voz;
  * en las de arriba (b-roll) entra sin sonido para no pisar la voz.
  */
-export function colocar(medioId: string, pistaId: string | null, start: number, desde = 0, dur?: number) {
+/**
+ * Pone un medio en la línea de tiempo. Con `capaNueva` (al soltar un archivo) nunca pisa: si
+ * ahí ya hay algo, crea una pista nueva (encima si es vídeo, debajo si es audio).
+ */
+export function colocar(medioId: string, pistaId: string | null, start: number, desde = 0, dur?: number, capaNueva = false) {
   cambiar((p) => {
     const m = p.medios[medioId];
     if (!m) return p;
@@ -97,9 +101,22 @@ export function colocar(medioId: string, pistaId: string | null, start: number, 
     if (!pista || (pista.tipo === 'video') !== quiereVideo) {
       pista = quiereVideo ? pistaVideoPrincipal(p) : p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica') || pistaVozPorDefecto(p);
     }
-    if (!pista || pista.bloqueada) return p;
+    if (!pista) return p;
     const s = aFotograma(Math.max(0, start), p.fps);
     const d = dur ?? Math.max(1 / p.fps, m.duracion - desde);
+    if (capaNueva && (pista.bloqueada || ocupada(p, pista.id, s, s + d))) {
+      // Primero una pista libre de ese tipo justo al lado; si no hay, una nueva.
+      const tipo = quiereVideo ? 'video' : 'audio';
+      const vecinas = p.pistas.filter((t) => t.tipo === tipo && !t.bloqueada && !ocupada(p, t.id, s, s + d));
+      const libre = vecinas.find((t) => t.id !== pistaVideoPrincipal(p)?.id);
+      if (libre) pista = libre;
+      else {
+        const r = nuevaPista(p, tipo, pista.id);
+        p = r.p as Proyecto;
+        pista = p.pistas.find((t) => t.id === r.id)!;
+      }
+    }
+    if (pista.bloqueada) return p;
     const base: Clip = { id: nuevoId('c'), medio: medioId, pista: pista.id, start: s, in: desde, dur: d, volumen: 1, escala: 1, x: 0, y: 0 };
     // El color de la plantilla entra solo en los vídeos (no en fotos ni audio).
     if (m.tipo === 'video' && p.look) base.look = p.look;
@@ -269,9 +286,9 @@ export async function abrir() {
 }
 
 // ── Desde una ruta (biblioteca de sonidos): importar y colocar ────
-export async function colocarRuta(ruta: string, pistaId: string | null, t: number) {
+export async function colocarRuta(ruta: string, pistaId: string | null, t: number, capaNueva = false) {
   const [id] = await importar([ruta]);
-  if (id) colocar(id, pistaId, t);
+  if (id) colocar(id, pistaId, t, 0, undefined, capaNueva);
 }
 
 // ── Fase 2: cortar por el texto ──────────────────────────────────
@@ -445,6 +462,19 @@ export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
   // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
   const p = proy();
   if (p.clips.some((c) => c.pista === pistaDe(p, 'subtitulo')?.id)) generarSubtitulos(modo, palabras || 3);
+}
+
+// ── Pistas ───────────────────────────────────────────────────────
+export function anadirPista(tipo: 'video' | 'audio') {
+  cambiar((p) => nuevaPista(p, tipo).p as Proyecto);
+}
+/** Quita una pista con lo que tenga (⌘Z la devuelve). Deja siempre una de vídeo y una de audio. */
+export function borrarPista(id: string) {
+  cambiar((p) => {
+    const t = p.pistas.find((x) => x.id === id);
+    if (!t || t.tipo === 'texto' || p.pistas.filter((x) => x.tipo === t.tipo).length <= 1) return p;
+    return { ...p, pistas: p.pistas.filter((x) => x.id !== id), clips: p.clips.filter((c) => c.pista !== id) };
+  }, { seleccion: [] });
 }
 
 // ── Varios clips a la vez ────────────────────────────────────────

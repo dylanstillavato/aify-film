@@ -1,7 +1,7 @@
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
-import { brollArriba, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { anadirPista, borrarPista, brollArriba, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -285,27 +285,38 @@ export function Linea() {
     t = Math.abs(tp - t) <= Math.abs(te - t) ? tp : te;
     setFantasma({ pista: pista.id, t: Math.max(0, t), dur });
   };
-  const soltarEnCarril = async (e: React.DragEvent, pista: Pista) => {
+  const soltarEnCarril = async (e: React.DragEvent, pista: Pista | null) => {
     e.preventDefault();
     const f = fantasma;
     setFantasma(null);
     const ruta = e.dataTransfer.getData('x-ruta');
+    // Al soltar nunca se pisa lo que hay: si está ocupado, va a una pista libre o a una nueva.
     if (ruta) {
-      colocarRuta(ruta, pista.id, f ? f.t : tiempoDe(e.clientX));
+      colocarRuta(ruta, pista?.id ?? null, f ? f.t : tiempoDe(e.clientX), true);
       return;
     }
     const id = e.dataTransfer.getData('x-medio');
     if (id) {
-      colocar(id, pista.id, f ? f.t : tiempoDe(e.clientX));
+      colocarEnCapa(id, pista, f ? f.t : tiempoDe(e.clientX));
       return;
     }
     const rutas = [...e.dataTransfer.files].map((x) => window.film.rutaDeArchivo(x)).filter(Boolean);
     let t = f ? f.t : tiempoDe(e.clientX);
     const ids = await importar(rutas);
     for (const mid of ids) {
-      colocar(mid, pista.id, t);
+      colocarEnCapa(mid, pista, t);
       t += almacen.get().proyecto.medios[mid]?.duracion ?? 0;
     }
+  };
+  /** En la fila de abajo («pista nueva»), siempre una pista nueva de su tipo. */
+  const colocarEnCapa = (mid: string, pista: Pista | null, t: number) => {
+    if (pista) return colocar(mid, pista.id, t, 0, undefined, true);
+    const m = almacen.get().proyecto.medios[mid];
+    if (!m) return;
+    anadirPista(m.tipo === 'audio' ? 'audio' : 'video');
+    const p = almacen.get().proyecto;
+    const nueva = m.tipo === 'audio' ? p.pistas.filter((x) => x.tipo === 'audio').pop() : p.pistas.find((x) => x.tipo === 'video');
+    colocar(mid, nueva?.id ?? null, t, 0, undefined, true);
   };
 
   return (
@@ -397,6 +408,28 @@ export function Linea() {
               </div>
             </div>
           ))}
+          <div className="fila fila-nueva" style={{ height: 40 }}>
+            <div className="cab cab-nueva">
+              <button onClick={() => anadirPista('video')} title="Añadir una pista de vídeo encima de las demás">
+                + Vídeo
+              </button>
+              <button onClick={() => anadirPista('audio')} title="Añadir una pista de audio debajo de las demás">
+                + Audio
+              </button>
+            </div>
+            <div
+              className={`carril carril-nueva${fantasma?.pista === '__nueva' ? ' sobre' : ''}`}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.some((x) => x === 'x-medio' || x === 'x-ruta' || x === 'Files')) return;
+                e.preventDefault();
+                setFantasma({ pista: '__nueva', t: Math.max(0, tiempoDe(e.clientX)), dur: 0 });
+              }}
+              onDragLeave={() => setFantasma(null)}
+              onDrop={(e) => soltarEnCarril(e, null)}
+            >
+              <span className="tenue mini">Suelta aquí un archivo para ponerlo en una pista nueva</span>
+            </div>
+          </div>
           <Cabezal zoom={zoom} scroll={scroll} />
           {caja && (Math.abs(caja.x1 - caja.x0) > 3 || Math.abs(caja.y1 - caja.y0) > 3) && (
             <div
@@ -418,9 +451,28 @@ export function Linea() {
 
 function CabeceraPista({ pista }: { pista: Pista }) {
   const cambiarPista = (c: Partial<Pista>) => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.id === pista.id ? { ...t, ...c } : t)) }));
+  const hermanas = useEstado((e) => e.proyecto.pistas.filter((t) => t.tipo === pista.tipo).length);
+  const [editando, setEditando] = useState(false);
   return (
     <div className={`cab cab-${pista.tipo}`}>
-      <span className="cab-nombre">{pista.nombre}</span>
+      {editando ? (
+        <input
+          className="cab-nombre-input"
+          autoFocus
+          defaultValue={pista.nombre}
+          onBlur={(e) => {
+            cambiarPista({ nombre: e.target.value.trim() || pista.nombre });
+            setEditando(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
+          }}
+        />
+      ) : (
+        <span className="cab-nombre" onDoubleClick={() => pista.tipo !== 'texto' && setEditando(true)} title="Doble clic para cambiar el nombre">
+          {pista.nombre}
+        </span>
+      )}
       <div className="cab-botones">
         {pista.tipo !== 'audio' ? (
           <button className={pista.oculta ? 'apagado' : ''} title={pista.oculta ? 'Mostrar pista' : 'Ocultar pista'} onClick={() => cambiarPista({ oculta: !pista.oculta })}>
@@ -434,6 +486,11 @@ function CabeceraPista({ pista }: { pista: Pista }) {
         <button className={pista.bloqueada ? 'encendido' : ''} title={pista.bloqueada ? 'Desbloquear' : 'Bloquear'} onClick={() => cambiarPista({ bloqueada: !pista.bloqueada })}>
           <Icono n="candado" t={13} />
         </button>
+        {pista.tipo !== 'texto' && hermanas > 1 && (
+          <button className="quitar-pista" title="Quitar la pista con lo que tenga (⌘Z la devuelve)" onClick={() => borrarPista(pista.id)}>
+            ×
+          </button>
+        )}
       </div>
     </div>
   );

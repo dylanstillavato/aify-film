@@ -1393,3 +1393,57 @@ button.accion:hover {
   white-space: nowrap;
 }
 .texto-en-pantalla.franja { box-sizing: border-box; }
+
+/* ── Pistas nuevas ── */
+.cab-nueva {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.cab-nueva button {
+  background: #ffffff0d;
+  border: 1px solid var(--linea);
+  color: var(--texto);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.cab-nueva button:hover {
+  border-color: var(--acento);
+}
+.carril-nueva {
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  border-top: 1px dashed #ffffff1f;
+}
+.carril-nueva.sobre {
+  background: color-mix(in srgb, var(--acento) 14%, transparent);
+  outline: 1px dashed var(--acento);
+}
+.quitar-pista {
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.55;
+}
+.quitar-pista:hover {
+  opacity: 1;
+}
+.cab-nombre-input {
+  width: 100%;
+  background: #0006;
+  border: 1px solid var(--acento);
+  color: var(--texto);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  padding: 1px 4px;
+}
+.cab.cab-nueva {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  padding-top: 0;
+  padding-bottom: 0;
+}
