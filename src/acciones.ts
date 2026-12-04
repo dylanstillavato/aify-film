@@ -1,5 +1,5 @@
 import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
-import { ajustar, almacen, cambiar, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { Clip, Diseno, EstiloTexto, Medio, Palabra, Plantilla, Proyecto } from './tipos';
 
 const est = () => almacen.get();
@@ -1173,4 +1173,24 @@ export function bordesSubtitulo(id: string, start: number, end: number) {
       }),
     };
   });
+}
+
+/** Cuándo entra (`entra`) y cuándo se va (`sale`) la palabra i de un subtítulo, en s desde su principio. */
+export function tiempoPalabra(id: string, i: number, entra: number, sale: number | null, conPaso = true) {
+  const fn = (p: Proyecto): Proyecto => ({
+    ...p,
+    clips: p.clips.map((c) => {
+      if (c.id !== id) return c;
+      const ws = tiemposDePalabras(c) as { s: number }[];
+      const tiempos = ws.map((w) => w.s);
+      const e = Math.max(0, Math.min(c.dur - 0.05, entra));
+      tiempos[i] = e;
+      const finPalabras = { ...(c.finPalabras || {}) };
+      if (sale == null || sale >= c.dur - 0.02) delete finPalabras[i];
+      else finPalabras[i] = Math.max(e + 0.08, Math.min(c.dur, sale));
+      return { ...c, tiempos, finPalabras: Object.keys(finPalabras).length ? finPalabras : undefined };
+    }),
+  });
+  if (conPaso) cambiar(fn);
+  else cambiarSinPaso(fn);
 }

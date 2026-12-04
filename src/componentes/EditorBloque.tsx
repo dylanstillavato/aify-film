@@ -4,7 +4,8 @@ import { useState, useSyncExternalStore } from 'react';
 // seleccionados, el cambio se aplica a todos (a la línea del mismo tipo).
 import { planAutomatico, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
-import { almacen, cambiar, moverPalabras } from '../estado';
+import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
+import { tiempoPalabra } from '../acciones';
 import type { Clip, Diseno, LineaDiseno } from '../tipos';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja' }[] = [
@@ -47,7 +48,6 @@ function cambiarDisenos(id: string, fn: (d: Diseno, propio: boolean) => Diseno) 
 }
 
 export function EditorBloque({ c }: { c: Clip }) {
-  const modoPalabras = useSyncExternalStore(moverPalabras.suscribir, moverPalabras.get);
   const d = c.diseno;
   const palabras = (tiemposDePalabras(c) as { t: string }[]).map((x) => x.t);
   if (!d) {
@@ -151,14 +151,7 @@ export function EditorBloque({ c }: { c: Clip }) {
           </div>
         );
       })}
-      <div className="segmentado">
-        <button className={!modoPalabras ? 'activo' : ''} onClick={() => moverPalabras.set(false)} title="Al arrastrar en el visor se mueve el bloque entero">
-          Mover el bloque
-        </button>
-        <button className={modoPalabras ? 'activo' : ''} onClick={() => moverPalabras.set(true)} title="Al arrastrar en el visor se mueve cada palabra por separado">
-          Palabra a palabra
-        </button>
-      </div>
+      <PalabrasTiempo c={c} />
       {c.desplazaPalabras && Object.keys(c.desplazaPalabras).length > 0 && (
         <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, desplazaPalabras: undefined } : x)) }))}>
           Recolocar las palabras
@@ -188,6 +181,88 @@ export function EditorBloque({ c }: { c: Clip }) {
         Dejar como palabra suelta
       </button>
       <p className="ayuda">Arrastra el texto en el visor para moverlo. Con varios bloques seleccionados, el color y la fuente se cambian en todos.</p>
+    </div>
+  );
+}
+
+/**
+ * Mini línea de tiempo del subtítulo: una ficha por palabra. Borde izquierdo = cuándo entra,
+ * borde derecho = cuándo se va, centro = mover las dos cosas; clic = seleccionarla para
+ * moverla en el visor (⇧ o ⌘ suma más).
+ */
+function PalabrasTiempo({ c }: { c: Clip }) {
+  const sel = useSyncExternalStore(palabrasSel.suscribir, palabrasSel.get);
+  const ws = tiemposDePalabras(c) as { t: string; s: number }[];
+  const fin = (i: number) => c.finPalabras?.[i] ?? c.dur;
+  const pista = (ev: React.PointerEvent, i: number, modo: 'izq' | 'der' | 'mover') => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const caja = (ev.currentTarget as HTMLElement).closest('.palabras-tiempo')!.getBoundingClientRect();
+    const x0 = ev.clientX;
+    const e0 = ws[i].s;
+    const f0 = c.finPalabras?.[i] ?? null;
+    let movido = false;
+    const mover = (m: PointerEvent) => {
+      const d = ((m.clientX - x0) / caja.width) * c.dur;
+      if (!movido && Math.abs(m.clientX - x0) < 3) return;
+      if (!movido) marcarPaso();
+      movido = true;
+      if (modo === 'izq') tiempoPalabra(c.id, i, Math.min(e0 + d, (f0 ?? c.dur) - 0.08), f0, false);
+      else if (modo === 'der') tiempoPalabra(c.id, i, e0, Math.max(e0 + 0.08, (f0 ?? c.dur) + d), false);
+      else {
+        const dd = Math.max(-e0, Math.min(d, (f0 == null ? c.dur - 0.05 : c.dur - f0) ));
+        tiempoPalabra(c.id, i, e0 + dd, f0 == null ? null : f0 + dd, false);
+      }
+    };
+    const soltar = (u: PointerEvent) => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+      if (!movido && modo === 'mover') {
+        const suma = u.shiftKey || u.metaKey;
+        const base = suma && sel.clip === c.id ? sel.idx : [];
+        palabrasSel.set({ clip: c.id, idx: base.includes(i) ? base.filter((x) => x !== i) : [...base, i] });
+      }
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar);
+  };
+  const elegidas = sel.clip === c.id ? sel.idx : [];
+  return (
+    <div className="bloque-palabras">
+      <div className="campo-cabecera">
+        <span>Palabras</span>
+        {elegidas.length > 0 && <span className="tenue">{elegidas.length} elegida{elegidas.length > 1 ? 's' : ''}: muévelas en el visor</span>}
+      </div>
+      <div className="palabras-tiempo" style={{ height: ws.length * 19 + 6 }}>
+        {ws.map((w, i) => {
+          const a = (w.s / c.dur) * 100;
+          const b = (fin(i) / c.dur) * 100;
+          return (
+            <div
+              key={i}
+              className={'ficha-palabra' + (elegidas.includes(i) ? ' elegida' : '')}
+              style={{ left: `${a}%`, width: `${Math.max(2, b - a)}%`, top: i * 19 + 3 }}
+              title={`${w.t}: entra ${(c.start + w.s).toFixed(2)} s, sale ${(c.start + fin(i)).toFixed(2)} s`}
+              onPointerDown={(ev) => pista(ev, i, 'mover')}
+            >
+              <i className="tirador izq" onPointerDown={(ev) => pista(ev, i, 'izq')} />
+              <span>{w.t.replace(/\*/g, '')}</span>
+              <i className="tirador der" onPointerDown={(ev) => pista(ev, i, 'der')} />
+            </div>
+          );
+        })}
+      </div>
+      <div className="fila-botones">
+        <button className="boton-sec" onClick={() => palabrasSel.set({ clip: c.id, idx: ws.map((_, i) => i) })}>Elegir todas</button>
+        {elegidas.length > 0 && (
+          <button className="boton-sec" onClick={() => palabrasSel.set({ clip: '', idx: [] })}>Quitar selección</button>
+        )}
+        {c.finPalabras && (
+          <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, finPalabras: undefined } : x)) }))}>
+            Todas hasta el final
+          </button>
+        )}
+      </div>
     </div>
   );
 }

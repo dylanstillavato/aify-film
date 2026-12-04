@@ -25,6 +25,7 @@ export interface Pista {
 }
 
 export interface Clip {
+  finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
   desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
   origen?: 'broll-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
   id: string;

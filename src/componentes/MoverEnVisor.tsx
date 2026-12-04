@@ -1,8 +1,8 @@
 // Arrastrar en el visor: mueve el texto, la imagen o el vídeo que tengas debajo del ratón
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { fin, FORMATOS } from '../../shared/modelo.mjs';
-import { ajustar, almacen, moverPalabras, cambiarSinPaso, marcarPaso, reloj } from '../estado';
+import { ajustar, almacen, palabrasSel, cambiarSinPaso, marcarPaso, reloj } from '../estado';
 import type { Clip } from '../tipos';
 
 /** Clip visual (vídeo o imagen) que se ve arriba del todo en t. */
@@ -43,8 +43,40 @@ function textoEn(x: number, y: number) {
   return null;
 }
 
+/** Recuadros sobre las palabras seleccionadas (solo en el visor, no salen en el vídeo). */
+function ResaltePalabras({ caja }: { caja: React.RefObject<HTMLDivElement | null> }) {
+  const capa = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let vivo = true;
+    const paso = () => {
+      if (!vivo) return;
+      requestAnimationFrame(paso);
+      const el = capa.current;
+      const base = caja.current?.getBoundingClientRect();
+      if (!el || !base) return;
+      const { clip, idx } = palabrasSel.get();
+      const cajas = idx
+        .map((i) => document.querySelector<HTMLElement>(`.lienzo [data-clip="${clip}"] [data-palabra="${i}"]`))
+        .filter(Boolean)
+        .map((s) => s!.getBoundingClientRect());
+      const html = cajas.map((b) => `<div style="left:${b.left - base.left - 3}px;top:${b.top - base.top - 2}px;width:${b.width + 6}px;height:${b.height + 4}px"></div>`).join('');
+      if (el.innerHTML !== html) el.innerHTML = html;
+    };
+    requestAnimationFrame(paso);
+    return () => {
+      vivo = false;
+    };
+  }, [caja]);
+  return <div ref={capa} className="resalte-palabras" />;
+}
+
 export function MoverEnVisor() {
   const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && palabrasSel.set({ clip: '', idx: [] });
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, []);
   return (
     <div
       ref={caja}
@@ -64,36 +96,54 @@ export function MoverEnVisor() {
         if (ev.button !== 0) return;
         const e = almacen.get();
         const t = reloj.get().t;
-        // Palabra a palabra: se mueve solo la palabra que tienes debajo.
-        const pal = moverPalabras.get() ? palabraEn(ev.clientX, ev.clientY) : null;
-        if (pal) {
-          if (!e.seleccion.includes(pal.clip)) ajustar({ seleccion: [pal.clip] });
-          const c0 = e.proyecto.clips.find((c) => c.id === pal.clip) as Clip;
-          const r = caja.current!.getBoundingClientRect();
-          const o = c0.desplazaPalabras?.[pal.i] ?? { x: 0, y: 0 };
-          let movido = false;
-          try {
-            (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
-          } catch {}
-          const mover = (m: PointerEvent) => {
-            const dx = (m.clientX - ev.clientX) / r.width;
-            const dy = (m.clientY - ev.clientY) / r.height;
-            if (!movido && Math.hypot(dx * r.width, dy * r.height) < 3) return;
-            if (!movido) marcarPaso();
-            movido = true;
-            cambiarSinPaso((p) => ({
-              ...p,
-              clips: p.clips.map((c) => (c.id === pal.clip ? { ...c, desplazaPalabras: { ...c.desplazaPalabras, [pal.i]: { x: o.x + dx, y: o.y + dy } } } : c)),
-            }));
+        // Palabras: con el bloque ya seleccionado, un clic en una palabra la selecciona (⇧ o ⌘
+        // suma más) y arrastrar una palabra seleccionada mueve todas las seleccionadas.
+        const pal = palabraEn(ev.clientX, ev.clientY);
+        const sel = palabrasSel.get();
+        if (pal && e.seleccion.includes(pal.clip)) {
+          const enSel = sel.clip === pal.clip && sel.idx.includes(pal.i);
+          if (ev.shiftKey || ev.metaKey) {
+            const base = sel.clip === pal.clip ? sel.idx : [];
+            palabrasSel.set({ clip: pal.clip, idx: enSel ? base.filter((x) => x !== pal.i) : [...base, pal.i] });
+            return;
+          }
+          if (enSel) {
+            const c0 = e.proyecto.clips.find((c) => c.id === pal.clip) as Clip;
+            const r = caja.current!.getBoundingClientRect();
+            const orig = Object.fromEntries(sel.idx.map((i) => [i, c0.desplazaPalabras?.[i] ?? { x: 0, y: 0 }]));
+            let movido = false;
+            try {
+              (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
+            } catch {}
+            const mover = (m: PointerEvent) => {
+              const dx = (m.clientX - ev.clientX) / r.width;
+              const dy = (m.clientY - ev.clientY) / r.height;
+              if (!movido && Math.hypot(dx * r.width, dy * r.height) < 3) return;
+              if (!movido) marcarPaso();
+              movido = true;
+              const nuevos = Object.fromEntries(Object.entries(orig).map(([i, o]) => [i, { x: o.x + dx, y: o.y + dy }]));
+              cambiarSinPaso((p) => ({
+                ...p,
+                clips: p.clips.map((c) => (c.id === pal.clip ? { ...c, desplazaPalabras: { ...c.desplazaPalabras, ...nuevos } } : c)),
+              }));
+            };
+            const soltar = () => {
+              window.removeEventListener('pointermove', mover);
+              window.removeEventListener('pointerup', soltar);
+            };
+            window.addEventListener('pointermove', mover);
+            window.addEventListener('pointerup', soltar);
+            return;
+          }
+          // Palabra sin seleccionar: un clic la selecciona; si arrastras, se mueve el bloque.
+          const x0c = ev.clientX;
+          const y0c = ev.clientY;
+          const alSoltar = (u: PointerEvent) => {
+            window.removeEventListener('pointerup', alSoltar);
+            if (Math.hypot(u.clientX - x0c, u.clientY - y0c) < 4) palabrasSel.set({ clip: pal.clip, idx: [pal.i] });
           };
-          const soltar = () => {
-            window.removeEventListener('pointermove', mover);
-            window.removeEventListener('pointerup', soltar);
-          };
-          window.addEventListener('pointermove', mover);
-          window.addEventListener('pointerup', soltar);
-          return;
-        }
+          window.addEventListener('pointerup', alSoltar);
+        } else if (!pal && sel.idx.length) palabrasSel.set({ clip: '', idx: [] });
         const id = textoEn(ev.clientX, ev.clientY) || visualArriba(t, e.seleccion)?.id;
         if (!id) return;
         if (!e.seleccion.includes(id)) ajustar({ seleccion: [id] });
@@ -130,6 +180,8 @@ export function MoverEnVisor() {
         window.addEventListener('pointermove', mover);
         window.addEventListener('pointerup', soltar);
       }}
-    />
+    >
+      <ResaltePalabras caja={caja} />
+    </div>
   );
 }

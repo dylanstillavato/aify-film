@@ -124,8 +124,8 @@ export function reproducir(si?: boolean) {
 export const textos = crearAlmacen<Record<string, Palabra[]>>({});
 /** Medio que se está mirando en el visor (clic en Medios); null = el montaje. */
 export const vistaMedio = crearAlmacen<string | null>(null);
-/** Arrastrar en el visor mueve el bloque entero (false) o cada palabra (true). */
-export const moverPalabras = crearAlmacen(false);
+/** Palabras seleccionadas de un bloque (en el visor o en su mini línea): se mueven juntas. */
+export const palabrasSel = crearAlmacen<{ clip: string; idx: number[] }>({ clip: '', idx: [] });
 export const progresoTexto = crearAlmacen<Record<string, number>>({});
 export function useTextos() {
   return useSyncExternalStore(textos.suscribir, textos.get);

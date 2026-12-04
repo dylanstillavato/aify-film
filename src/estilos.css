@@ -1650,3 +1650,60 @@ html.captura #raiz {
   width: 28px;
   padding: 3px 0;
 }
+
+.resalte-palabras div {
+  position: absolute;
+  border: 1.5px solid #4da3ff;
+  border-radius: 4px;
+  background: #4da3ff22;
+  pointer-events: none;
+}
+.bloque-palabras {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.campo-cabecera {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.palabras-tiempo {
+  position: relative;
+  max-height: 200px;
+  overflow-y: auto;
+  background: #0005;
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.ficha-palabra {
+  position: absolute;
+  height: 16px;
+  background: #3a4660;
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  cursor: grab;
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+}
+.ficha-palabra span {
+  flex: 1;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ficha-palabra.elegida {
+  background: #2f7cf6;
+}
+.ficha-palabra .tirador {
+  width: 6px;
+  align-self: stretch;
+  cursor: ew-resize;
+  background: #ffffff30;
+  flex: none;
+}

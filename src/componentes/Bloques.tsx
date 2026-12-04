@@ -141,9 +141,11 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte }: { c: Clip; e:
         }}
       >
         {palabras.map((p, j) => {
-          const a = suave(lim((local - p.s) / ENTRA));
-          const t = l.mayus ? p.t.toUpperCase() : p.t;
           const g = inicio + j;
+          const finP = c.finPalabras?.[g];
+          // Entra en su tiempo; si tiene final propio, se va ahí (fundido corto).
+          const a = suave(lim((local - p.s) / ENTRA)) * (finP != null ? 1 - lim((local - finP) / 0.08) : 1);
+          const t = l.mayus ? p.t.toUpperCase() : p.t;
           const dp = c.desplazaPalabras?.[g];
           return (
             <span
