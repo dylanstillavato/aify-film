@@ -6,7 +6,7 @@ import { planAutomatico, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
 import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
 import { tiempoPalabra, anadirLinea } from '../acciones';
-import type { Clip, Diseno, LineaDiseno } from '../tipos';
+import type { AnimTexto, Clip, Diseno, Entrada, LineaDiseno, Salida } from '../tipos';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja' }[] = [
   { n: 'Negativo azul', color: '#1E78FF', negativo: true, tono: 'azul' },
@@ -254,6 +254,8 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
         </button>
       )}
 
+      <EntradaSalida c={c} />
+
       <h4 className="seccion-editor">Posición del bloque</h4>
       <label className="campo">
         <span>Altura</span>
@@ -364,5 +366,81 @@ function PalabrasTiempo({ c }: { c: Clip }) {
         )}
       </div>
     </div>
+  );
+}
+
+const ENTRADAS: [Entrada, string, string][] = [
+  ['desliza', 'Desliza', 'De borrosa a nítida, deslizándose (la de siempre)'],
+  ['fundido', 'Fundido', 'Aparece poco a poco, sin moverse'],
+  ['pop', 'Pop', 'Crece con un pequeño rebote'],
+  ['sube', 'Sube', 'Entra desde abajo'],
+  ['baja', 'Baja', 'Entra desde arriba'],
+  ['zoom', 'Zoom', 'Llega desde grande y borrosa'],
+  ['golpe', 'Golpe', 'Aparece de golpe, sin animación'],
+];
+const SALIDAS: [Salida, string, string][] = [
+  ['lados', 'A los lados', 'Cada línea sale hacia un lado con desenfoque (la de siempre)'],
+  ['fundido', 'Fundido', 'Se desvanece sin moverse'],
+  ['sube', 'Sube', 'Se va hacia arriba'],
+  ['baja', 'Baja', 'Se va hacia abajo'],
+  ['encoge', 'Encoge', 'Se hace pequeño hasta desaparecer'],
+  ['zoom', 'Zoom', 'Crece y se difumina'],
+  ['corte', 'Corte', 'Desaparece en seco'],
+];
+
+/** Cómo entra y cómo sale un subtítulo (y botón para ponérselo a todos). */
+export function EntradaSalida({ c }: { c: Clip }) {
+  const an = c.anim || {};
+  const poner = (cambios: Partial<AnimTexto>) =>
+    cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, anim: { ...x.anim, ...cambios } } : x)) }));
+  const aTodos = () =>
+    cambiar((p) => {
+      const pista = p.pistas.find((t) => t.id === c.pista);
+      return { ...p, clips: p.clips.map((x) => (x.pista === pista?.id && (x.texto || x.diseno) && !x.grafico ? { ...x, anim: c.anim ? { ...c.anim } : undefined } : x)) };
+    });
+  return (
+    <>
+      <h4 className="seccion-editor">Entrada y salida</h4>
+      <span className="etiqueta-mini">Cómo entra (cada palabra, cuando se dice)</span>
+      <div className="segmentado anims">
+        {ENTRADAS.map(([k, n, t]) => (
+          <button key={k} title={t} className={(an.entra ?? 'desliza') === k ? 'activo' : ''} onClick={() => poner({ entra: k })}>
+            {n}
+          </button>
+        ))}
+      </div>
+      {(an.entra ?? 'desliza') !== 'golpe' && (
+        <label className="campo">
+          <span>Velocidad</span>
+          <input type="range" min={0.04} max={0.8} step={0.01} value={an.tEntra ?? 0.1} onChange={(e) => poner({ tEntra: Number(e.target.value) })} />
+          <span className="valor">{(an.tEntra ?? 0.1).toFixed(2)} s</span>
+        </label>
+      )}
+      <span className="etiqueta-mini">Cómo sale (al final del subtítulo)</span>
+      <div className="segmentado anims">
+        {SALIDAS.map(([k, n, t]) => (
+          <button key={k} title={t} className={(an.sale ?? 'lados') === k ? 'activo' : ''} onClick={() => poner({ sale: k })}>
+            {n}
+          </button>
+        ))}
+      </div>
+      {(an.sale ?? 'lados') !== 'corte' && (
+        <label className="campo">
+          <span>Velocidad</span>
+          <input type="range" min={0.04} max={0.8} step={0.01} value={an.tSale ?? 0.15} onChange={(e) => poner({ tSale: Number(e.target.value) })} />
+          <span className="valor">{(an.tSale ?? 0.15).toFixed(2)} s</span>
+        </label>
+      )}
+      <div className="fila-botones">
+        <button className="boton-sec" title="Pone esta entrada y esta salida en todos los subtítulos de la pista" onClick={aTodos}>
+          Poner en todos los subtítulos
+        </button>
+        {c.anim && (
+          <button className="boton-enlace" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, anim: undefined } : x)) }))}>
+            La de siempre
+          </button>
+        )}
+      </div>
+    </>
   );
 }

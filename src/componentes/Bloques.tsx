@@ -5,7 +5,7 @@
 //   línea sale hacia un lado con desenfoque de movimiento.
 // Todo depende solo del tiempo, así que la exportación (que fotografía esta capa) sale igual.
 import { tiemposDePalabras } from '../../shared/modelo.mjs';
-import type { Clip, Diseno, EstiloTexto, LineaDiseno } from '../tipos';
+import type { AnimTexto, Clip, Diseno, EstiloTexto, LineaDiseno } from '../tipos';
 
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 const SERIF = '"Bodoni 72", Didot, "Times New Roman", serif';
@@ -21,6 +21,65 @@ export const TAMANOS = { pequeno: 0.78, mediano: 1.5, grande: 2.5, enorme: 3.25,
 
 const lim = (x: number) => Math.max(0, Math.min(1, x));
 const suave = (x: number) => 1 - (1 - x) * (1 - x);
+/** Se pasa un poco y vuelve (rebote). */
+const rebote = (x: number) => {
+  const c = 1.9;
+  return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2);
+};
+
+/** Estilo de una palabra que está entrando (`a` = 0 → 1). */
+function entrada(a: number, an: AnimTexto | undefined, escala: number): React.CSSProperties {
+  const tipo = an?.entra ?? 'desliza';
+  const s = suave(a);
+  switch (tipo) {
+    case 'fundido':
+      return { opacity: s };
+    case 'pop':
+      return { opacity: lim(a * 3), transform: `scale(${0.4 + 0.6 * rebote(lim(a))})` };
+    case 'sube':
+      return { opacity: s, transform: `translateY(${(1 - s) * 0.6}em)` };
+    case 'baja':
+      return { opacity: s, transform: `translateY(${(1 - s) * -0.6}em)` };
+    case 'zoom':
+      return { opacity: s, transform: `scale(${1.8 - 0.8 * s})`, filter: blur((1 - s) * 10 * escala) };
+    case 'golpe':
+      return { opacity: a > 0 ? 1 : 0 };
+    default:
+      return { opacity: s, transform: `translateX(${(1 - s) * -0.22}em)`, filter: mov((1 - s) * 18 * escala) || undefined };
+  }
+}
+const blur = (px: number) => (px > 0.3 ? `blur(${px.toFixed(1)}px)` : undefined);
+
+/** Estilo de una línea del bloque al salir (`s` = 0 → 1); `i` = qué línea. */
+function salidaLinea(s: number, an: AnimTexto | undefined, i: number, ancho: number, alto: number, escala: number): { transform: string; opacity: number; filtro: string } {
+  const tipo = an?.sale ?? 'lados';
+  switch (tipo) {
+    case 'fundido':
+      return { transform: 'none', opacity: 1 - s, filtro: '' };
+    case 'sube':
+      return { transform: `translateY(${-s * 0.12 * alto}px)`, opacity: 1 - s, filtro: '' };
+    case 'baja':
+      return { transform: `translateY(${s * 0.12 * alto}px)`, opacity: 1 - s, filtro: '' };
+    case 'encoge':
+      return { transform: `scale(${1 - 0.7 * s})`, opacity: 1 - s, filtro: '' };
+    case 'zoom':
+      return { transform: `scale(${1 + 0.8 * s})`, opacity: 1 - s, filtro: blur(s * 12 * escala) || '' };
+    case 'corte':
+      return { transform: 'none', opacity: 1, filtro: '' };
+    default: {
+      // Arriba a la izquierda, la siguiente a la derecha, la tercera hacia abajo.
+      const dir = i % 3;
+      const dx = dir === 0 ? -1 : dir === 1 ? 1 : 0;
+      return {
+        transform: `translate(${dx * s * 0.5 * ancho}px, ${dir === 2 ? s * 0.12 * alto : 0}px)`,
+        opacity: 1 - s * 0.9,
+        filtro: mov(s * 30 * escala * (dx ? 1 : 0.4)),
+      };
+    }
+  }
+}
+export const tEntra = (c: Clip) => c.anim?.tEntra ?? ENTRA;
+export const tSale = (c: Clip) => (c.anim?.sale === 'corte' ? 0.001 : c.anim?.tSale ?? SALE);
 
 /** Tamaño (px sobre 1080 de ancho) y forma de cada tipo de línea. */
 function forma(l: LineaDiseno, e: EstiloTexto) {
@@ -71,8 +130,10 @@ const mov = (px: number) => {
 
 /** Palabra suelta pequeña (lo que no va en bloque). */
 export function PalabraSuelta({ c, e, local, escala }: { c: Clip; e: EstiloTexto; local: number; escala: number }) {
-  const a = suave(lim(local / ENTRA));
-  const s = 1 - lim((local - (c.dur - 0.06)) / 0.06);
+  const a = lim(local / tEntra(c));
+  const fueraS = lim((local - (c.dur - (c.anim ? tSale(c) : 0.06))) / (c.anim ? tSale(c) : 0.06));
+  const en = entrada(a, c.anim, escala);
+  const fuera = c.anim ? salidaLinea(fueraS, c.anim, 2, 1080 * escala, 1920 * escala, escala) : { transform: 'none', opacity: 1 - fueraS, filtro: '' };
   return (
     <div
       className="texto-en-pantalla"
@@ -85,9 +146,9 @@ export function PalabraSuelta({ c, e, local, escala }: { c: Clip; e: EstiloTexto
         letterSpacing: '-0.01em',
         color: '#fff',
         textShadow: `0 ${2 * escala}px ${10 * escala}px rgba(0,0,0,.35)`,
-        transform: `translate(-50%, -50%) translateX(${(1 - a) * -6 * escala}px)`,
-        opacity: a * s,
-        filter: mov((1 - a) * 12 * escala) || undefined,
+        transform: `translate(-50%, -50%) ${fuera.transform === 'none' ? '' : fuera.transform} ${en.transform || ''}`,
+        opacity: Number(en.opacity ?? 1) * fuera.opacity,
+        filter: [en.filter, fuera.filtro].filter(Boolean).join(' ') || undefined,
         lineHeight: 1.1,
       }}
     >
@@ -101,7 +162,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
   const d = c.diseno as Diseno;
   const escala = ancho / 1080;
   const ps = tiemposDePalabras(c) as { t: string; s: number }[];
-  const salida = suave(lim((local - (c.dur - SALE)) / SALE));
+  const salida = suave(lim((local - (c.dur - tSale(c))) / tSale(c)));
   // Toda la frase palabra a palabra: solo se ve la última palabra que ha entrado del bloque.
   const todaUna = d.lineas.length > 0 && d.lineas.every((l) => l.unaAUna);
   let global = 0;
@@ -122,10 +183,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
     // Que quepa: como mucho el 92 % del ancho.
     // Mega puede ocupar casi todo el ancho (96 %); el resto, el 80 %.
     const px = Math.min(f.px, (1080 * (l.tam === 'mega' ? 0.96 : 0.8)) / Math.max(0.1, anchoTexto(mostrado, f) + (visibles.length - 1) * 0.22)) * escala;
-    // Salida: arriba a la izquierda, la siguiente a la derecha, la tercera hacia abajo.
-    const dir = i % 3;
-    const dx = dir === 0 ? -1 : dir === 1 ? 1 : 0;
-    const desp = salida * 0.5 * ancho;
+    const sal = salidaLinea(salida, c.anim, i, ancho, alto, escala);
     const color = l.tipo === 'clave' ? l.color || e.colorDestacado || '#FF7A1A' : l.color || '#FFFFFF';
     const brillo = l.tipo === 'clave' && l.brillo ? `drop-shadow(0 0 ${0.05 * px}px ${color}) drop-shadow(0 0 ${0.2 * px}px ${color})` : '';
     const sombra = l.tipo === 'pequena' ? `drop-shadow(0 ${2 * escala}px ${6 * escala}px rgba(0,0,0,.35))` : `drop-shadow(0 ${4 * escala}px ${14 * escala}px rgba(0,0,0,.25))`;
@@ -144,18 +202,20 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
           letterSpacing: `${f.esp}em`,
           lineHeight: f.alto,
           whiteSpace: 'nowrap',
-          transform: `translate(${dx * desp}px, ${dir === 2 ? salida * 0.12 * alto : 0}px)`,
-          opacity: 1 - salida * 0.9,
+          transform: sal.transform,
+          opacity: sal.opacity,
           visibility: oculta ? 'hidden' : undefined,
           color: neg ? (typeof tinte === 'string' ? tinte : tinte ? tinteDe(l) : '#FFFFFF') : undefined,
-          filter: [mov(salida * 30 * escala * (dx ? 1 : 0.4)), neg ? '' : brillo, neg ? '' : sombra].filter(Boolean).join(' ') || undefined,
+          filter: [sal.filtro, neg ? '' : brillo, neg ? '' : sombra].filter(Boolean).join(' ') || undefined,
         }}
       >
         {palabras.map((p, j) => {
           const g = inicio + j;
           const finP = c.finPalabras?.[g];
           // Entra en su tiempo; si tiene final propio, se va ahí (fundido corto).
-          const a = suave(lim((local - p.s) / ENTRA)) * (finP != null ? 1 - lim((local - finP) / 0.08) : 1);
+          const a = lim((local - p.s) / tEntra(c));
+          const quita = finP != null ? 1 - lim((local - finP) / 0.08) : 1;
+          const en = entrada(a, c.anim, escala);
           const t = l.mayus ? p.t.toUpperCase() : p.t;
           const dp = c.desplazaPalabras?.[g];
           if (l.unaAUna && j !== activa) return <span key={j} data-palabra={g} style={{ display: 'none' }} />;
@@ -165,9 +225,9 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
               data-palabra={g}
               style={{
                 display: 'inline-block',
-                opacity: a,
-                transform: `${dp ? `translate(${dp.x * ancho}px, ${dp.y * alto}px) ` : ''}translateX(${(1 - a) * -0.22}em)`,
-                filter: mov((1 - a) * 18 * escala) || undefined,
+                opacity: Number(en.opacity ?? 1) * quita,
+                transform: `${dp ? `translate(${dp.x * ancho}px, ${dp.y * alto}px) ` : ''}${en.transform || ''}` || undefined,
+                filter: en.filter,
                 marginRight: !l.unaAUna && j < palabras.length - 1 ? '0.22em' : 0,
                 ...(neg
                   ? { color: typeof tinte === 'string' ? tinte : tinte ? tinteDe(l) : '#FFFFFF' }

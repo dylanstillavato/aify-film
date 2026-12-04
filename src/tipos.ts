@@ -26,6 +26,7 @@ export interface Pista {
 
 export interface Clip {
   grafico?: Grafico; // motion graphic (pista de gráficos)
+  anim?: AnimTexto; // cómo entra y cómo sale (si no, la de siempre)
   estilo?: EstiloTexto; // plantilla propia de este tramo de subtítulos (si no, la del proyecto)
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
@@ -230,3 +231,8 @@ export interface Grafico {
   acento?: string; // punto final de la gráfica, palabra destacada del titular, destellos
   fondo?: string; // tarjeta de la gráfica o del comentario
 }
+
+export type Entrada = 'desliza' | 'fundido' | 'pop' | 'sube' | 'baja' | 'zoom' | 'golpe';
+export type Salida = 'lados' | 'fundido' | 'sube' | 'baja' | 'encoge' | 'zoom' | 'corte';
+/** Animación de un subtítulo: cada palabra entra cuando se dice; el bloque sale al final. */
+export type AnimTexto = { entra?: Entrada; sale?: Salida; tEntra?: number; tSale?: number };

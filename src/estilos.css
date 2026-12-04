@@ -1821,3 +1821,11 @@ html.captura #raiz {
   color: var(--tenue);
   margin-top: 4px;
 }
+
+.segmentado.anims {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.segmentado.anims button {
+  text-align: center;
+}
