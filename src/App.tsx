@@ -25,6 +25,15 @@ export function App() {
   const [altoLinea, setAltoLinea] = useState(360);
   const exportarRef = useRef(setExportar);
   const [derecha, setDerecha] = useState<'clip' | 'texto' | 'ia' | 'plantilla'>('clip');
+  // Un texto seleccionado se edita en «Texto»; un vídeo, imagen o audio en «Clip».
+  const tipoSel = useEstado((e) => {
+    const c = e.proyecto.clips.find((x) => x.id === e.seleccion[0]);
+    return c ? e.proyecto.pistas.find((t) => t.id === c.pista)?.tipo ?? null : null;
+  });
+  useEffect(() => {
+    if (tipoSel === 'texto') setDerecha((d) => (d === 'clip' ? 'texto' : d));
+    else if (tipoSel) setDerecha((d) => (d === 'texto' ? 'clip' : d));
+  }, [tipoSel]);
   const [izquierda, setIzquierda] = useState<'medios' | 'sonidos'>('medios');
   useIAAutomatica();
   // Lo que hay bajo el cabezal se prepara antes (como mucho una vez cada 300 ms).
@@ -197,7 +206,7 @@ export function App() {
         <Visor />
         <div className="columna">
           <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['ia', 'IA'], ['plantilla', 'Plantilla']]} />
-          {derecha === 'clip' ? (
+          {derecha === 'clip' || (derecha === 'texto' && tipoSel === 'texto') ? (
             <Inspector />
           ) : (
             <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : derecha === 'ia' ? <PanelIA /> : <PanelPlantilla />}</div>

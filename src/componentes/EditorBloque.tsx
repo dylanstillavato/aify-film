@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-// Inspector de un subtítulo en bloque: por línea, tipo, color (negativo azul / naranja o el
-// que quieras), fuente y mayúsculas; del bloque, altura y alineación. Con varios bloques
-// seleccionados, el cambio se aplica a todos (a la línea del mismo tipo).
+// Editor de un subtítulo en bloque (pestaña Texto): cada parte con su tamaño, letra, color y
+// cómo sale; luego el tiempo de cada palabra, la posición del bloque y las acciones. Cada
+// cambio toca solo la parte que editas.
 import { planAutomatico, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
 import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
@@ -44,14 +44,17 @@ const PESOS = [
 ] as const;
 
 /** Texto de una línea: se edita en local (para poder escribir espacios) y se guarda al escribir. */
-function TextoLinea({ id, i, texto, mayus }: { id: string; i: number; texto: string; mayus: boolean }) {
+function TextoLinea({ id, i, texto, mayus, alEnfocar }: { id: string; i: number; texto: string; mayus: boolean; alEnfocar?: () => void }) {
   const [local, setLocal] = useState<string | null>(null);
   return (
     <input
       className="texto-linea"
       value={local ?? texto}
       title="Texto de esta línea"
-      onFocus={() => setLocal(texto)}
+      onFocus={() => {
+        setLocal(texto);
+        alEnfocar?.();
+      }}
       onBlur={() => setLocal(null)}
       onChange={(e) => {
         setLocal(e.target.value);
@@ -61,15 +64,6 @@ function TextoLinea({ id, i, texto, mayus }: { id: string; i: number; texto: str
       style={{ textTransform: mayus ? 'uppercase' : undefined }}
     />
   );
-}
-
-/** Cambia el diseño de este clip y, si hay más bloques seleccionados, el de esos también. */
-function cambiarDisenos(id: string, fn: (d: Diseno, propio: boolean) => Diseno) {
-  const sel = new Set(almacen.get().seleccion);
-  cambiar((p) => ({
-    ...p,
-    clips: p.clips.map((c) => (c.diseno && (c.id === id || sel.has(c.id)) ? { ...c, diseno: fn(c.diseno, c.id === id) } : c)),
-  }));
 }
 
 export function EditorBloque({ c }: { c: Clip }) {
@@ -92,85 +86,74 @@ export function EditorBloque({ c }: { c: Clip }) {
       </button>
     );
   }
-  let k = 0;
+  return <EditorLineas c={c} d={d} palabras={palabras} fuentesMac={fuentesMac} />;
+}
+
+const TAMS = [
+  ['pequeno', 'Pequeño'],
+  ['mediano', 'Mediano'],
+  ['grande', 'Grande'],
+  ['enorme', 'Enorme'],
+  ['mega', 'Mega'],
+] as const;
+const tamDe = (l: LineaDiseno) => l.tam ?? (l.tipo === 'pequena' ? 'pequeno' : l.tipo === 'grande' ? 'grande' : 'enorme');
+
+function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; palabras: string[]; fuentesMac: string[] }) {
+  // Una parte abierta cada vez (la primera al elegir el subtítulo); las demás, plegadas.
+  const [abierta, setAbierta] = useState(0);
+  useEffect(() => setAbierta(0), [c.id]);
   const conPersona = !!almacen.get().proyecto.estilos.subtitulo.detras;
+  // Solo cambia esta parte de este subtítulo (nunca otros seleccionados).
   const lineaDe = (i: number, cambios: Partial<LineaDiseno>) =>
-    cambiarDisenos(c.id, (dd, propio) => ({
-      ...dd,
-      lineas: dd.lineas.map((l, j) => (propio ? j === i : l.tipo === d.lineas[i].tipo) ? { ...l, ...cambios } : l),
+    cambiar((p) => ({
+      ...p,
+      clips: p.clips.map((x) => (x.id === c.id && x.diseno ? { ...x, diseno: { ...x.diseno, lineas: x.diseno.lineas.map((l, j) => (j === i ? { ...l, ...cambios } : l)) } } : x)),
     }));
+  const disenoDe = (cambios: Partial<Diseno>) =>
+    cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id && x.diseno ? { ...x, diseno: { ...x.diseno, ...cambios } } : x)) }));
+  let k = 0;
   return (
     <div className="editor-bloque">
+      <h4 className="seccion-editor">Partes del texto</h4>
       {d.lineas.map((l, i) => {
         const texto = palabras.slice(k, k + l.n).join(' ');
         k += l.n;
+        const abierto = abierta === i;
+        const fuenteVista = l.fuente || (l.serif ? 'Bodoni 72' : '');
         return (
-          <div key={i} className="linea-bloque">
+          <div key={i} className={'linea-bloque' + (abierto ? ' abierta' : '')}>
             <div className="linea-bloque-cab">
-              <TextoLinea id={c.id} i={i} texto={texto} mayus={!!l.mayus} />
+              <TextoLinea id={c.id} i={i} texto={texto} mayus={!!l.mayus} alEnfocar={() => setAbierta(i)} />
+              <button className="plegar-linea" title={abierto ? 'Plegar' : 'Editar esta parte'} onClick={() => setAbierta(abierto ? -1 : i)}>
+                {abierto ? '▴' : '▾'}
+              </button>
               <button className="quitar-linea" title="Quitar esta parte del subtítulo" onClick={() => (d.lineas.length > 1 ? editarLinea(c.id, i, '') : borrarSubtitulos([c.id]))}>
                 ×
               </button>
-              <select value={l.tipo} onChange={(e) => lineaDe(i, { tipo: e.target.value as LineaDiseno['tipo'] })}>
-                <option value="pequena">Pequeña</option>
-                <option value="grande">Grande</option>
-                <option value="clave">Clave</option>
-              </select>
             </div>
-            {(
+            {!abierto && (
+              <div className="resumen-linea" onClick={() => setAbierta(i)}>
+                {TAMS.find(([v]) => v === tamDe(l))?.[1]} · {fuenteVista || 'fuente del estilo'}
+                {l.negativo ? ` · negativo ${l.tono || ''}` : ''}
+                {l.unaAUna ? ' · palabra a palabra' : ''}
+                {l.delante ? ' · delante' : ''}
+              </div>
+            )}
+            {abierto && (
               <>
-                <div className="chips">
-                  {COLORES.map((x) => (
-                    <button
-                      key={x.n}
-                      className={`chip${(x.tono ? l.negativo && l.tono === x.tono : !l.tono && (l.color || '#FFFFFF').toLowerCase() === x.color.toLowerCase() && !!l.negativo === x.negativo) ? ' activo' : ''}`}
-                      onClick={() => lineaDe(i, { color: x.color, negativo: x.negativo, tono: x.tono, color2: undefined })}
-                    >
-                      {x.n}
-                    </button>
-                  ))}
-                  <input type="color" value={l.color || '#ffffff'} title="Otro color" onChange={(e) => lineaDe(i, { color: e.target.value, tono: undefined, color2: undefined })} />
-                </div>
-                <div className="fila-casillas">
-                  <label>
-                    <input type="checkbox" checked={!!l.negativo} onChange={(e) => lineaDe(i, { negativo: e.target.checked })} /> Negativo del vídeo
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={!!l.mayus} onChange={(e) => lineaDe(i, { mayus: e.target.checked })} /> Mayúsculas
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={!!l.serif} onChange={(e) => lineaDe(i, { serif: e.target.checked, fuente: undefined })} /> Serif
-                  </label>
-                  <label>
-                    <input type="checkbox" checked={l.cursiva ?? !!l.serif} onChange={(e) => lineaDe(i, { cursiva: e.target.checked })} /> Cursiva
-                  </label>
-                  {conPersona && (
-                    <label title="Esta parte va por encima de la silueta en vez de detrás">
-                      <input type="checkbox" checked={!!(l.delante ?? c.delante)} onChange={(e) => lineaDe(i, { delante: e.target.checked })} /> Delante de la persona
-                    </label>
-                  )}
-                </div>
-                <div className="segmentado tamanos">
-                  {(
-                    [
-                      ['pequeno', 'Pequeño'],
-                      ['mediano', 'Mediano'],
-                      ['grande', 'Grande'],
-                      ['enorme', 'Enorme'],
-                      ['mega', 'Mega'],
-                    ] as const
-                  ).map(([k, n]) => {
-                    const actual = l.tam ?? (l.tipo === 'pequena' ? 'pequeno' : l.tipo === 'grande' ? 'grande' : 'enorme');
-                    return (
-                      <button key={k} className={actual === k ? 'activo' : ''} onClick={() => lineaDe(i, { tam: k })}>
+                <div className="grupo-linea">
+                  <span className="etiqueta">Tamaño</span>
+                  <div className="segmentado tamanos">
+                    {TAMS.map(([v, n]) => (
+                      <button key={v} className={tamDe(l) === v ? 'activo' : ''} onClick={() => lineaDe(i, { tam: v })}>
                         {n}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
-                <label className="campo campo-texto">
-                  <span>Fuente</span>
-                  <select value={l.fuente || ''} onChange={(e) => lineaDe(i, { fuente: e.target.value || undefined })}>
+                <div className="grupo-linea">
+                  <span className="etiqueta">Letra</span>
+                  <select value={fuenteVista} onChange={(e) => lineaDe(i, { fuente: e.target.value || undefined, serif: undefined })}>
                     <option value="">La del estilo</option>
                     <optgroup label="Recomendadas">
                       {RECOMENDADAS.map((f) => (
@@ -188,49 +171,95 @@ export function EditorBloque({ c }: { c: Clip }) {
                         ))}
                       </optgroup>
                     )}
+                    {fuenteVista && !RECOMENDADAS.includes(fuenteVista) && !fuentesMac.includes(fuenteVista) && <option value={fuenteVista}>{fuenteVista}</option>}
                   </select>
-                </label>
+                  <div className="segmentado tamanos" title="Grosor de la letra">
+                    {PESOS.map(([v, n]) => (
+                      <button key={v} className={(l.peso ?? 0) === v ? 'activo' : ''} onClick={() => lineaDe(i, { peso: l.peso === v ? undefined : v })}>
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="fila-casillas">
+                    <label>
+                      <input type="checkbox" checked={l.cursiva ?? !!l.serif} onChange={(e) => lineaDe(i, { cursiva: e.target.checked })} /> Cursiva
+                    </label>
+                    <label>
+                      <input type="checkbox" checked={!!l.mayus} onChange={(e) => lineaDe(i, { mayus: e.target.checked })} /> Mayúsculas
+                    </label>
+                  </div>
+                </div>
+                <div className="grupo-linea">
+                  <span className="etiqueta">Color</span>
+                  <div className="chips">
+                    {COLORES.map((x) => (
+                      <button
+                        key={x.n}
+                        className={`chip${(x.tono ? l.negativo && l.tono === x.tono : !l.tono && (l.color || '#FFFFFF').toLowerCase() === x.color.toLowerCase() && !!l.negativo === x.negativo) ? ' activo' : ''}`}
+                        onClick={() => lineaDe(i, { color: x.color, negativo: x.negativo, tono: x.tono, color2: undefined })}
+                      >
+                        {x.n}
+                      </button>
+                    ))}
+                    <input type="color" value={l.color || '#ffffff'} title="Otro color" onChange={(e) => lineaDe(i, { color: e.target.value, tono: undefined, color2: undefined })} />
+                  </div>
+                  <div className="fila-casillas">
+                    <label title="El texto enseña el vídeo invertido (con el tinte del color)">
+                      <input type="checkbox" checked={!!l.negativo} onChange={(e) => lineaDe(i, { negativo: e.target.checked })} /> Negativo del vídeo
+                    </label>
+                  </div>
+                </div>
+                <div className="grupo-linea">
+                  <span className="etiqueta">Cómo sale</span>
+                  <div className="fila-casillas">
+                    <label title="Cada palabra sustituye a la anterior en esta parte, una detrás de otra">
+                      <input type="checkbox" checked={!!l.unaAUna} onChange={(e) => lineaDe(i, { unaAUna: e.target.checked || undefined })} /> Palabra a palabra
+                    </label>
+                    {conPersona && (
+                      <label title="Esta parte va por encima de la silueta en vez de detrás">
+                        <input type="checkbox" checked={!!(l.delante ?? c.delante)} onChange={(e) => lineaDe(i, { delante: e.target.checked })} /> Delante de la persona
+                      </label>
+                    )}
+                  </div>
+                </div>
+                <div className="fila-botones anadir-linea">
+                  <button className="boton-sec" title="Parte nueva encima de esta, con su mismo estilo" onClick={() => { anadirLinea(c.id, i, -1); setAbierta(i); }}>
+                    + Añadir arriba
+                  </button>
+                  <button className="boton-sec" title="Parte nueva debajo de esta, con su mismo estilo" onClick={() => { anadirLinea(c.id, i, 1); setAbierta(i + 1); }}>
+                    + Añadir abajo
+                  </button>
+                </div>
               </>
             )}
-            <div className="segmentado tamanos" title="Grosor de la letra">
-              {PESOS.map(([v, n]) => (
-                <button key={v} className={(l.peso ?? 0) === v ? 'activo' : ''} onClick={() => lineaDe(i, { peso: l.peso === v ? undefined : v })}>
-                  {n}
-                </button>
-              ))}
-            </div>
-            <label className="casilla-linea" title="Cada palabra sustituye a la anterior en esta parte, una detrás de otra">
-              <input type="checkbox" checked={!!l.unaAUna} onChange={(e) => lineaDe(i, { unaAUna: e.target.checked || undefined })} /> Palabra a palabra (una detrás de otra)
-            </label>
-            <div className="fila-botones anadir-linea">
-              <button className="boton-sec" title="Línea nueva encima de esta, con su mismo estilo" onClick={() => anadirLinea(c.id, i, -1)}>
-                + Añadir arriba
-              </button>
-              <button className="boton-sec" title="Línea nueva debajo de esta, con su mismo estilo" onClick={() => anadirLinea(c.id, i, 1)}>
-                + Añadir abajo
-              </button>
-            </div>
           </div>
         );
       })}
+
+      <h4 className="seccion-editor">Palabras</h4>
       <PalabrasTiempo c={c} />
       {c.desplazaPalabras && Object.keys(c.desplazaPalabras).length > 0 && (
         <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, desplazaPalabras: undefined } : x)) }))}>
           Recolocar las palabras
         </button>
       )}
+
+      <h4 className="seccion-editor">Posición del bloque</h4>
       <label className="campo">
         <span>Altura</span>
-        <input type="range" min={0.03} max={0.8} step={0.01} value={d.y} onChange={(e) => cambiarDisenos(c.id, (dd) => ({ ...dd, y: Number(e.target.value) }))} />
+        <input type="range" min={0.03} max={0.8} step={0.01} value={d.y} onChange={(e) => disenoDe({ y: Number(e.target.value) })} />
         <span className="valor">{Math.round(d.y * 100)}%</span>
       </label>
       <div className="segmentado">
         {(['centro', 'izquierda'] as const).map((a) => (
-          <button key={a} className={(d.alinear || 'centro') === a ? 'activo' : ''} onClick={() => cambiarDisenos(c.id, (dd) => ({ ...dd, alinear: a }))}>
+          <button key={a} className={(d.alinear || 'centro') === a ? 'activo' : ''} onClick={() => disenoDe({ alinear: a })}>
             {a === 'centro' ? 'Centrado' : 'A la izquierda'}
           </button>
         ))}
       </div>
+      <p className="ayuda">También puedes arrastrarlo en el visor.</p>
+
+      <h4 className="seccion-editor">Subtítulo</h4>
       <div className="fila-botones">
         <button className="boton-sec" title="Junta este subtítulo con el anterior en un solo bloque" onClick={() => unirCon(c.id, -1)}>
           Unir con el anterior
@@ -242,7 +271,6 @@ export function EditorBloque({ c }: { c: Clip }) {
       <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, diseno: undefined } : x)) }))}>
         Dejar como palabra suelta
       </button>
-      <p className="ayuda">Arrastra el texto en el visor para moverlo. Con varios bloques seleccionados, el color y la fuente se cambian en todos.</p>
     </div>
   );
 }
@@ -292,7 +320,7 @@ function PalabrasTiempo({ c }: { c: Clip }) {
   return (
     <div className="bloque-palabras">
       <div className="campo-cabecera">
-        <span>Palabras</span>
+        <span className="tenue">Bordes: cuándo entra y sale. Clic: elegirla para moverla.</span>
         {elegidas.length > 0 && <span className="tenue">{elegidas.length} elegida{elegidas.length > 1 ? 's' : ''}: muévelas en el visor</span>}
       </div>
       <div className="palabras-tiempo" style={{ height: ws.length * 19 + 6 }}>

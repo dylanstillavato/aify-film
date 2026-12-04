@@ -1,4 +1,4 @@
-import { almacen } from '../estado';
+import { ajustar, almacen } from '../estado';
 import { EditorBloque } from './EditorBloque';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
@@ -137,6 +137,9 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
       <div className="panel-titulo">
         <span>{rol}</span>
         <span className="tenue">{dur.toFixed(2)} s</span>
+        <button className="boton-enlace" title="Deja de editar este texto y vuelve a la transcripción" onClick={() => ajustar({ seleccion: [] })}>
+          Transcripción
+        </button>
       </div>
       <div className="inspector-cuerpo">
         {/* Bloque: se edita parte a parte abajo (texto, tiempos, delante). Lo demás, aquí. */}
