@@ -87,7 +87,7 @@ export function MoverEnVisor() {
         if (!id) return;
         ajustar({ seleccion: [id] });
         setTimeout(() => {
-          const ta = document.querySelector<HTMLTextAreaElement>('textarea.texto-clip');
+          const ta = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('textarea.texto-clip, .editor-bloque .texto-linea');
           ta?.focus();
           ta?.select();
         }, 50);

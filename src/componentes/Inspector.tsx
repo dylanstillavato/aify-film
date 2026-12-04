@@ -3,7 +3,7 @@ import { EditorBloque } from './EditorBloque';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { useEffect, useState } from 'react';
-import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, bordesSubtitulo } from '../acciones';
+import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto } from '../acciones';
 import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
@@ -138,28 +138,12 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
         <span>{rol}</span>
         <span className="tenue">{dur.toFixed(2)} s</span>
       </div>
-      <div className="duracion-sub">
-        <span>Duración</span>
-        <button className="boton-sec" title="0,1 s menos (el siguiente empieza antes si iban pegados)" onClick={() => bordesSubtitulo(id, clip.start, clip.start + dur - 0.1)}>−</button>
-        <input
-          type="number"
-          step={0.1}
-          min={0.2}
-          value={Number(dur.toFixed(2))}
-          onChange={(e) => Number(e.target.value) > 0 && bordesSubtitulo(id, clip.start, clip.start + Number(e.target.value))}
-        />
-        <span className="tenue">s</span>
-        <button className="boton-sec" title="0,1 s más (el siguiente se acorta)" onClick={() => bordesSubtitulo(id, clip.start, clip.start + dur + 0.1)}>+</button>
-      </div>
       <div className="inspector-cuerpo">
-        <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />
-        {bloques && !!almacen.get().proyecto.estilos.subtitulo.detras && (
-          <label className="casilla" title="Todo este texto por encima de la silueta (cada parte del bloque se puede cambiar abajo)">
-            <input
-              type="checkbox"
-              checked={!!clip.delante || !!clip.diseno?.lineas.every((l) => l.delante)}
-              onChange={(e) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, delante: e.target.checked || undefined, diseno: x.diseno && { ...x.diseno, lineas: x.diseno.lineas.map((l) => ({ ...l, delante: undefined })) } } : x)) }))}
-            />{' '}
+        {/* Bloque: se edita parte a parte abajo (texto, tiempos, delante). Lo demás, aquí. */}
+        {!clip.diseno && <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />}
+        {bloques && !clip.diseno && !!almacen.get().proyecto.estilos.subtitulo.detras && (
+          <label className="casilla" title="Este texto por encima de la silueta en vez de detrás">
+            <input type="checkbox" checked={!!clip.delante} onChange={(e) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, delante: e.target.checked || undefined } : x)) }))} />{' '}
             Delante de la persona
           </label>
         )}

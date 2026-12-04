@@ -810,7 +810,7 @@ function insertarEn(rol: 'subtitulo' | 'titulo', t: number) {
     },
     { seleccion: [id] },
   );
-  if (hecho) setTimeout(() => document.querySelector<HTMLTextAreaElement>('textarea.texto-clip')?.select(), 60);
+  if (hecho) setTimeout(() => document.querySelector<HTMLInputElement | HTMLTextAreaElement>('textarea.texto-clip, .editor-bloque .texto-linea')?.select(), 60);
   return hecho ? id : null;
 }
 
@@ -1193,4 +1193,44 @@ export function tiempoPalabra(id: string, i: number, entra: number, sale: number
   });
   if (conPaso) cambiar(fn);
   else cambiarSinPaso(fn);
+}
+
+/**
+ * Línea nueva en un bloque, encima (-1) o debajo (1) de la línea `idx`: copia su estilo y
+ * entra a la vez que la palabra de al lado. Lleva «Texto» para que lo cambies.
+ */
+export function anadirLinea(id: string, idx: number, dir: -1 | 1) {
+  cambiar((p) => ({
+    ...p,
+    clips: p.clips.map((c) => {
+      if (c.id !== id || !c.diseno) return c;
+      const ws = tiemposDePalabras(c) as { t: string; s: number }[];
+      const desde = c.diseno.lineas.slice(0, idx).reduce((a, l) => a + l.n, 0);
+      const n = c.diseno.lineas[idx].n;
+      const g = dir === -1 ? desde : desde + n; // índice de la palabra nueva
+      const s = dir === -1 ? (ws[desde]?.s ?? 0) : (ws[desde + n - 1]?.s ?? 0) + 0.05;
+      const todas = [...ws.slice(0, g), { t: 'Texto', s: Math.min(s, c.dur - 0.05) }, ...ws.slice(g)];
+      const base = c.diseno.lineas[idx];
+      const nueva = { ...base, n: 1 };
+      const lineas = [...c.diseno.lineas];
+      lineas.splice(dir === -1 ? idx : idx + 1, 0, nueva);
+      // Lo puesto a mano por palabra se corre un puesto a partir de la nueva.
+      const correr = <T,>(m?: Record<number, T>) =>
+        m ? (Object.fromEntries(Object.entries(m).map(([k, v]) => [Number(k) >= g ? Number(k) + 1 : Number(k), v])) as Record<number, T>) : m;
+      return {
+        ...c,
+        texto: todas.map((w) => w.t).join(' '),
+        tiempos: todas.map((w) => w.s),
+        diseno: { ...c.diseno, lineas },
+        finPalabras: correr(c.finPalabras),
+        desplazaPalabras: correr(c.desplazaPalabras),
+      };
+    }),
+  }));
+  const nueva = dir === -1 ? idx : idx + 1;
+  setTimeout(() => {
+    const el = document.querySelectorAll<HTMLInputElement>('.editor-bloque .texto-linea')[nueva];
+    el?.focus();
+    el?.select();
+  }, 60);
 }

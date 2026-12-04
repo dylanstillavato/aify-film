@@ -5,7 +5,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { planAutomatico, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
 import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
-import { tiempoPalabra } from '../acciones';
+import { tiempoPalabra, anadirLinea } from '../acciones';
 import type { Clip, Diseno, LineaDiseno } from '../tipos';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja' }[] = [
@@ -155,6 +155,14 @@ export function EditorBloque({ c }: { c: Clip }) {
                 </label>
               </>
             )}
+            <div className="fila-botones anadir-linea">
+              <button className="boton-sec" title="Línea nueva encima de esta, con su mismo estilo" onClick={() => anadirLinea(c.id, i, -1)}>
+                + Añadir arriba
+              </button>
+              <button className="boton-sec" title="Línea nueva debajo de esta, con su mismo estilo" onClick={() => anadirLinea(c.id, i, 1)}>
+                + Añadir abajo
+              </button>
+            </div>
           </div>
         );
       })}

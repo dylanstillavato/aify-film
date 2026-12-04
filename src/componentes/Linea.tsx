@@ -546,7 +546,7 @@ const ClipVista = memo(function ClipVista(props: {
         tipo === 'texto'
           ? () => {
               seleccionar(c.id);
-              requestAnimationFrame(() => (document.querySelector('.texto-clip') as HTMLTextAreaElement | null)?.focus());
+              requestAnimationFrame(() => (document.querySelector('textarea.texto-clip, .editor-bloque .texto-linea') as HTMLInputElement | null)?.focus());
             }
           : undefined
       }
