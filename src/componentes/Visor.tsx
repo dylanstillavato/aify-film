@@ -3,7 +3,10 @@ import { duracionProyecto, FORMATOS, pistasVideoAbajoArriba, timecode, ZONA_SEGU
 import { saltarEdicion } from '../acciones';
 import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
 import { Motor } from '../motor';
-import { CapaTextos } from './CapaTextos';
+import { CapasNegativo, CapaTextos } from './CapaTextos';
+import { CapaPersona } from './CapaPersona';
+import { MoverEnVisor } from './MoverEnVisor';
+import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
 
 export function Visor() {
@@ -87,9 +90,24 @@ export function Visor() {
               }}
             />
           ))}
-          <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
-            <CapaTextos ancho={anchoLienzo} />
-          </div>
+          {proyecto.estilos.subtitulo.detras || proyecto.estilos.subtitulo.negativo ? (
+            <>
+              <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
+                <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={proyecto.estilos.subtitulo.negativo ? 'normal' : undefined} />
+              </div>
+              {proyecto.estilos.subtitulo.negativo && <CapasNegativo ancho={anchoLienzo} />}
+              {proyecto.estilos.subtitulo.detras && <CapaPersona capas={capas} />}
+              <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>
+                <CapaTextos ancho={anchoLienzo} solo="titulos" />
+              </div>
+            </>
+          ) : (
+            <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
+              <CapaTextos ancho={anchoLienzo} />
+            </div>
+          )}
+          <MoverEnVisor />
+          <VistaMedio />
           {zonaSegura && proyecto.formato === '9:16' && (
             <div className="zona-segura" style={{ zIndex: 50 }}>
               <div style={{ top: 0, left: 0, right: 0, height: `${(z.arriba / h) * 100}%` }} />

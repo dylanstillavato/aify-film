@@ -68,6 +68,16 @@ export function cambiar(fn: (p: Proyecto) => Proyecto, extra: Partial<Estado> = 
   almacen.set((e) => ({ ...e, ...extra, proyecto: despues, guardado: false }));
 }
 
+/** Para arrastres: un paso de deshacer al empezar y luego cambios sin paso. */
+export function marcarPaso() {
+  pasado.push(almacen.get().proyecto);
+  if (pasado.length > 300) pasado.shift();
+  futuro = [];
+}
+export function cambiarSinPaso(fn: (p: Proyecto) => Proyecto) {
+  almacen.set((e) => ({ ...e, proyecto: fn(e.proyecto), guardado: false }));
+}
+
 export function ajustar(extra: Partial<Estado>) {
   almacen.set((e) => ({ ...e, ...extra }));
 }
@@ -106,11 +116,14 @@ export function irA(t: number) {
   reloj.set((r) => ({ ...r, t: Math.max(0, t) }));
 }
 export function reproducir(si?: boolean) {
+  if (vistaMedio.get()) vistaMedio.set(null); // al reproducir, se vuelve al montaje
   reloj.set((r) => ({ ...r, reproduciendo: si ?? !r.reproduciendo }));
 }
 
 // ── Transcripciones (por clave de medio) y su progreso ────────────
 export const textos = crearAlmacen<Record<string, Palabra[]>>({});
+/** Medio que se está mirando en el visor (clic en Medios); null = el montaje. */
+export const vistaMedio = crearAlmacen<string | null>(null);
 export const progresoTexto = crearAlmacen<Record<string, number>>({});
 export function useTextos() {
   return useSyncExternalStore(textos.suscribir, textos.get);

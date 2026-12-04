@@ -13,6 +13,8 @@ import {
   silenciarSeleccion,
   voltearSeleccion,
   editarSeleccion,
+  moverCapa,
+  unirSubtitulos,
 } from '../acciones';
 import { almacen } from '../estado';
 
@@ -28,6 +30,7 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
   const hayVideo = sel.some((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'video');
   const hayAudio = sel.some((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'audio');
   const n = sel.length;
+  const nTexto = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'texto').length;
 
   useLayoutEffect(() => {
     const r = caja.current!.getBoundingClientRect();
@@ -56,8 +59,12 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
           { t: 'Llenar el lienzo (zoom 100 %)', fn: () => editarSeleccion({ escala: 1, x: 0, y: 0 }) },
           { t: 'Restablecer encuadre y giro', fn: restablecerEncuadre },
           '-',
+          { t: 'Traer adelante (capa de arriba)', fn: () => moverCapa(-1) },
+          { t: 'Enviar atrás (capa de abajo)', fn: () => moverCapa(1) },
+          '-',
         ] as Item[])
       : []),
+    ...(nTexto >= 2 ? ([{ t: `Unir ${nTexto} subtítulos en uno`, atajo: '⌘J', fn: unirSubtitulos }, '-'] as Item[]) : []),
     { t: 'Copiar ajustes', atajo: '⌥⌘C', fn: copiarAjustes, off: n !== 1 },
     { t: n > 1 ? `Pegar ajustes en ${n} clips` : 'Pegar ajustes', atajo: '⌥⌘V', fn: pegarAjustes, off: !hayAjustesCopiados() },
     '-',

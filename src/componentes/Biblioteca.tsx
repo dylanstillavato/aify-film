@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { anadirAlFinal, importar } from '../acciones';
-import { cambiar, useEstado, useMedios } from '../estado';
+import { cambiar, useEstado, useMedios, vistaMedio } from '../estado';
 import { Icono } from './Iconos';
 
 const dur = (s: number) => {
@@ -62,8 +62,9 @@ export function Biblioteca() {
                 (window as any).__arrastrandoMedio = id;
               }}
               onDragEnd={() => ((window as any).__arrastrandoMedio = undefined)}
+              onClick={() => m.tipo !== 'audio' && vistaMedio.set(id)}
               onDoubleClick={() => anadirAlFinal(id)}
-              title={`${m.ruta}\n${m.ancho ? `${m.ancho}×${m.alto} · ${m.fps} fps · ` : ''}${m.codec}\nDoble clic: añadir al final`}
+              title={`${m.ruta}\n${m.ancho ? `${m.ancho}×${m.alto} · ${m.fps} fps · ` : ''}${m.codec}\nClic: verlo en el visor · Doble clic: añadir al final`}
             >
               <div
                 className={`miniatura mini-${m.tipo}`}

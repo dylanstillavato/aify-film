@@ -107,8 +107,9 @@ export function construirAss(textos, estilosBase, W, H) {
   const ev = [];
   for (const t of textos) {
     const e = estilos[t.rol] || estilos.subtitulo;
-    const x = Math.round(W / 2);
-    const y = Math.round((e.posicionY ?? 0.7) * H);
+    // Desplazado a mano en el visor: x/y en fracción del lienzo.
+    const x = Math.round(W / 2 + (t.x ?? 0) * W);
+    const y = Math.round((e.posicionY ?? 0.7) * H + (t.y ?? 0) * H);
     const ancho = Math.round(W * (e.ancho ?? 0.84));
     const margen = Math.round((W - ancho) / 2);
     const capa = t.rol === 'titulo' ? 4 : 1;

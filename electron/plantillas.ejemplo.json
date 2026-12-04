@@ -1,123 +1,194 @@
 {
- "global": [
-  "Sin emojis en subtítulos, ganchos ni captions",
-  "El gancho es la primera frase hablada",
-  "Terminar en seco con la última palabra, sin cartela"
- ],
- "plantillas": [
-  {
-   "id": "ejemplo",
-   "nombre": "Ejemplo · reel con subtítulos de 3 en 3",
-   "destinoLinea": null,
-   "formato": "9:16",
-   "look": null,
-   "subtitulos": {
-    "modo": "n-palabras",
-    "palabras": 3,
-    "fuente": "Helvetica Neue",
-    "archivoFuente": null,
-    "tamano": 64,
-    "color": "#FFFFFF",
-    "colorDestacado": "#C6FF3D",
-    "mayusculas": false,
-    "posicionY": 0.68,
-    "caja": null,
-    "contorno": {
-     "color": "#000000",
-     "grosor": 4
+  "global": [
+    "Sin emojis en subtítulos, ganchos ni captions",
+    "El gancho es la primera frase hablada",
+    "Terminar en seco con la última palabra, sin cartela"
+  ],
+  "plantillas": [
+    {
+      "id": "ejemplo",
+      "nombre": "Ejemplo · reel con subtítulos de 3 en 3",
+      "destinoLinea": null,
+      "formato": "9:16",
+      "look": null,
+      "subtitulos": {
+        "modo": "n-palabras",
+        "palabras": 3,
+        "fuente": "Helvetica Neue",
+        "archivoFuente": null,
+        "tamano": 64,
+        "color": "#FFFFFF",
+        "colorDestacado": "#C6FF3D",
+        "mayusculas": false,
+        "posicionY": 0.68,
+        "caja": null,
+        "contorno": {
+          "color": "#000000",
+          "grosor": 4
+        },
+        "sombra": true,
+        "brillo": false,
+        "ancho": 0.84,
+        "negrita": true,
+        "animacion": "pop-karaoke"
+      },
+      "hook": {
+        "fuente": "Helvetica Neue",
+        "archivoFuente": null,
+        "tamano": 84,
+        "color": "#FFFFFF",
+        "colorDestacado": "#C6FF3D",
+        "mayusculas": true,
+        "posicionY": 0.22,
+        "caja": {
+          "color": "#000000",
+          "opacidad": 0.55
+        },
+        "contorno": null,
+        "sombra": false,
+        "brillo": false,
+        "ancho": 0.84,
+        "negrita": true,
+        "duracion": 2.5,
+        "animacion": "pop"
+      },
+      "musica": null,
+      "sfx": "",
+      "reglasIA": [
+        "Escribe para alguien que no te conoce"
+      ]
     },
-    "sombra": true,
-    "brillo": false,
-    "ancho": 0.84,
-    "negrita": true,
-    "animacion": "pop-karaoke"
-   },
-   "hook": {
-    "fuente": "Helvetica Neue",
-    "archivoFuente": null,
-    "tamano": 84,
-    "color": "#FFFFFF",
-    "colorDestacado": "#C6FF3D",
-    "mayusculas": true,
-    "posicionY": 0.22,
-    "caja": {
-     "color": "#000000",
-     "opacidad": 0.55
+    {
+      "id": "inmobiliaria",
+      "nombre": "Inmobiliaria",
+      "destinoLinea": null,
+      "formato": "9:16",
+      "look": null,
+      "subtitulos": {
+        "fuente": "Helvetica Neue",
+        "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
+        "tamano": 66,
+        "color": "#FFFFFF",
+        "colorDestacado": "#E0A060",
+        "escalaDestacado": 1,
+        "negrita": false,
+        "cursiva": false,
+        "espaciado": -0.01,
+        "mayusculas": false,
+        "posicionY": 0.48,
+        "ancho": 0.84,
+        "caja": null,
+        "contorno": null,
+        "sombra": true,
+        "brillo": false,
+        "animacion": "ninguna",
+        "sinBroll": false,
+        "modo": "palabra",
+        "palabras": 1,
+        "notas": "Calcado de los reels de referencia: todo lo que dice a cámara en bloques grandes seguidos detrás de la persona (clave en negativo del vídeo, azul o naranja, con variantes serif/mayúsculas); sobre el b-roll, palabra suelta fina. Entran palabra a palabra borrosas y salen con desenfoque de movimiento; clic al entrar, whoosh al salir.",
+        "bloques": true,
+        "detras": true,
+        "sonidos": true,
+        "negativo": true,
+        "variado": true
+      },
+      "hook": {
+        "fuente": "Helvetica Neue",
+        "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
+        "tamano": 50,
+        "color": "#FFFFFF",
+        "colorDestacado": null,
+        "negrita": false,
+        "cursiva": false,
+        "mayusculas": false,
+        "posicionY": 0.3,
+        "ancho": 0.94,
+        "caja": {
+          "color": "#000000",
+          "opacidad": 0.5,
+          "franja": true
+        },
+        "contorno": null,
+        "sombra": false,
+        "brillo": false,
+        "duracion": 3,
+        "animacion": "ninguna"
+      },
+      "musica": null,
+      "sfx": "Whoosh suave en cada cambio de estancia; nada encima de la voz.",
+      "reglasIA": [
+        "El gancho va en la franja tipo Snapchat al principio, en minúsculas y en primera persona o con «pov:» (p. ej. «me dieron 30 minutos para grabar esta villa»); sin emojis",
+        "Subtítulos de 1-2 palabras solo mientras sale alguien hablando a cámara; sobre el B-roll de la vivienda, sin subtítulos",
+        "Destacar con *asteriscos* solo los datos que venden: precio, zona, metros, habitaciones, vistas, piscina; como mucho uno por frase",
+        "Abrir con un plano exterior o la mejor estancia, y meter B-roll de cada estancia cuando se habla de ella (planos de 2-4 s)",
+        "Cerrar con el precio o la llamada a la acción dicha a cámara"
+      ]
     },
-    "contorno": null,
-    "sombra": false,
-    "brillo": false,
-    "ancho": 0.84,
-    "negrita": true,
-    "duracion": 2.5,
-    "animacion": "pop"
-   },
-   "musica": null,
-   "sfx": "",
-   "reglasIA": [
-    "Escribe para alguien que no te conoce"
-   ]
-  },
-  {
-   "id": "inmobiliaria",
-   "nombre": "Inmobiliaria",
-   "destinoLinea": null,
-   "formato": "9:16",
-   "look": null,
-   "subtitulos": {
-    "fuente": "Helvetica Neue",
-    "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
-    "tamano": 66,
-    "color": "#FFFFFF",
-    "colorDestacado": "#FFB020",
-    "escalaDestacado": 1.5,
-    "negrita": true,
-    "cursiva": true,
-    "espaciado": -0.025,
-    "mayusculas": false,
-    "posicionY": 0.6,
-    "ancho": 0.84,
-    "caja": null,
-    "contorno": null,
-    "sombra": true,
-    "brillo": false,
-    "animacion": "pop",
-    "sinBroll": true,
-    "modo": "n-palabras",
-    "palabras": 2,
-    "notas": "1-2 palabras en blanco, negrita cursiva con sombra suave, a la altura del pecho. Sin subtítulos mientras se ve el B-roll de la casa. Datos que venden (precio, zona, metros) destacados en dorado y más grandes."
-   },
-   "hook": {
-    "fuente": "Helvetica Neue",
-    "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
-    "tamano": 50,
-    "color": "#FFFFFF",
-    "colorDestacado": null,
-    "negrita": false,
-    "cursiva": false,
-    "mayusculas": false,
-    "posicionY": 0.3,
-    "ancho": 0.94,
-    "caja": {
-     "color": "#000000",
-     "opacidad": 0.5,
-     "franja": true
-    },
-    "contorno": null,
-    "sombra": false,
-    "brillo": false,
-    "duracion": 3,
-    "animacion": "ninguna"
-   },
-   "musica": null,
-   "sfx": "Whoosh suave en cada cambio de estancia; nada encima de la voz.",
-   "reglasIA": [
-    "El gancho va en la franja tipo Snapchat al principio, en minúsculas y en primera persona o con «pov:» (p. ej. «me dieron 30 minutos para grabar esta villa»); sin emojis",
-    "Subtítulos de 1-2 palabras solo mientras sale alguien hablando a cámara; sobre el B-roll de la vivienda, sin subtítulos",
-    "Destacar con *asteriscos* solo los datos que venden: precio, zona, metros, habitaciones, vistas, piscina; como mucho uno por frase",
-    "Abrir con un plano exterior o la mejor estancia, y meter B-roll de cada estancia cuando se habla de ella (planos de 2-4 s)",
-    "Cerrar con el precio o la llamada a la acción dicha a cámara"
-   ]
-  }
- ]
+    {
+      "id": "inmobiliaria-2",
+      "nombre": "Inmobiliaria 2",
+      "destinoLinea": null,
+      "formato": "9:16",
+      "look": null,
+      "subtitulos": {
+        "fuente": "Helvetica Neue",
+        "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
+        "tamano": 66,
+        "color": "#FFFFFF",
+        "colorDestacado": "#E0A060",
+        "escalaDestacado": 1,
+        "negrita": false,
+        "cursiva": false,
+        "espaciado": -0.01,
+        "mayusculas": false,
+        "posicionY": 0.45,
+        "ancho": 0.84,
+        "caja": null,
+        "contorno": null,
+        "sombra": true,
+        "brillo": false,
+        "animacion": "ninguna",
+        "sinBroll": false,
+        "modo": "palabra",
+        "palabras": 1,
+        "notas": "Calcado del reel DYwset0R5kP: bloques detrás de la persona con la palabra grande en negativo del vídeo (azul o naranja), sin trazo ni sombra, palo seco; palabras pequeñas blancas finas encima o debajo; sobre el b-roll, palabra suelta.",
+        "bloques": true,
+        "detras": true,
+        "sonidos": true,
+        "negativo": true,
+        "variado": false
+      },
+      "hook": {
+        "fuente": "Helvetica Neue",
+        "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
+        "tamano": 50,
+        "color": "#FFFFFF",
+        "colorDestacado": null,
+        "negrita": false,
+        "cursiva": false,
+        "mayusculas": false,
+        "posicionY": 0.3,
+        "ancho": 0.94,
+        "caja": {
+          "color": "#000000",
+          "opacidad": 0.5,
+          "franja": true
+        },
+        "contorno": null,
+        "sombra": false,
+        "brillo": false,
+        "duracion": 3,
+        "animacion": "ninguna"
+      },
+      "musica": null,
+      "sfx": "Whoosh suave en cada cambio de estancia; nada encima de la voz.",
+      "reglasIA": [
+        "El gancho va en la franja tipo Snapchat al principio, en minúsculas y en primera persona o con «pov:» (p. ej. «me dieron 30 minutos para grabar esta villa»); sin emojis",
+        "Subtítulos de 1-2 palabras solo mientras sale alguien hablando a cámara; sobre el B-roll de la vivienda, sin subtítulos",
+        "Destacar con *asteriscos* solo los datos que venden: precio, zona, metros, habitaciones, vistas, piscina; como mucho uno por frase",
+        "Abrir con un plano exterior o la mejor estancia, y meter B-roll de cada estancia cuando se habla de ella (planos de 2-4 s)",
+        "Cerrar con el precio o la llamada a la acción dicha a cámara"
+      ]
+    }
+  ]
 }

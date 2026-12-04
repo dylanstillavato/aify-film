@@ -1447,3 +1447,181 @@ button.accion:hover {
   padding-top: 0;
   padding-bottom: 0;
 }
+/* ── Galería de subtítulos ── */
+.galeria-subtitulos h4 {
+  margin: 4px 0 8px;
+}
+.galeria-rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+.tarjeta-estilo {
+  background: none;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  padding: 0;
+  cursor: pointer;
+  color: var(--texto);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.tarjeta-estilo:hover {
+  border-color: #ffffff40;
+}
+.tarjeta-estilo.activa {
+  border-color: var(--acento);
+}
+.tarjeta-estilo-lienzo {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #000;
+  container-type: size;
+}
+.tarjeta-estilo-nombre {
+  font-size: 11.5px;
+  padding-bottom: 4px;
+}
+
+/* Modo captura de la exportación: fondo transparente desde el primer fotograma. */
+html.captura,
+html.captura body,
+html.captura #raiz {
+  background: transparent !important;
+}
+
+.mover-en-visor {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  cursor: move;
+  touch-action: none;
+}
+
+/* ── Editor de bloque ── */
+.editor-bloque {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.linea-bloque {
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.linea-bloque-cab {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.editor-bloque .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.editor-bloque .chip {
+  cursor: pointer;
+  border: 1px solid var(--linea);
+  background: #ffffff0a;
+  color: var(--texto);
+  font-size: 11px;
+}
+.editor-bloque .chip.activo {
+  border-color: var(--acento);
+  background: color-mix(in srgb, var(--acento) 25%, transparent);
+}
+
+.fila-botones {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.fila-botones > * {
+  flex: 1;
+}
+
+.texto-linea {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13px;
+  background: #0006;
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  color: var(--texto);
+  padding: 5px 7px;
+}
+
+.quitar-linea {
+  border: 1px solid var(--linea);
+  background: transparent;
+  color: var(--tenue);
+  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+  flex: none;
+}
+.quitar-linea:hover {
+  color: #ff6b6b;
+  border-color: #ff6b6b;
+}
+
+/* ── Mirar un medio en el visor ── */
+.vista-medio {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  container-type: size;
+}
+.vista-medio-marco {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  --ancho-marco: 100cqw;
+  --alto-marco: calc(100cqh - 96px);
+}
+.vista-medio-marco video,
+.vista-medio-marco img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.vista-medio-barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+  background: #111;
+  font-size: 11px;
+}
+.vista-medio-barra b {
+  flex: 1 1 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vista-medio-pos {
+  flex: 1 1 100%;
+}
+.vista-medio-marco video {
+  object-fit: contain;
+  cursor: pointer;
+}

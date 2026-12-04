@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion } from './acciones';
+import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
 import { ajustar, almacen, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
@@ -90,6 +90,7 @@ export function App() {
       else if (cmd && k === 'z' && e.shiftKey) rehacer();
       else if (cmd && k === 'z') deshacer();
       else if (cmd && k === 'b') cortarEnCabezal();
+      else if (cmd && k === 'j') unirSubtitulos();
       else if (cmd && k === 'a') seleccionarTodo();
       else if (cmd && e.altKey && k === 'arrowleft') rotarSeleccion(-90);
       else if (cmd && e.altKey && k === 'arrowright') rotarSeleccion(90);
@@ -99,6 +100,7 @@ export function App() {
       else if (k === 'b') ajustar({ herramienta: 'cuchilla' });
       else if (k === 'a') ajustar({ herramienta: 'seleccion' });
       else if (k === 'n') ajustar({ iman: !almacen.get().iman });
+      else if (k === 't' && !cmd) anadirSubtitulo();
       else if (k === 'backspace' || k === 'delete') borrarSeleccion(e.shiftKey);
       else if (k === 'arrowleft') pasoFotograma(e.shiftKey ? -fps : -1);
       else if (k === 'arrowright') pasoFotograma(e.shiftKey ? fps : 1);

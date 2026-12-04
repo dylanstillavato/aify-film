@@ -1,6 +1,9 @@
+import { almacen } from '../estado';
+import { EditorBloque } from './EditorBloque';
+import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { useEffect, useState } from 'react';
-import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion } from '../acciones';
+import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos } from '../acciones';
 import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
@@ -24,7 +27,7 @@ export function Inspector() {
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
-  if (clip && pista?.tipo === 'texto') return <InspectorTexto id={clip.id} texto={clip.texto || ''} dur={clip.dur} rol={pista.papel === 'titulo' ? 'Título' : 'Subtítulo'} />;
+  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : 'Subtítulo'} bloques={pista.papel !== 'titulo' && !!proyecto.estilos.subtitulo.bloques} />;
   if (!clip || !medio || !pista) {
     return (
       <div className="panel inspector">
@@ -78,6 +81,7 @@ export function Inspector() {
         <span className="tenue">{pista.nombre}</span>
       </div>
       <div className="inspector-cuerpo">
+          {medio.tipo === 'video' && <GaleriaSubtitulos />}
         <div className="dato">
           <b>{medio.nombre}</b>
         </div>
@@ -125,7 +129,9 @@ export function Inspector() {
   );
 }
 
-function InspectorTexto({ id, texto, dur, rol }: { id: string; texto: string; dur: number; rol: string }) {
+function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloques: boolean }) {
+  const { id, dur } = clip;
+  const texto = clip.texto || '';
   return (
     <div className="panel inspector">
       <div className="panel-titulo">
@@ -133,8 +139,18 @@ function InspectorTexto({ id, texto, dur, rol }: { id: string; texto: string; du
         <span className="tenue">{dur.toFixed(2)} s</span>
       </div>
       <div className="inspector-cuerpo">
-        <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarClip(id, { texto: e.target.value })} />
-        <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>
+        <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />
+        {bloques ? <EditorBloque c={clip} /> : <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>}
+        {rol !== 'Título' && (
+          <div className="fila-botones">
+            <button className="boton-sec" onClick={() => borrarSubtitulos(almacen.get().seleccion.length > 1 ? almacen.get().seleccion : [id])}>
+              {almacen.get().seleccion.length > 1 ? `Borrar ${almacen.get().seleccion.length} subtítulos` : 'Borrar este subtítulo'}
+            </button>
+            <button className="boton-sec" onClick={() => borrarSubtitulos()}>
+              Borrar todos
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

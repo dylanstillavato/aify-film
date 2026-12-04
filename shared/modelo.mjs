@@ -448,3 +448,117 @@ export function nuevaPista(p, tipo, junto = null) {
 export function ocupada(p, pistaId, a, b) {
   return p.clips.some((c) => c.pista === pistaId && c.start < b - 1e-3 && a < c.start + c.dur - 1e-3);
 }
+
+/**
+ * Tramos del montaje con el clip de vídeo que se ve arriba del todo en cada momento
+ * (para recortar a la persona de lo que de verdad se ve). Solo dentro de [desde, hasta).
+ * Devuelve [{ clip, a, b }].
+ */
+export function tramosArriba(p, rangos) {
+  const pistas = p.pistas.filter((t) => t.tipo === 'video' && !t.oculta); // de arriba abajo
+  const clips = p.clips.filter((c) => p.medios[c.medio]?.tipo === 'video' && pistas.some((t) => t.id === c.pista));
+  const out = [];
+  for (const [a0, b0] of rangos) {
+    const cortes = new Set([a0, b0]);
+    for (const c of clips) for (const x of [c.start, c.start + c.dur]) if (x > a0 && x < b0) cortes.add(x);
+    const ts = [...cortes].sort((x, y) => x - y);
+    for (let i = 0; i + 1 < ts.length; i++) {
+      const m = (ts[i] + ts[i + 1]) / 2;
+      let arriba = null;
+      for (const t of pistas) {
+        arriba = clips.find((c) => c.pista === t.id && m >= c.start && m < c.start + c.dur);
+        if (arriba) break;
+      }
+      if (!arriba) continue;
+      const ult = out[out.length - 1];
+      if (ult && ult.clip.id === arriba.id && Math.abs(ult.b - ts[i]) < 1e-6) ult.b = ts[i + 1];
+      else out.push({ clip: arriba, a: ts[i], b: ts[i + 1] });
+    }
+  }
+  return out;
+}
+
+/** Rangos [a, b) unidos de una lista de clips. */
+export function rangosDe(clips) {
+  return unirRangos(clips.map((c) => [c.start, c.start + c.dur]));
+}
+
+const VACIAS = new Set('el la los las un una unos unas de del al a en y o que es por para con se lo le su sus mi tu te me nos esto esta este eso esa ese pero como más muy ya hay son está tiene no sí'.split(' '));
+const PALETA = ['#FF7A1A', '#2F5BE0', '#FFE21A', '#7B2FF7', '#22C55E'];
+
+/**
+ * Propuesta sin IA para un clip, como las referencias: todo lo que se dice a cámara sale en
+ * bloques seguidos de 1 a 5 palabras (la más fuerte, enorme y a color); lo que se dice sobre
+ * un b-roll (w.broll), palabra a palabra pequeño. `ws` = palabras del clip.
+ * Devuelve segmentos [{ tipo, desde, hasta, diseno? }] con índices sobre `ws`.
+ */
+export function planAutomatico(ws, semilla = 0, op = {}) {
+  const limpia = (t) => t.replace(/[^\p{L}\p{N}'’.,€%$-]/gu, '').replace(/[.,]$/, '');
+  if (!ws.length) return [];
+  // Frases: cortes en pausas, puntuación, cambio a/desde b-roll o 4 palabras.
+  const frases = [];
+  let f = [0];
+  for (let i = 1; i < ws.length; i++) {
+    const prev = ws[i - 1];
+    const corte = ws[i].s - (prev.e ?? prev.s) > 0.3 || /[.,;:?!…]$/.test(prev.t) || !!ws[i].broll !== !!prev.broll || f.length >= 4;
+    if (corte) {
+      frases.push(f);
+      f = [i];
+    } else f.push(i);
+  }
+  frases.push(f);
+  const paleta = op.negativo ? ['#E0A060', '#0050C8'] : PALETA;
+  const alturas = [0.1, 0.15, 0.08, 0.13, 0.36];
+  const segs = [];
+  let nb = semilla;
+  for (const fr of frases) {
+    const desde = fr[0];
+    const hasta = fr[fr.length - 1];
+    if (ws[desde].broll) {
+      segs.push({ tipo: 'palabras', desde, hasta });
+      continue;
+    }
+    // La clave: un número; si no, la palabra con más letras que no sea de unión (la última si empatan).
+    let k = fr.find((i) => /\d/.test(ws[i].t));
+    if (k === undefined) {
+      let mejor = -1;
+      for (const i of fr) {
+        const l = limpia(ws[i].t);
+        const v = VACIAS.has(l.toLowerCase()) ? 0 : l.length;
+        if (v >= mejor) {
+          mejor = v;
+          k = i;
+        }
+      }
+    }
+    const antes = k - desde;
+    const despues = hasta - k;
+    const lineas = [];
+    if (antes >= 3) lineas.push({ n: antes - 1, tipo: 'pequena' }, { n: 1, tipo: 'grande' });
+    else if (antes > 0) lineas.push({ n: antes, tipo: 'pequena' });
+    const numero = /\d/.test(ws[k].t);
+    const color = op.negativo ? paleta[nb % paleta.length] : numero ? '#FFE21A' : paleta[nb % paleta.length];
+    const variantes = op.variado !== false ? { serif: !numero && nb % 4 === 1, mayus: !numero && nb % 5 === 3 } : {};
+    lineas.push({ n: 1, tipo: 'clave', color, ...variantes, ...(op.negativo ? { negativo: true, tono: nb % 2 ? 'naranja' : 'azul' } : { brillo: numero }) });
+    if (despues > 0) lineas.push({ n: despues, tipo: 'pequena' });
+    segs.push({ tipo: 'bloque', desde, hasta, diseno: { y: alturas[nb % alturas.length], alinear: nb % 2 ? 'izquierda' : 'centro', lineas } });
+    nb++;
+  }
+  return segs;
+}
+
+/** Comprueba un plan de la IA: segmentos en orden que cubren todas las palabras una vez. */
+export function planValido(plan, n) {
+  if (!Array.isArray(plan) || !plan.length) return false;
+  let sig = 0;
+  for (const s of plan) {
+    if (!s || s.desde !== sig || !(s.hasta >= s.desde) || s.hasta >= n) return false;
+    if (s.tipo === 'bloque') {
+      const ls = s.diseno?.lineas;
+      if (!Array.isArray(ls) || !ls.length) return false;
+      if (ls.reduce((a, l) => a + (l.n | 0), 0) !== s.hasta - s.desde + 1) return false;
+    } else if (s.tipo !== 'palabras') return false;
+    sig = s.hasta + 1;
+  }
+  return sig === n;
+}

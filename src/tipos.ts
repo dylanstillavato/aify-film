@@ -25,6 +25,7 @@ export interface Pista {
 }
 
 export interface Clip {
+  origen?: 'broll-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
   id: string;
   medio: string;
   pista: string;
@@ -42,6 +43,27 @@ export interface Clip {
   rot?: number; // 0, 90, 180 o 270 (sentido de las agujas)
   espejoH?: boolean;
   espejoV?: boolean;
+  diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
+}
+
+/** Una línea de un bloque: sus `n` palabras siguientes y cómo se ven. */
+export interface LineaDiseno {
+  n: number;
+  tipo: 'pequena' | 'grande' | 'clave';
+  color?: string;
+  color2?: string; // degradado
+  serif?: boolean; // serif en cursiva (la «ibérico» de la referencia)
+  mayus?: boolean;
+  brillo?: boolean;
+  negativo?: boolean; // invierte lo que hay detrás (modo diferencia), sin trazo ni sombra
+  fuente?: string; // familia de la fuente (si no, la del tipo de línea)
+  cursiva?: boolean; // si no se dice, la serif va en cursiva
+  tono?: 'azul' | 'naranja'; // negativo: el color que debe salir (el de diferencia se calcula con el fondo)
+}
+export interface Diseno {
+  y: number; // arriba del bloque, en fracción del alto
+  alinear?: 'centro' | 'izquierda';
+  lineas: LineaDiseno[];
 }
 
 export interface EstiloTexto {
@@ -64,6 +86,11 @@ export interface EstiloTexto {
   espaciado?: number; // entre letras, en em (-0.03 = más juntas)
   escalaDestacado?: number; // tamaño de las *destacadas* (1.12 por defecto)
   sinBroll?: boolean; // subtítulos: no ponerlos mientras se ve un b-roll (V2)
+  bloques?: boolean; // estilo inmobiliaria: frases clave en bloque grande, el resto palabra a palabra pequeño
+  detras?: boolean; // los subtítulos van detrás de la persona (recorte con Vision)
+  sonidos?: boolean; // whoosh al entrar y salir cada bloque
+  negativo?: boolean; // las palabras grandes en negativo del vídeo
+  variado?: boolean; // bloques con variantes: serif en cursiva, mayúsculas (inmobiliaria 1)
 }
 
 export interface Plantilla {
@@ -125,6 +152,8 @@ declare global {
       textoDisponible(): Promise<boolean>;
       textoCache(m: Medio): Promise<Palabra[] | null>;
       transcribir(m: Medio): Promise<Palabra[]>;
+      rellenarTexto(m: Medio, desde: number, hasta: number): Promise<Palabra[]>;
+      brollIA(datos: { candidatos: { id: string; medio: Medio; rot: number }[]; frases: string; duracion: number; formato: string }): Promise<{ planos?: Record<string, string>; brolls?: { plano: string; en: number; dur: number; desde?: number; por?: string }[] }>;
       alProgresoTexto(fn: (d: { clave: string; pct: number }) => void): () => void;
       looks(): Promise<{ nombre: string; ruta: string }[]>;
       elegirLook(): Promise<string | null>;
@@ -147,6 +176,8 @@ declare global {
       alUsb(fn: (d: { nombre: string; ruta: string }) => void): () => void;
       leerProyecto(ruta: string): Promise<string>;
       priorizar(clave: string): Promise<void>;
+      silueta(medio: Medio, rot: number): Promise<{ url: string; w: number; h: number; fps: number; n: number } | null>;
+      fotograma(medio: Medio, t: number): Promise<string | null>;
       caras(lista: { medio: Medio; in: number; dur: number }[]): Promise<({ fotos: number; conCara: number; area: number; max: number } | null)[]>;
       alProgresoCaras(fn: (d: { hecho: number; total: number }) => void): () => void;
       frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;

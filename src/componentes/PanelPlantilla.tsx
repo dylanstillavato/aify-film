@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { aplicarPlantilla, editarEstilo } from '../acciones';
 import { cambiar, useEstado } from '../estado';
 import type { EstiloTexto, Plantilla } from '../tipos';
+import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 
 let cache: { global: string[]; plantillas: Plantilla[] } | null = null;
 export async function cargarPlantillas() {
@@ -93,6 +94,7 @@ export function PanelPlantilla() {
 
   return (
     <div className="panel-plantilla">
+      <GaleriaSubtitulos todo />
       <p className="ayuda">Una plantilla pone el formato, el color de los clips de vídeo, el estilo de subtítulos y títulos, las reglas que sigue la IA y la carpeta de exportar.</p>
       <div className="lista-plantillas">
         {datos?.plantillas.map((pl) => (

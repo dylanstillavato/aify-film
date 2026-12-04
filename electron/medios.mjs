@@ -274,3 +274,64 @@ export async function carasEnTramo(medio, desde, dur) {
     }
   });
 }
+
+// ── Silueta de la persona (texto detrás del cuerpo) ──────────────
+// electron/persona (Vision de macOS): separa a la persona del fondo, sin reconocer a nadie.
+// Se guarda por medio y giro: fotogramas en gris de 8 bits a 15 fps, lado mayor 256 px.
+const PERSONA = (() => {
+  const r = path.join(path.dirname(new URL(import.meta.url).pathname), 'persona', 'persona');
+  return r.replace(`app.asar${'/'}`, 'app.asar.unpacked/');
+})();
+fs.mkdirSync(path.join(CACHE, 'personas'), { recursive: true });
+const enCursoPersona = new Map();
+
+/** { ruta, w, h, fps, n } de la silueta del medio con ese giro, o null si no se puede. */
+export function siluetaPersona(medio, rot = 0) {
+  const r = (((rot % 360) + 360) % 360);
+  const base = path.join(CACHE, 'personas', `${medio.clave}-r${r}`);
+  if (fs.existsSync(`${base}.json`)) return Promise.resolve({ ruta: `${base}.raw`, ...JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) });
+  if (!fs.existsSync(PERSONA) || medio.tipo !== 'video') return Promise.resolve(null);
+  if (enCursoPersona.has(base)) return enCursoPersona.get(base);
+  const p = (async () => {
+    const fuente = await proxy(medio).catch(() => null);
+    if (!fuente || !fs.existsSync(fuente)) return null;
+    return enCola(1, medio.clave, async () => {
+      const out = String(await ejecutar(PERSONA, [fuente, `${base}.raw.tmp`, String(r), '15', '256']));
+      const meta = JSON.parse(out.trim().split('\n').pop());
+      fs.renameSync(`${base}.raw.tmp`, `${base}.raw`);
+      fs.writeFileSync(`${base}.json`, JSON.stringify(meta));
+      return { ruta: `${base}.raw`, ...meta };
+    });
+  })().finally(() => enCursoPersona.delete(base));
+  enCursoPersona.set(base, p);
+  return p;
+}
+
+/** Un fotograma del medio (del proxy si lo hay) en t, JPG de 720 px de alto, en caché. */
+/** Tira de 3 fotogramas (principio, mitad y final) del medio, girada como se ve, para que Claude la mire. */
+export async function tiraBroll(medio, rot = 0) {
+  const r = ((rot % 360) + 360) % 360;
+  const f = path.join(CACHE, 'tiras-broll', `${medio.clave}-r${r}-v2.jpg`);
+  if (fs.existsSync(f)) return f;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const prox = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+  const fuente = medio.tipo === 'imagen' ? medio.ruta : fs.existsSync(prox) ? prox : medio.ruta;
+  const giro = r === 90 ? ',transpose=1' : r === 180 ? ',transpose=1,transpose=1' : r === 270 ? ',transpose=2' : '';
+  const d = medio.duracion || 1;
+  const puntos = medio.tipo === 'imagen' || d < 2 ? [d / 2] : [0.1, 0.37, 0.63, 0.9].map((x) => x * d);
+  const entradas = puntos.flatMap((t) => (medio.tipo === 'imagen' ? ['-i', fuente] : ['-ss', t.toFixed(2), '-i', fuente]));
+  const filtro = puntos.map((_, i) => `[${i}:v]scale=-2:320${giro},scale=-2:320,setsar=1[f${i}]`).join(';') + (puntos.length > 1 ? `;${puntos.map((_, i) => `[f${i}]`).join('')}hstack=${puntos.length}` : '');
+  await ejecutar(FFMPEG, ['-hide_banner', '-nostdin', '-y', ...entradas, '-filter_complex', filtro, '-frames:v', '1', '-q:v', '6', f]).catch(() => {});
+  return fs.existsSync(f) ? f : null;
+}
+
+export async function fotograma(medio, t) {
+  const f = path.join(CACHE, 'fotogramas', `${medio.clave}-${t.toFixed(2)}.jpg`);
+  if (fs.existsSync(f)) return f;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const prox = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+  const fuente = fs.existsSync(prox) ? prox : medio.ruta;
+  if (medio.tipo === 'imagen') return medio.ruta;
+  await ejecutar(FFMPEG, ['-hide_banner', '-y', '-ss', t.toFixed(3), '-i', fuente, '-frames:v', '1', '-vf', 'scale=-2:720', '-q:v', '3', f]);
+  return fs.existsSync(f) ? f : null;
+}

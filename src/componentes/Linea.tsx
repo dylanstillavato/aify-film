@@ -1,7 +1,7 @@
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
-import { anadirPista, borrarPista, brollArriba, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { anadirSubtitulo, anadirPista, borrarPista, brollArriba, brollConIA, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -354,11 +354,26 @@ export function Linea() {
             B-roll arriba
           </button>
           <button
+            className="boton-texto"
+            title="Tu Claude mira los planos sin voz y lo que se dice, y pone cada b-roll donde mejor ilustra la frase (en la pista de b-roll, encima de V1)"
+            onClick={async () => {
+              setAvisoLinea('Tu Claude está mirando los planos y lo que se dice…');
+              const r = await brollConIA();
+              setAvisoLinea(r.ok ? (r.puestos ? `${r.puestos} b-rolls colocados (de ${r.planos} planos). ⌘Z para deshacer.` : 'Tu Claude no ha visto ningún plano que encaje con lo que se dice.') : r.motivo || 'No se pudo.');
+              setTimeout(() => setAvisoLinea(null), 7000);
+            }}
+          >
+            B-roll con IA
+          </button>
+          <button
             className={`boton-texto${soloVoz ? ' activo' : ''}`}
             title="Oculta V2 para trabajar solo con los clips con voz"
             onClick={() => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.tipo === 'video' && t.id !== 'v1' ? { ...t, oculta: !soloVoz } : t)) }))}
           >
             Solo voz
+          </button>
+          <button className="boton-texto" title="Añadir un subtítulo en el cabezal para escribirlo a mano (también T)" onClick={() => anadirSubtitulo()}>
+            + Subtítulo
           </button>
           {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
         </div>
