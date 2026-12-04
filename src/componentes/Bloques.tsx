@@ -17,7 +17,7 @@ export const TONOS = { azul: '#1E78FF', naranja: '#FF6A00' } as const;
 export const tinteDe = (l: LineaDiseno) => (l.tono ? TONOS[l.tono] : l.color || TONOS.azul);
 
 /** Tamaño elegido a mano, en veces el tamaño base del estilo. */
-export const TAMANOS = { pequeno: 0.78, mediano: 1.5, grande: 2.5, enorme: 3.25 } as const;
+export const TAMANOS = { pequeno: 0.78, mediano: 1.5, grande: 2.5, enorme: 3.25, mega: 5 } as const;
 
 const lim = (x: number) => Math.max(0, Math.min(1, x));
 const suave = (x: number) => 1 - (1 - x) * (1 - x);
@@ -110,7 +110,8 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
     const texto = palabras.map((p) => p.t.replace(/\*/g, '')).join(' ');
     const mostrado = l.mayus ? texto.toUpperCase() : texto;
     // Que quepa: como mucho el 92 % del ancho.
-    const px = Math.min(f.px, (1080 * 0.8) / Math.max(0.1, anchoTexto(mostrado, f) + (palabras.length - 1) * 0.22)) * escala;
+    // Mega puede ocupar casi todo el ancho (96 %); el resto, el 80 %.
+    const px = Math.min(f.px, (1080 * (l.tam === 'mega' ? 0.96 : 0.8)) / Math.max(0.1, anchoTexto(mostrado, f) + (palabras.length - 1) * 0.22)) * escala;
     // Salida: arriba a la izquierda, la siguiente a la derecha, la tercera hacia abajo.
     const dir = i % 3;
     const dx = dir === 0 ? -1 : dir === 1 ? 1 : 0;

@@ -131,6 +131,7 @@ export function EditorBloque({ c }: { c: Clip }) {
                       ['mediano', 'Mediano'],
                       ['grande', 'Grande'],
                       ['enorme', 'Enorme'],
+                      ['mega', 'Mega'],
                     ] as const
                   ).map(([k, n]) => {
                     const actual = l.tam ?? (l.tipo === 'pequena' ? 'pequeno' : l.tipo === 'grande' ? 'grande' : 'enorme');
