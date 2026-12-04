@@ -1,7 +1,7 @@
 import { GraficoEnPantalla } from './Graficos';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
-import { useEstado, useReloj } from '../estado';
+import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
 import { Bloque, FiltrosMovimiento, PalabraSuelta } from './Bloques';
 
@@ -96,18 +96,20 @@ function Karaoke({ c, e, local }: { c: Clip; e: EstiloTexto; local: number }) {
  * `proyectoFijo`/`tFijo`: para pintar fuera del visor (miniaturas, exportación).
  * Cada texto lleva `data-clip` y se desplaza con su x/y (arrastrándolo en el visor).
  */
+const sinReloj = () => () => {};
+
 export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFijo }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number }) {
   const delEstado = useEstado((e) => e.proyecto);
-  const reloj = useReloj();
   const proyecto = proyectoFijo || delEstado;
-  const t = tFijo ?? reloj.t;
+  // Con tiempo fijo (miniaturas, exportación) no sigue al reloj: no se repinta al reproducir.
+  const t = useSyncExternalStore(tFijo === undefined ? reloj.suscribir : sinReloj, () => tFijo ?? reloj.get().t);
   const est = proyecto.estilos;
-  useFuentes([est.subtitulo, est.titulo]);
+  useFuentes([est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[]);
   const escala = ancho / 1080;
   const alto = (ancho * FORMATOS[proyecto.formato].h) / FORMATOS[proyecto.formato].w;
   const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!solo || (solo === 'titulos') === (p.papel === 'titulo')));
   const cuerpo = (p: (typeof pistas)[number], c: Clip) => {
-    const e = p.papel === 'titulo' ? est.titulo : est.subtitulo;
+    const e = p.papel === 'titulo' ? est.titulo : (c.estilo ?? est.subtitulo);
     const local = t - c.start;
     // Gráficos: siempre por delante de la persona y nunca en la capa del negativo.
     if (c.grafico) return parte === 'negativo' || capa === 'detras' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} />;
@@ -183,6 +185,11 @@ export function CapasNegativo({ ancho, proyectoFijo, tFijo, lado, z = 40 }: { an
       <CapaTextos ancho={ancho} solo="subtitulos" parte="negativo" tinte={tinte} capa={lado} proyectoFijo={proyectoFijo} tFijo={tFijo} />
     </div>
   );
+  // Reproduciendo en el visor: el texto en su tinte liso (las 4 mezclas a pantalla completa
+  // bajan la vista previa a ~15 fps en un Mac con gráfica integrada). Parado, al moverte por la
+  // línea de tiempo y en la exportación, el negativo completo.
+  const reproduciendo = useSyncExternalStore(tFijo === undefined ? reloj.suscribir : sinReloj, () => tFijo === undefined && reloj.get().reproduciendo);
+  if (reproduciendo) return capa('normal', true);
   // Igual que la exportación: invertido → gris → × tinte → trama del tinte al 55 %.
   return (
     <>

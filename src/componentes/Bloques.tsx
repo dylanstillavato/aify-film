@@ -102,6 +102,10 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
   const escala = ancho / 1080;
   const ps = tiemposDePalabras(c) as { t: string; s: number }[];
   const salida = suave(lim((local - (c.dur - SALE)) / SALE));
+  // Toda la frase palabra a palabra: solo se ve la última palabra que ha entrado del bloque.
+  const todaUna = d.lineas.length > 0 && d.lineas.every((l) => l.unaAUna);
+  let global = 0;
+  ps.forEach((p, j) => p.s <= local + 1e-3 && (global = j));
   let k = 0;
   const lineas = d.lineas.map((l, i) => {
     const inicio = k;
@@ -111,6 +115,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
     // Palabra a palabra: solo se ve la última que ha entrado (la línea mide lo que esa palabra).
     let activa = 0;
     palabras.forEach((p, j) => p.s <= local + 1e-3 && (activa = j));
+    if (todaUna && (global < inicio || global >= inicio + l.n)) return null;
     const visibles = l.unaAUna ? [palabras[activa]].filter(Boolean) : palabras;
     const texto = visibles.map((p) => p.t.replace(/\*/g, '')).join(' ');
     const mostrado = l.mayus ? texto.toUpperCase() : texto;

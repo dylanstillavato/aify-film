@@ -76,8 +76,11 @@ export function Visor() {
   const pistasV = pistasVideoAbajoArriba(proyecto);
   const z = ZONA_SEGURA_REEL;
 
+  // Detrás de la persona / negativo: del proyecto o de la plantilla de algún tramo.
+  const subDetras = !!proyecto.estilos.subtitulo.detras || proyecto.clips.some((c) => c.estilo?.detras);
+  const subNegativo = !!proyecto.estilos.subtitulo.negativo || proyecto.clips.some((c) => c.estilo?.negativo);
   // Algún texto marcado «delante de la persona»: se pinta en otra capa por encima de la silueta.
-  const hayDelante = !!proyecto.estilos.subtitulo.detras && proyecto.clips.some((c) => c.delante || !!c.grafico || c.diseno?.lineas.some((l) => l.delante));
+  const hayDelante = subDetras && proyecto.clips.some((c) => c.delante || !!c.grafico || c.diseno?.lineas.some((l) => l.delante));
   return (
     <div className="visor">
       <div className="visor-caja" ref={caja}>
@@ -92,19 +95,19 @@ export function Visor() {
               }}
             />
           ))}
-          {proyecto.estilos.subtitulo.detras || proyecto.estilos.subtitulo.negativo ? (
+          {subDetras || subNegativo ? (
             <>
               <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
-                <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={proyecto.estilos.subtitulo.negativo ? 'normal' : undefined} capa={hayDelante ? 'detras' : undefined} />
+                <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={subNegativo ? 'normal' : undefined} capa={hayDelante ? 'detras' : undefined} />
               </div>
-              {proyecto.estilos.subtitulo.negativo && <CapasNegativo ancho={anchoLienzo} lado={hayDelante ? 'detras' : undefined} />}
-              {proyecto.estilos.subtitulo.detras && <CapaPersona capas={capas} />}
+              {subNegativo && <CapasNegativo ancho={anchoLienzo} lado={hayDelante ? 'detras' : undefined} />}
+              {subDetras && <CapaPersona capas={capas} />}
               {hayDelante && (
                 <>
                   <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>
-                    <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={proyecto.estilos.subtitulo.negativo ? 'normal' : undefined} capa="delante" />
+                    <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={subNegativo ? 'normal' : undefined} capa="delante" />
                   </div>
-                  {proyecto.estilos.subtitulo.negativo && <CapasNegativo ancho={anchoLienzo} lado="delante" z={42} />}
+                  {subNegativo && <CapasNegativo ancho={anchoLienzo} lado="delante" z={42} />}
                 </>
               )}
               <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>

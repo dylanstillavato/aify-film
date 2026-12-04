@@ -1803,3 +1803,21 @@ html.captura #raiz {
 .editor-grafico input:not([type='range']) {
   width: 100%;
 }
+
+.chip-color {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #ffffff30;
+  cursor: pointer;
+  padding: 0;
+}
+.chip-color.activo {
+  border-color: #8fa8ff;
+  box-shadow: 0 0 0 2px #6c5ce766;
+}
+.etiqueta-mini {
+  font-size: 11px;
+  color: var(--tenue);
+  margin-top: 4px;
+}

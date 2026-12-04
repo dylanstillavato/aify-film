@@ -2,7 +2,8 @@
 // se pone en el cabezal. «Gráficos con IA»: tu Claude lee lo que se dice y los coloca.
 import { useEffect, useState } from 'react';
 import { anadirGrafico, graficosConIA } from '../acciones';
-import { useIa } from '../estado';
+import { cambiar, reloj, useIa } from '../estado';
+import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import type { Clip, TipoGrafico } from '../tipos';
 import { GraficoEnPantalla, TIPOS_GRAFICO } from './Graficos';
 
@@ -14,10 +15,14 @@ function Muestra({ tipo }: { tipo: TipoGrafico }) {
   useEffect(() => {
     let vivo = true;
     const t0 = performance.now();
-    const paso = () => {
+    let ultimo = 0;
+    const paso = (ahora: number) => {
       if (!vivo) return;
-      setT((((performance.now() - t0) / 1000) % (def.dur + 0.6)));
       requestAnimationFrame(paso);
+      // Quietas mientras reproduces (que no le quiten fluidez a la vista previa) y a 30 fps.
+      if (reloj.get().reproduciendo || ahora - ultimo < 33) return;
+      ultimo = ahora;
+      setT(((ahora - t0) / 1000) % (def.dur + 0.6));
     };
     requestAnimationFrame(paso);
     return () => {
@@ -63,10 +68,33 @@ export function PanelGraficos() {
   );
 }
 
-/** Editor de un gráfico (pestaña Texto). */
+const COLORES_GRAFICO = ['#FFFFFF', '#0F0F0F', '#F2E14C', '#FF6A00', '#1E78FF', '#3DF0F5', '#22C55E', '#E0284B'];
+
+function Colores({ valor, poner, defecto }: { valor?: string; poner: (c: string | undefined) => void; defecto: string }) {
+  return (
+    <div className="chips">
+      {COLORES_GRAFICO.map((c) => (
+        <button key={c} className={`chip-color${(valor || defecto).toLowerCase() === c.toLowerCase() ? ' activo' : ''}`} style={{ background: c }} title={c} onClick={() => poner(c)} />
+      ))}
+      <input type="color" value={valor || defecto} onChange={(e) => poner(e.target.value)} title="Otro color" />
+      {valor && (
+        <button className="boton-enlace" onClick={() => poner(undefined)}>
+          El suyo
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Editor de un gráfico (pestaña Texto): datos, letra, colores, duración y sitio. */
 export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partial<NonNullable<Clip['grafico']>>) => void }) {
   const g = c.grafico!;
   const def = TIPOS_GRAFICO[g.tipo];
+  const fuentesMac = useFuentesMac();
+  const textoOscuro = g.tipo === 'comentario';
+  const conFondo = g.tipo === 'grafica' || g.tipo === 'comentario';
+  const conAcento = g.tipo === 'grafica' || g.tipo === 'titular' || g.tipo === 'etiqueta';
+  const moverClip = (cambios: Partial<Clip>) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, ...cambios } : x)) }));
   return (
     <div className="editor-grafico">
       <h4 className="seccion-editor">{def.nombre}</h4>
@@ -80,18 +108,64 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
           )}
         </label>
       ))}
-      <h4 className="seccion-editor">Posición</h4>
+
+      <h4 className="seccion-editor">Letra y color</h4>
+      <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
+        <option value="">La suya</option>
+        <optgroup label="Recomendadas">
+          {RECOMENDADAS.map((f) => (
+            <option key={f} value={f} style={{ fontFamily: f }}>
+              {f}
+            </option>
+          ))}
+        </optgroup>
+        {fuentesMac.length > 0 && (
+          <optgroup label="Todas las del Mac">
+            {fuentesMac.map((f) => (
+              <option key={f} value={f} style={{ fontFamily: f }}>
+                {f}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      <span className="etiqueta-mini">Texto</span>
+      <Colores valor={g.color} defecto={textoOscuro ? '#0F0F0F' : '#FFFFFF'} poner={(color) => editar({ color })} />
+      {conAcento && (
+        <>
+          <span className="etiqueta-mini">{g.tipo === 'titular' ? 'Palabra destacada' : g.tipo === 'grafica' ? 'Último punto' : 'Destellos'}</span>
+          <Colores valor={g.acento} defecto={g.tipo === 'etiqueta' ? '#FFFFFF' : '#F2E14C'} poner={(acento) => editar({ acento })} />
+        </>
+      )}
+      {conFondo && (
+        <>
+          <span className="etiqueta-mini">Fondo</span>
+          <Colores valor={g.fondo} defecto={g.tipo === 'grafica' ? '#1F2BD9' : '#FFFFFF'} poner={(fondo) => editar({ fondo })} />
+        </>
+      )}
+
+      <h4 className="seccion-editor">Duración y sitio</h4>
+      <label className="campo">
+        <span>Duración</span>
+        <input type="range" min={0.5} max={10} step={0.1} value={c.dur} onChange={(e) => moverClip({ dur: Number(e.target.value) })} />
+        <span className="valor">{c.dur.toFixed(1)} s</span>
+      </label>
       <label className="campo">
         <span>Tamaño</span>
-        <input type="range" min={0.4} max={2} step={0.05} value={g.escala ?? 1} onChange={(e) => editar({ escala: Number(e.target.value) })} />
+        <input type="range" min={0.3} max={2.5} step={0.05} value={g.escala ?? 1} onChange={(e) => editar({ escala: Number(e.target.value) })} />
         <span className="valor">{Math.round((g.escala ?? 1) * 100)}%</span>
       </label>
       <label className="campo">
         <span>Altura</span>
-        <input type="range" min={0.05} max={0.95} step={0.01} value={g.y ?? def.y} onChange={(e) => editar({ y: Number(e.target.value) })} />
+        <input type="range" min={0.03} max={0.97} step={0.01} value={g.y ?? def.y} onChange={(e) => editar({ y: Number(e.target.value) })} />
         <span className="valor">{Math.round((g.y ?? def.y) * 100)}%</span>
       </label>
-      <p className="ayuda">También puedes arrastrarlo en el visor. La duración se cambia estirando el clip en la línea de tiempo.</p>
+      <label className="campo">
+        <span>Horizontal</span>
+        <input type="range" min={-0.5} max={0.5} step={0.01} value={c.x ?? 0} onChange={(e) => moverClip({ x: Number(e.target.value) })} />
+        <span className="valor">{Math.round((c.x ?? 0) * 100)}</span>
+      </label>
+      <p className="ayuda">También lo puedes arrastrar en el visor, y estirar el clip en la línea de tiempo.</p>
     </div>
   );
 }

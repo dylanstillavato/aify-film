@@ -26,6 +26,7 @@ export interface Pista {
 
 export interface Clip {
   grafico?: Grafico; // motion graphic (pista de gráficos)
+  estilo?: EstiloTexto; // plantilla propia de este tramo de subtítulos (si no, la del proyecto)
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
   desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
@@ -224,4 +225,8 @@ export interface Grafico {
   datos: Record<string, string>;
   escala?: number;
   y?: number;
+  fuente?: string; // si no, la suya (serif o palo seco)
+  color?: string; // color del texto
+  acento?: string; // punto final de la gráfica, palabra destacada del titular, destellos
+  fondo?: string; // tarjeta de la gráfica o del comentario
 }

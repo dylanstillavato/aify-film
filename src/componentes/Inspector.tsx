@@ -171,6 +171,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             + Añadir después
           </button>
         </div>
+        {rol === 'Subtítulo' && <GaleriaSubtitulos />}
         {rol === 'Subtítulo' && (
           <div className="fila-botones">
             <button className="boton-sec" onClick={() => borrarSubtitulos(almacen.get().seleccion.length > 1 ? almacen.get().seleccion : [id])}>

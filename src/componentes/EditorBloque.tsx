@@ -17,12 +17,12 @@ const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'n
   { n: 'Blanco', color: '#FFFFFF', negativo: false },
 ];
 /** Las que mejor quedan en reels (finas, serif elegantes, manuscritas y de impacto). */
-const RECOMENDADAS = ['Helvetica Neue', 'Avenir Next', 'Futura', 'Gill Sans', 'Optima', 'DIN Condensed', 'Bodoni 72', 'Didot', 'Baskerville', 'Cochin', 'Hoefler Text', 'Snell Roundhand', 'Savoye LET', 'Zapfino', 'SignPainter', 'Impact', 'American Typewriter', 'Rockwell'];
+export const RECOMENDADAS = ['Helvetica Neue', 'Avenir Next', 'Futura', 'Gill Sans', 'Optima', 'DIN Condensed', 'Bodoni 72', 'Didot', 'Baskerville', 'Cochin', 'Hoefler Text', 'Snell Roundhand', 'Savoye LET', 'Zapfino', 'SignPainter', 'Impact', 'American Typewriter', 'Rockwell'];
 /** Escrituras que no son latinas o de símbolos: no sirven para subtítulos. */
 const NO_LATINAS = /MN$|Sangam|Gothic|PingFang|Hiragino|Songti|Heiti|STSong|Kohinoor|Noto|Wingdings|Webdings|Symbol|Dingbats|Braille|Emoji|Ornaments|Math|Bitmap|Devanagari|Gurmukhi|Gujarati|Tamil|Telugu|Kannada|Malayalam|Oriya|Sinhala|Myanmar|Khmer|Lao|Tibetan|Arabic|Hebrew|Naskh|Kufi|Thuluth|Mishafi|Farah|Farisi|Nadeem|Waseem|Baghdad|Beirut|Damascus|Al |Geeza|Raanana|Muna|Sana|Mshtakan|Kefa|Kailasa|Kokonor|Ayuthaya|Krungthep|Silom|Sathu|Thonburi|Sukhumvit|Plantagenet|Euphemia|InaiMathi|Mukta|Diwan|Corsiva|Peninim|Shree|ITF|Bangla|Galvji|Apple Myungjo|AppleMyungjo|Apple SD|Apple Symbols|Apple Braille|Apple Color|STIX/;
 let fuentesMac: string[] | null = null;
 /** Todas las familias instaladas en el Mac (una vez por sesión). */
-function useFuentesMac() {
+export function useFuentesMac() {
   const [lista, setLista] = useState<string[]>(fuentesMac || []);
   useEffect(() => {
     if (fuentesMac) return;
@@ -212,8 +212,18 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
                 <div className="grupo-linea">
                   <span className="etiqueta">Cómo sale</span>
                   <div className="fila-casillas">
-                    <label title="Cada palabra sustituye a la anterior en esta parte, una detrás de otra">
-                      <input type="checkbox" checked={!!l.unaAUna} onChange={(e) => lineaDe(i, { unaAUna: e.target.checked || undefined })} /> Palabra a palabra
+                    <label title="Toda la frase sale de una en una: cada palabra sustituye a la anterior">
+                      <input
+                        type="checkbox"
+                        checked={!!l.unaAUna}
+                        onChange={(e) =>
+                          cambiar((p) => ({
+                            ...p,
+                            clips: p.clips.map((x) => (x.id === c.id && x.diseno ? { ...x, diseno: { ...x.diseno, lineas: x.diseno.lineas.map((ll) => ({ ...ll, unaAUna: e.target.checked || undefined })) } } : x)),
+                          }))
+                        }
+                      />{' '}
+                      Palabra a palabra (toda la frase)
                     </label>
                     {conPersona && (
                       <label title="Esta parte va por encima de la silueta en vez de detrás">

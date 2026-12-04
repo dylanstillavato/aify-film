@@ -292,7 +292,9 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
 /** Siluetas de la persona para los tramos con subtítulos (texto detrás del cuerpo). */
 async function siluetasExport(proyecto) {
   const pista = proyecto.pistas.find((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta);
-  const subs = pista ? proyecto.clips.filter((c) => c.pista === pista.id && c.texto) : [];
+  // Como en la vista previa: solo los bloques con alguna parte detrás de la persona.
+  const detras = (c) => !!(c.estilo ?? proyecto.estilos.subtitulo).detras && c.texto && c.diseno && c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
+  const subs = pista ? proyecto.clips.filter((c) => c.pista === pista.id && detras(c)) : [];
   const tramos = tramosArriba(proyecto, rangosDe(subs));
   const siluetas = {};
   for (const tr of tramos) {
@@ -316,13 +318,16 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
     : null;
   const sub = proyecto.estilos?.subtitulo || {};
   const hayGraficos = proyecto.clips.some((c) => c.grafico);
-  const capas = sub.bloques || sub.detras || sub.negativo || hayGraficos
+  // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
+  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras);
+  const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo);
+  const capas = sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo)
     ? async (dir) => {
         enviar('exportar:progreso', { pct: 0, paso: 'Preparando los subtítulos' });
-        const persona = sub.detras ? await siluetasExport(proyecto) : null;
-        const neg = !!sub.negativo;
+        const persona = subDetras ? await siluetasExport(proyecto) : null;
+        const neg = subNegativo;
         // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
-        const delante = !!sub.detras && proyecto.clips.some((c) => c.delante || c.grafico || c.diseno?.lineas?.some((l) => l.delante));
+        const delante = subDetras && proyecto.clips.some((c) => c.delante || c.grafico || c.diseno?.lineas?.some((l) => l.delante));
         const pasos = (neg ? 2 : 1) * (delante ? 2 : 1);
         let hecho = 0;
         const captura = async (parte, capa) => {

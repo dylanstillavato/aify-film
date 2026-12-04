@@ -118,6 +118,12 @@ export function pintarPersona(g: CanvasRenderingContext2D, W: number, H: number,
   g.globalCompositeOperation = 'source-over';
 }
 
+/** ¿Este subtítulo tiene alguna parte detrás de la persona? (Lo mismo decide la exportación.) */
+export function detrasDeLaPersona(p: { estilos: { subtitulo: { detras?: boolean } } }, c: { texto?: string; delante?: boolean; estilo?: { detras?: boolean }; diseno?: { lineas: { delante?: boolean }[] } }) {
+  if (!(c.estilo ?? p.estilos.subtitulo).detras || !c.texto || !c.diseno) return false;
+  return c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
+}
+
 /** En el visor: la persona del clip de arriba, por delante de los subtítulos. */
 export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>> }) {
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -134,7 +140,9 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       const p = almacen.get().proyecto;
       const t = reloj.get().t;
       const sub = p.pistas.find((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta);
-      const hayTexto = p.estilos.subtitulo.detras && sub && p.clips.some((x) => x.pista === sub.id && t >= x.start && t < fin(x) && x.texto);
+      // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
+      // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
+      const hayTexto = sub && p.clips.some((x) => x.pista === sub.id && t >= x.start && t < fin(x) && detrasDeLaPersona(p, x));
       const c = hayTexto ? clipArriba(p, t) : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? ([...(capas.current.get(c.pista)?.querySelectorAll('video') || [])] as HTMLVideoElement[]).find((x) => x.style.opacity === '1' && x.readyState >= 2) : null;

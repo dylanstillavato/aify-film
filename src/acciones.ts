@@ -453,7 +453,7 @@ const pistaDe = (p: Proyecto, papel: string) => p.pistas.find((t) => t.tipo === 
 export function generarSubtitulos(modo: 'palabra' | 'frase' | 'n-palabras', n = 3, rangos?: [number, number][]) {
   let ws = palabrasMontaje().filter((w) => !rangos || rangos.some(([a, b]) => w.s >= a - 0.02 && w.s < b));
   const pr = proy();
-  if (pr.estilos.subtitulo.sinBroll) {
+  if (estiloSub().sinBroll) {
     // Mientras se ve un b-roll (vídeo en una pista por encima de V1), sin subtítulos.
     const v1 = pr.pistas.find((t) => t.id === 'v1') || pr.pistas.filter((t) => t.tipo === 'video').pop();
     const encima = pr.clips.filter((c) => c.medio && c.pista !== v1?.id && pr.pistas.find((t) => t.id === c.pista && t.tipo === 'video' && !t.oculta));
@@ -537,17 +537,43 @@ export async function rellenarHuecos(rangos?: [number, number][]) {
   return n;
 }
 
+/**
+ * Pone una plantilla de subtítulos. Con `todo`, es la del proyecto entero (y se quitan las de
+ * cada tramo). Si no, solo en el tramo elegido (los vídeos o subtítulos seleccionados): esos
+ * subtítulos llevan su propio estilo y el resto del vídeo sigue como estaba.
+ */
 export async function subtitulosConEstilo(pl: Plantilla, todo = false) {
   const { modo, palabras, notas: _n, ...sub } = pl.subtitulos;
-  cambiar((p) => ({ ...p, estilos: { ...p.estilos, subtitulo: sub as EstiloTexto } }));
   const rangos = todo ? undefined : rangosSeleccion();
+  const global = todo || !rangos;
+  if (global) cambiar((p) => ({ ...p, estilos: { ...p.estilos, subtitulo: sub as EstiloTexto }, clips: p.clips.map((c) => (c.estilo ? { ...c, estilo: undefined } : c)) }));
   await rellenarHuecos(rangos);
-  if (sub.bloques) {
-    await generarBloques(null, rangos); // al momento, la propuesta automática…
-    return bloquesConIA(!todo); // …y en cuanto responde tu Claude, la suya
+  const marcar = () => !global && marcarEstiloTramo(rangos!, sub as EstiloTexto);
+  estiloTramo = global ? null : (sub as EstiloTexto);
+  try {
+    if (sub.bloques) {
+      await generarBloques(null, rangos); // al momento, la propuesta automática…
+      marcar();
+      const r = await bloquesConIA(!global, rangos); // …y en cuanto responde tu Claude, la suya
+      marcar();
+      return r;
+    }
+    generarSubtitulos(modo, palabras || 3, rangos);
+    marcar();
+    return { ok: true };
+  } finally {
+    estiloTramo = null;
   }
-  generarSubtitulos(modo, palabras || 3, rangos);
-  return { ok: true };
+}
+
+/** Los subtítulos de esos tramos llevan este estilo (su plantilla). */
+function marcarEstiloTramo(rangos: [number, number][], estilo: EstiloTexto) {
+  cambiarSinPaso((p) => {
+    const pista = pistaDe(p, 'subtitulo');
+    if (!pista) return p;
+    const dentro = (c: Clip) => rangos.some(([a, b]) => c.start >= a - 0.05 && c.start < b);
+    return { ...p, clips: p.clips.map((c) => (c.pista === pista.id && dentro(c) ? { ...c, estilo } : c)) };
+  });
 }
 
 // ── Subtítulos en bloques (estilo inmobiliaria) ─────────────────
@@ -585,9 +611,15 @@ function palabrasPorClip(rangos?: [number, number][]) {
 }
 
 /** Rangos de tiempo de los clips seleccionados (o null = todo el montaje). */
+/** Estilo del tramo que se está generando (plantilla por tramo); si no, el del proyecto. */
+let estiloTramo: EstiloTexto | null = null;
+const estiloSub = () => estiloTramo ?? proy().estilos.subtitulo;
+
 function rangosSeleccion(): [number, number][] | undefined {
   const e = almacen.get();
-  const sel = e.proyecto.clips.filter((c) => e.seleccion.includes(c.id) && c.medio);
+  let sel = e.proyecto.clips.filter((c) => e.seleccion.includes(c.id) && c.medio);
+  // Con subtítulos seleccionados (y ningún vídeo), su tramo.
+  if (!sel.length) sel = e.proyecto.clips.filter((c) => e.seleccion.includes(c.id) && (c.texto || c.diseno) && !c.grafico);
   return sel.length ? (rangosDe(sel) as [number, number][]) : undefined;
 }
 
@@ -610,7 +642,7 @@ async function sfxBloques() {
  */
 export async function generarBloques(planes: Record<string, Seg[]> | null, rangos?: [number, number][]) {
   const grupos = palabrasPorClip(rangos);
-  const est = proy().estilos.subtitulo;
+  const est = estiloSub();
   const sfx = est.sonidos ? await sfxBloques() : null;
   const usados: string[] = [];
   const elegir = (lista: string[]) => {
@@ -707,17 +739,17 @@ async function ponerSonidosBloques(lista: { ruta: string; t: number; vol: number
 }
 
 /** Tu Claude propone, clip a clip, qué frase va en bloque y cómo (líneas, colores, fuente). */
-export async function bloquesConIA(soloSeleccion = true) {
-  const rangos = soloSeleccion ? rangosSeleccion() : undefined;
+export async function bloquesConIA(soloSeleccion = true, rangosFijos?: [number, number][]) {
+  const rangos = rangosFijos ?? (soloSeleccion ? rangosSeleccion() : undefined);
   const grupos = palabrasPorClip(rangos);
   if (!grupos.length) return { ok: false, motivo: 'No hay palabras transcritas en esos clips.' };
   const p = proy();
-  const neg = !!p.estilos.subtitulo.negativo;
+  const neg = !!estiloSub().negativo;
   const lista = grupos
     .map(([id, ws], i) => `CLIP ${i + 1} (id ${id}):\n${ws.map((w, k) => `${k}:${w.t}${w.broll ? '~' : ''}`).join(' ')}`)
     .join('\n\n');
-  const claves = !!p.estilos.subtitulo.soloClaves;
-  const colorClave = p.estilos.subtitulo.colorDestacado || '#3DF0F5';
+  const claves = !!estiloSub().soloClaves;
+  const colorClave = estiloSub().colorDestacado || '#3DF0F5';
   const prompt = claves
     ? [
         `Subtítulos para un reel ${p.formato}: casi todo PALABRA A PALABRA (pequeño, una palabra cada vez) y, de vez en cuando, una FRASE CLAVE enorme que llena la pantalla.`,
@@ -741,7 +773,7 @@ export async function bloquesConIA(soloSeleccion = true) {
     'En un bloque: líneas "pequena" (palabras de unión, blancas, pequeñas), "grande" (blanca, gruesa) y UNA "clave" (la palabra más fuerte de la frase, enorme).',
     'Ejemplos de las referencias: [Y puede|pequena][ser|grande][tuya|clave] · [Por solo|pequena][4.7M €|clave] · [IBÉRICO|grande mayus][ibérico|clave serif][a día de|pequena][HOY|clave] · [how|pequena][grateful|clave][I am|pequena].',
     neg
-      ? `Las claves van en NEGATIVO del vídeo ("negativo":true, sin brillo, sin trazo ni sombra): alterna "tono":"azul" y "tono":"naranja" (sin "color").${p.estilos.subtitulo.variado ? ' Varía la forma: alguna clave con "serif":true (cursiva elegante) y alguna línea con "mayus":true.' : ' Todas en palo seco, sin serif.'}`
+      ? `Las claves van en NEGATIVO del vídeo ("negativo":true, sin brillo, sin trazo ni sombra): alterna "tono":"azul" y "tono":"naranja" (sin "color").${estiloSub().variado ? ' Varía la forma: alguna clave con "serif":true (cursiva elegante) y alguna línea con "mayus":true.' : ' Todas en palo seco, sin serif.'}`
       : 'Colores de clave: naranja #FF7A1A, azul #2F5BE0 (con "serif":true, cursiva elegante), amarillo #FFE21A con "brillo":true (números y precios), morado-rojo (color #5B2BE0 y color2 #E0284B), verde #22C55E. Varía entre bloques seguidos.',
     'Palabra clave de 12 letras como mucho. "y" = altura de la parte de arriba del bloque: casi siempre 0.06-0.18 (arriba, la cabeza tapa un poco el texto); de vez en cuando 0.34-0.4. "alinear": "centro" o "izquierda". "mayus":true para una línea en mayúsculas.',
     '',

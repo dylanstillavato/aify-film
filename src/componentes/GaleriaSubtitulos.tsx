@@ -82,7 +82,15 @@ export function GaleriaSubtitulos({ todo = false }: { todo?: boolean }) {
   useEffect(() => {
     cargarPlantillas().then((x) => setLista(x.plantillas));
   }, []);
+  // Un subtítulo elegido: el vídeo que hay debajo de él (para la muestra).
+  const subSel = proyecto.clips.find((c) => seleccion.includes(c.id) && !c.medio && !c.grafico && (c.texto || c.diseno));
+  const bajoSub = subSel
+    ? proyecto.clips
+        .filter((c) => proyecto.medios[c.medio]?.tipo === 'video' && c.start <= subSel.start + 0.01 && fin(c) > subSel.start)
+        .sort((a, b) => proyecto.pistas.findIndex((t) => t.id === a.pista) - proyecto.pistas.findIndex((t) => t.id === b.pista))[0]
+    : undefined;
   const clip =
+    bajoSub ||
     proyecto.clips.find((c) => seleccion.includes(c.id) && proyecto.medios[c.medio]?.tipo === 'video') ||
     proyecto.clips.filter((c) => c.pista === 'v1' && proyecto.medios[c.medio]?.tipo === 'video').sort((a, b) => a.start - b.start)[0];
   const medio = clip ? proyecto.medios[clip.medio] : null;
@@ -98,11 +106,11 @@ export function GaleriaSubtitulos({ todo = false }: { todo?: boolean }) {
     return ws.length ? ws.slice(0, 8) : [{ t: 'Tu', s: 0 }, { t: 'texto', s: 0 }, { t: 'aquí', s: 0 }];
   }, [clip?.id, proyecto]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!clip || !lista.length) return null;
-  const actual = proyecto.estilos.subtitulo;
+  const actual = (!todo && subSel?.estilo) || proyecto.estilos.subtitulo;
   return (
     <div className="galeria-subtitulos">
       <h4>
-        Subtítulos {!todo && seleccion.length ? 'para este clip' : 'para todo el vídeo'}
+        {!todo && seleccion.length ? 'Plantilla de este tramo' : 'Subtítulos para todo el vídeo'}
         {pensando && <span className="tenue mini"> · tu Claude lo está proponiendo…</span>}
       </h4>
       <div className="galeria-rejilla">
