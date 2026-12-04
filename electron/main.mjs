@@ -204,8 +204,9 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const fps = proyecto.fps;
   const total = Math.max(duracionProyecto(proyecto), 1 / fps);
-  const pista = proyecto.pistas.find((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta);
-  const subs = pista ? proyecto.clips.filter((c) => c.pista === pista.id && c.texto) : [];
+  // Subtítulos y gráficos (todas las pistas de texto menos la del título).
+  const ids = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel !== 'titulo' && !t.oculta).map((t) => t.id));
+  const subs = proyecto.clips.filter((c) => ids.has(c.pista) && (c.texto || c.grafico));
   if (!subs.length) return null;
   const win = new BrowserWindow({
     show: false,
@@ -314,13 +315,14 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
     ? path.join(conBiblioteca ? os.tmpdir() : op.carpeta, `${op.fecha}_${op.pieza}_limpio.mp4`)
     : null;
   const sub = proyecto.estilos?.subtitulo || {};
-  const capas = sub.bloques || sub.detras || sub.negativo
+  const hayGraficos = proyecto.clips.some((c) => c.grafico);
+  const capas = sub.bloques || sub.detras || sub.negativo || hayGraficos
     ? async (dir) => {
         enviar('exportar:progreso', { pct: 0, paso: 'Preparando los subtítulos' });
         const persona = sub.detras ? await siluetasExport(proyecto) : null;
         const neg = !!sub.negativo;
         // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
-        const delante = !!sub.detras && proyecto.clips.some((c) => c.delante || c.diseno?.lineas?.some((l) => l.delante));
+        const delante = !!sub.detras && proyecto.clips.some((c) => c.delante || c.grafico || c.diseno?.lineas?.some((l) => l.delante));
         const pasos = (neg ? 2 : 1) * (delante ? 2 : 1);
         let hecho = 0;
         const captura = async (parte, capa) => {

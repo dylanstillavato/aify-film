@@ -17,7 +17,7 @@ export interface Medio {
 export interface Pista {
   id: string;
   tipo: 'video' | 'audio' | 'texto';
-  papel?: 'voz' | 'musica' | 'sfx' | 'subtitulo' | 'titulo';
+  papel?: 'voz' | 'musica' | 'sfx' | 'subtitulo' | 'titulo' | 'grafico';
   nombre: string;
   oculta?: boolean;
   muda?: boolean;
@@ -25,10 +25,11 @@ export interface Pista {
 }
 
 export interface Clip {
+  grafico?: Grafico; // motion graphic (pista de gráficos)
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
   desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
-  origen?: 'broll-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
+  origen?: 'broll-ia' | 'graficos-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
   id: string;
   medio: string;
   pista: string;
@@ -214,4 +215,13 @@ declare global {
       alMenu(fn: (id: string) => void): () => void;
     };
   }
+}
+
+export type TipoGrafico = 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular';
+/** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
+export interface Grafico {
+  tipo: TipoGrafico;
+  datos: Record<string, string>;
+  escala?: number;
+  y?: number;
 }

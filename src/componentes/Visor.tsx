@@ -77,7 +77,7 @@ export function Visor() {
   const z = ZONA_SEGURA_REEL;
 
   // Algún texto marcado «delante de la persona»: se pinta en otra capa por encima de la silueta.
-  const hayDelante = !!proyecto.estilos.subtitulo.detras && proyecto.clips.some((c) => c.delante || c.diseno?.lineas.some((l) => l.delante));
+  const hayDelante = !!proyecto.estilos.subtitulo.detras && proyecto.clips.some((c) => c.delante || !!c.grafico || c.diseno?.lineas.some((l) => l.delante));
   return (
     <div className="visor">
       <div className="visor-caja" ref={caja}>

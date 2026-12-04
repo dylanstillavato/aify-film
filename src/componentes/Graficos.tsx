@@ -1,0 +1,252 @@
+// Motion graphics (calcados de los reels de referencia): cifra entre corchetes, contador,
+// gráfica de línea que se dibuja, tarjeta de comentario, etiqueta con destellos y titular serif
+// con palabra destacada. Como los subtítulos, todo depende solo del tiempo local del clip, así
+// que la exportación (que fotografía esta capa) sale igual que la vista previa.
+import type { Clip, Grafico, TipoGrafico } from '../tipos';
+
+const SERIF = '"Hoefler Text", "Baskerville", Georgia, serif';
+const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+const MONO = '"SF Mono", Menlo, monospace';
+const AMARILLO = '#F2E14C';
+
+const lim = (x: number) => Math.max(0, Math.min(1, x));
+const suave = (x: number) => 1 - Math.pow(1 - lim(x), 3);
+
+/** Cómo es cada tipo: nombre, duración, datos de ejemplo y altura (0-1) por defecto. */
+export const TIPOS_GRAFICO: Record<TipoGrafico, { nombre: string; dur: number; y: number; datos: Record<string, string>; campos: [string, string][] }> = {
+  cifra: { nombre: 'Cifra entre corchetes', dur: 2, y: 0.62, datos: { texto: '97 a 60' }, campos: [['texto', 'Texto']] },
+  contador: {
+    nombre: 'Contador',
+    dur: 2.5,
+    y: 0.4,
+    datos: { desde: '0', hasta: '21', etiqueta: 'puntos fuera de equilibrio', antes: '', despues: '' },
+    campos: [
+      ['desde', 'Desde'],
+      ['hasta', 'Hasta'],
+      ['antes', 'Delante (€, +…)'],
+      ['despues', 'Detrás (%, k…)'],
+      ['etiqueta', 'Etiqueta'],
+    ],
+  },
+  grafica: {
+    nombre: 'Gráfica que se dibuja',
+    dur: 4,
+    y: 0.42,
+    datos: { titulo: 'Los datos se movieron antes.', valores: '97, 81, 85, 75, 60', etiquetas: 'nov, may, ago, sep, oct' },
+    campos: [
+      ['titulo', 'Título'],
+      ['valores', 'Valores (con comas)'],
+      ['etiquetas', 'Etiquetas (con comas)'],
+    ],
+  },
+  comentario: {
+    nombre: 'Comentario',
+    dur: 3,
+    y: 0.22,
+    datos: { nombre: 'usuario', texto: 'Esto me ha cambiado la forma de trabajar', likes: '12', hace: 'hace 2 días' },
+    campos: [
+      ['nombre', 'Usuario'],
+      ['texto', 'Comentario'],
+      ['likes', 'Me gusta'],
+      ['hace', 'Cuándo'],
+    ],
+  },
+  etiqueta: { nombre: 'Etiqueta con destellos', dur: 2, y: 0.28, datos: { texto: 'ordenando' }, campos: [['texto', 'Texto']] },
+  titular: { nombre: 'Titular serif', dur: 3, y: 0.2, datos: { texto: 'Cómo *piensa* el sistema' }, campos: [['texto', 'Texto (*destacada*)']] },
+};
+
+/** Entra (0→1) al principio y sale (1→0) en los últimos 0,2 s. */
+function presencia(local: number, dur: number, entra = 0.25) {
+  return { a: suave(local / entra), s: 1 - lim((local - (dur - 0.2)) / 0.2) };
+}
+
+function Cifra({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+  const { a, s } = presencia(local, dur, 0.3);
+  const desliza = (1 - a) * 60 * k;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 22 * k, fontFamily: SERIF, color: '#fff', opacity: s, textShadow: `0 ${3 * k}px ${18 * k}px rgba(0,0,0,.45)` }}>
+      <span style={{ fontSize: 150 * k, fontWeight: 200, transform: `translateX(${-desliza}px)`, opacity: a }}>[</span>
+      <span style={{ fontSize: 118 * k, letterSpacing: '-0.02em', opacity: a, filter: a < 1 ? `blur(${(1 - a) * 10 * k}px)` : undefined, whiteSpace: 'nowrap' }}>{g.datos.texto}</span>
+      <span style={{ fontSize: 150 * k, fontWeight: 200, transform: `translateX(${desliza}px)`, opacity: a }}>]</span>
+    </div>
+  );
+}
+
+function Contador({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+  const { a, s } = presencia(local, dur);
+  const desde = Number(String(g.datos.desde).replace(',', '.')) || 0;
+  const hasta = Number(String(g.datos.hasta).replace(',', '.')) || 0;
+  const dec = (String(g.datos.hasta).split(/[.,]/)[1] || '').length;
+  const v = desde + (hasta - desde) * suave((local - 0.1) / Math.min(1.2, dur * 0.5));
+  const num = v.toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  return (
+    <div style={{ textAlign: 'center', color: '#fff', opacity: a * s, textShadow: `0 ${3 * k}px ${18 * k}px rgba(0,0,0,.45)` }}>
+      {g.datos.etiqueta && (
+        <div style={{ fontFamily: MONO, fontSize: 26 * k, letterSpacing: '0.18em', textTransform: 'uppercase', opacity: 0.85, marginBottom: 6 * k }}>{g.datos.etiqueta}</div>
+      )}
+      <div style={{ fontFamily: SERIF, fontSize: Math.min(230, 960 / (0.52 * Math.max(1, `${g.datos.antes || ''}${hasta.toLocaleString('es-ES')}${g.datos.despues || ''}`.length))) * k, lineHeight: 1, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+        {g.datos.antes}
+        {num}
+        {g.datos.despues}
+      </div>
+    </div>
+  );
+}
+
+function Grafica({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+  const { a, s } = presencia(local, dur);
+  const vals = String(g.datos.valores || '')
+    .split(',')
+    .map((x) => Number(x.trim().replace(',', '.')))
+    .filter((x) => Number.isFinite(x));
+  const etis = String(g.datos.etiquetas || '').split(',').map((x) => x.trim());
+  const W = 860;
+  const H = 440;
+  const hi = Math.max(...vals);
+  const lo = Math.min(...vals);
+  const margen = Math.max(1e-6, (hi - lo) * 0.15);
+  const max = hi + margen;
+  const min = lo - margen;
+  const px = (i: number) => 40 + (i / Math.max(1, vals.length - 1)) * (W - 80);
+  const py = (v: number) => 30 + (1 - (v - min) / Math.max(1e-6, max - min)) * (H - 90);
+  const avance = suave((local - 0.3) / Math.min(1.6, dur * 0.55)) * (vals.length - 1);
+  const pts: string[] = [];
+  for (let i = 0; i < vals.length; i++) {
+    if (i <= avance) pts.push(`${px(i)},${py(vals[i])}`);
+    else if (i - 1 < avance) {
+      const f = avance - (i - 1);
+      pts.push(`${px(i - 1) + (px(i) - px(i - 1)) * f},${py(vals[i - 1]) + (py(vals[i]) - py(vals[i - 1])) * f}`);
+    }
+  }
+  return (
+    <div style={{ width: (W + 80) * k, padding: `${44 * k}px ${40 * k}px ${30 * k}px`, boxSizing: 'border-box', background: '#1F2BD9', opacity: a * s, transform: `scale(${0.96 + 0.04 * a})`, color: '#fff', fontFamily: SERIF, boxShadow: `0 ${12 * k}px ${40 * k}px rgba(0,0,0,.35)` }}>
+      {g.datos.titulo && <div style={{ fontSize: 58 * k, textAlign: 'center', marginBottom: 18 * k, letterSpacing: '-0.01em' }}>{g.datos.titulo}</div>}
+      <svg width={W * k} height={H * k} viewBox={`0 0 ${W} ${H}`} style={{ overflow: 'visible', display: 'block' }}>
+        <line x1={20} x2={W - 20} y1={H - 40} y2={H - 40} stroke="rgba(255,255,255,.45)" strokeWidth={2} />
+        <polyline points={pts.join(' ')} fill="none" stroke="#fff" strokeWidth={4} strokeLinejoin="round" strokeLinecap="round" />
+        {vals.map((v, i) => {
+          const ap = lim((avance - i + 0.4) / 0.4);
+          const ultimo = i === vals.length - 1;
+          return (
+            <g key={i} opacity={ap}>
+              <circle cx={px(i)} cy={py(v)} r={ultimo ? 11 : 8} fill={ultimo ? AMARILLO : '#fff'} />
+              <text x={px(i)} y={py(v) - 22} textAnchor="middle" fill={ultimo ? AMARILLO : '#fff'} fontFamily={SERIF} fontSize={ultimo ? 46 : 36}>
+                {String(g.datos.valores).split(',')[i]?.trim()}
+              </text>
+              {etis[i] && (
+                <text x={px(i)} y={H - 8} textAnchor="middle" fill="rgba(255,255,255,.8)" fontFamily={MONO} fontSize={20} letterSpacing={2}>
+                  {etis[i].toUpperCase()}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function Comentario({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+  const { a, s } = presencia(local, dur, 0.22);
+  const inicial = (String(g.datos.nombre || '?').trim()[0] || '?').toUpperCase();
+  return (
+    <div
+      style={{
+        width: 900 * k,
+        background: '#fff',
+        color: '#0f0f0f',
+        fontFamily: SANS,
+        padding: `${26 * k}px ${30 * k}px`,
+        display: 'flex',
+        gap: 22 * k,
+        boxShadow: `0 ${10 * k}px ${40 * k}px rgba(0,0,0,.35)`,
+        opacity: a * s,
+        transform: `translateY(${(1 - a) * 40 * k}px) scale(${0.94 + 0.06 * a})`,
+      }}
+    >
+      <div style={{ width: 70 * k, height: 70 * k, borderRadius: '50%', background: '#c9ccd3', color: '#555', display: 'grid', placeItems: 'center', fontSize: 34 * k, fontWeight: 600, flex: 'none' }}>{inicial}</div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 24 * k, color: '#606060' }}>
+          @{g.datos.nombre} {g.datos.hace && <span style={{ marginLeft: 8 * k }}>• {g.datos.hace}</span>}
+        </div>
+        <div style={{ fontSize: 36 * k, lineHeight: 1.25, marginTop: 6 * k }}>{g.datos.texto}</div>
+        <div style={{ display: 'flex', gap: 34 * k, marginTop: 14 * k, fontSize: 26 * k, color: '#303030', alignItems: 'center' }}>
+          <span>
+            <svg width={28 * k} height={28 * k} viewBox="0 0 24 24" style={{ verticalAlign: '-0.2em', marginRight: 8 * k }}>
+              <path d="M2 21h4V9H2v12zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6v-.3c0-.4-.2-.8-.4-1.1L13.2 1 6.6 7.6C6.2 8 6 8.5 6 9v10a2 2 0 0 0 2 2h9c.8 0 1.5-.5 1.8-1.2l3-7.1c.1-.2.2-.5.2-.7v-2z" fill="none" stroke="#303030" strokeWidth="1.6" />
+            </svg>
+            {g.datos.likes}
+          </span>
+          <span style={{ color: '#606060' }}>Responder</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Destello({ x, y, r, giro }: { x: number; y: number; r: number; giro: number }) {
+  const d = `M0,${-r} C${r * 0.12},${-r * 0.12} ${r * 0.12},${-r * 0.12} ${r},0 C${r * 0.12},${r * 0.12} ${r * 0.12},${r * 0.12} 0,${r} C${-r * 0.12},${r * 0.12} ${-r * 0.12},${r * 0.12} ${-r},0 C${-r * 0.12},${-r * 0.12} ${-r * 0.12},${-r * 0.12} 0,${-r}Z`;
+  return <path d={d} fill="#fff" transform={`translate(${x},${y}) rotate(${giro})`} />;
+}
+
+function Etiqueta({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+  const { a, s } = presencia(local, dur);
+  const e = (d: number) => suave((local - d) / 0.25);
+  return (
+    <div style={{ textAlign: 'center', color: '#fff', opacity: s }}>
+      <svg width={90 * k} height={70 * k} viewBox="-45 -35 90 70" style={{ display: 'block', margin: '0 auto', overflow: 'visible' }}>
+        <g opacity={e(0)} transform={`scale(${e(0)})`}>
+          <Destello x={0} y={4} r={20} giro={(1 - e(0)) * 90} />
+        </g>
+        <g opacity={e(0.08)} transform={`scale(${e(0.08)})`}>
+          <Destello x={-26} y={-16} r={9} giro={0} />
+        </g>
+        <g opacity={e(0.16)} transform={`scale(${e(0.16)})`}>
+          <Destello x={27} y={-14} r={7} giro={0} />
+        </g>
+      </svg>
+      <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 84 * k, letterSpacing: '-0.02em', opacity: a, transform: `translateY(${(1 - a) * 14 * k}px)`, textShadow: `0 ${2 * k}px ${14 * k}px rgba(0,0,0,.35)` }}>
+        {g.datos.texto}
+      </div>
+    </div>
+  );
+}
+
+function Titular({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+  const s = 1 - lim((local - (dur - 0.2)) / 0.2);
+  const trozos = String(g.datos.texto || '').split(/(\*[^*]+\*)/g).filter(Boolean);
+  let n = 0;
+  return (
+    <div style={{ width: 920 * k, fontFamily: SERIF, color: '#fff', fontSize: 104 * k, lineHeight: 1.02, letterSpacing: '-0.02em', opacity: s, textShadow: `0 ${3 * k}px ${18 * k}px rgba(0,0,0,.45)` }}>
+      {trozos.map((tr, i) => {
+        const destacada = tr.startsWith('*');
+        return tr
+          .replace(/\*/g, '')
+          .split(/(\s+)/)
+          .map((w, j) => {
+            if (!w.trim()) return w;
+            const a = suave((local - n++ * 0.09) / 0.3);
+            return (
+              <span
+                key={`${i}-${j}`}
+                style={{ display: 'inline-block', opacity: a, transform: `translateY(${(1 - a) * 24 * k}px)`, ...(destacada ? { fontStyle: 'italic', color: AMARILLO } : {}) }}
+              >
+                {w}
+              </span>
+            );
+          });
+      })}
+    </div>
+  );
+}
+
+/** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px. */
+export function GraficoEnPantalla({ c, local, ancho }: { c: Clip; local: number; ancho: number }) {
+  const g = c.grafico!;
+  const k = (ancho / 1080) * (g.escala ?? 1);
+  const y = g.y ?? TIPOS_GRAFICO[g.tipo]?.y ?? 0.5;
+  const props = { g, local, dur: c.dur, k };
+  const cuerpo =
+    g.tipo === 'cifra' ? <Cifra {...props} /> : g.tipo === 'contador' ? <Contador {...props} /> : g.tipo === 'grafica' ? <Grafica {...props} /> : g.tipo === 'comentario' ? <Comentario {...props} /> : g.tipo === 'etiqueta' ? <Etiqueta {...props} /> : <Titular {...props} />;
+  return <div style={{ position: 'absolute', left: '50%', top: `${y * 100}%`, transform: 'translate(-50%, -50%)' }}>{cuerpo}</div>;
+}

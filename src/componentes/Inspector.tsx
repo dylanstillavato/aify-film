@@ -1,9 +1,10 @@
 import { ajustar, almacen } from '../estado';
 import { EditorBloque } from './EditorBloque';
+import { EditorGrafico } from './PanelGraficos';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { useEffect, useState } from 'react';
-import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto } from '../acciones';
+import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, editarGrafico, borrarSeleccion } from '../acciones';
 import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
@@ -27,7 +28,7 @@ export function Inspector() {
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
-  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : 'Subtítulo'} bloques={pista.papel !== 'titulo' && !!proyecto.estilos.subtitulo.bloques} />;
+  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : pista.papel === 'grafico' ? 'Gráfico' : 'Subtítulo'} bloques={pista.papel === 'subtitulo' && !!proyecto.estilos.subtitulo.bloques} />;
   if (!clip || !medio || !pista) {
     return (
       <div className="panel inspector">
@@ -142,6 +143,17 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
         </button>
       </div>
       <div className="inspector-cuerpo">
+        {clip.grafico && (
+          <>
+            <EditorGrafico c={clip} editar={(cambios) => editarGrafico(id, cambios)} />
+            <div className="fila-botones">
+              <button className="boton-sec" onClick={() => borrarSeleccion(false)}>
+                Borrar este gráfico
+              </button>
+            </div>
+          </>
+        )}
+        {!clip.grafico && (<>
         {/* Bloque: se edita parte a parte abajo (texto, tiempos, delante). Lo demás, aquí. */}
         {!clip.diseno && <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />}
         {bloques && !clip.diseno && !!almacen.get().proyecto.estilos.subtitulo.detras && (
@@ -159,7 +171,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             + Añadir después
           </button>
         </div>
-        {rol !== 'Título' && (
+        {rol === 'Subtítulo' && (
           <div className="fila-botones">
             <button className="boton-sec" onClick={() => borrarSubtitulos(almacen.get().seleccion.length > 1 ? almacen.get().seleccion : [id])}>
               {almacen.get().seleccion.length > 1 ? `Borrar ${almacen.get().seleccion.length} subtítulos` : 'Borrar este subtítulo'}
@@ -169,6 +181,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             </button>
           </div>
         )}
+        </>)}
       </div>
     </div>
   );

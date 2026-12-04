@@ -1,3 +1,4 @@
+import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
 import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
@@ -34,7 +35,7 @@ export function App() {
     if (tipoSel === 'texto') setDerecha((d) => (d === 'clip' ? 'texto' : d));
     else if (tipoSel) setDerecha((d) => (d === 'texto' ? 'clip' : d));
   }, [tipoSel]);
-  const [izquierda, setIzquierda] = useState<'medios' | 'sonidos'>('medios');
+  const [izquierda, setIzquierda] = useState<'medios' | 'sonidos' | 'graficos'>('medios');
   useIAAutomatica();
   // Lo que hay bajo el cabezal se prepara antes (como mucho una vez cada 300 ms).
   useEffect(() => {
@@ -200,8 +201,8 @@ export function App() {
       </header>
       <main className="centro">
         <div className="columna">
-          <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos']]} />
-          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll"><PanelSonidos /></div>}
+          <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos'], ['graficos', 'Gráficos']]} />
+          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : <PanelSonidos />}</div>}
         </div>
         <Visor />
         <div className="columna">

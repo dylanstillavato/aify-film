@@ -1766,3 +1766,40 @@ html.captura #raiz {
   cursor: pointer;
   font-size: 12px;
 }
+
+.panel-graficos {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rejilla-graficos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+.tarjeta-grafico {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 6px;
+  color: var(--texto);
+  font-size: 11px;
+  cursor: pointer;
+}
+.tarjeta-grafico:hover {
+  border-color: #6c5ce7;
+}
+.muestra-grafico {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: linear-gradient(160deg, #3a3f4a, #15171c);
+}
+.editor-grafico textarea,
+.editor-grafico input:not([type='range']) {
+  width: 100%;
+}

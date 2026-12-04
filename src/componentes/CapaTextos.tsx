@@ -1,3 +1,4 @@
+import { GraficoEnPantalla } from './Graficos';
 import { useEffect, useRef, useState } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { useEstado, useReloj } from '../estado';
@@ -108,6 +109,8 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   const cuerpo = (p: (typeof pistas)[number], c: Clip) => {
     const e = p.papel === 'titulo' ? est.titulo : est.subtitulo;
     const local = t - c.start;
+    // Gráficos: siempre por delante de la persona y nunca en la capa del negativo.
+    if (c.grafico) return parte === 'negativo' || capa === 'detras' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} />;
     if (p.papel !== 'titulo' && e.bloques) {
       if (c.diseno) return <Bloque c={c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;
       if (capa && (capa === 'delante') !== !!c.delante) return null;
@@ -142,7 +145,7 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
     <div className="capa-textos">
       <FiltrosMovimiento />
       {pistas.map((p) => {
-        const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && x.texto);
+        const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && (x.texto || x.grafico));
         if (!c) return null;
         const el = cuerpo(p, c);
         if (!el) return null;
