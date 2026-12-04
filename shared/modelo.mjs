@@ -507,6 +507,26 @@ export function planAutomatico(ws, semilla = 0, op = {}) {
     } else f.push(i);
   }
   frases.push(f);
+  // Solo claves: una frase clave cada ~3 s (con número o palabra larga), una palabra por línea
+  // y a lo grande; el resto, palabra a palabra.
+  if (op.soloClaves) {
+    const segs = [];
+    let ultima = -Infinity;
+    for (const fr of frases) {
+      const desde = fr[0];
+      const hasta = fr[fr.length - 1];
+      const fuerte = fr.some((i) => /\d/.test(ws[i].t)) || fr.some((i) => limpia(ws[i].t).length >= 6 && !VACIAS.has(limpia(ws[i].t).toLowerCase()));
+      const t0 = ws[desde].s;
+      if (!ws[desde].broll && fuerte && fr.length <= 4 && t0 - ultima >= 3) {
+        ultima = t0;
+        const fin = Math.min(hasta, desde + 2); // como mucho 3 palabras enormes
+        const lineas = Array.from({ length: fin - desde + 1 }, () => ({ n: 1, tipo: 'clave', color: op.color || '#3DF0F5', tam: 'mega', peso: 700, delante: true }));
+        segs.push({ tipo: 'bloque', desde, hasta: fin, diseno: { y: fin - desde >= 2 ? 0.16 : 0.26, alinear: 'centro', lineas } });
+        if (fin < hasta) segs.push({ tipo: 'palabras', desde: fin + 1, hasta });
+      } else segs.push({ tipo: 'palabras', desde, hasta });
+    }
+    return segs;
+  }
   const paleta = op.negativo ? ['#E0A060', '#0050C8'] : PALETA;
   const alturas = [0.1, 0.15, 0.08, 0.13, 0.36];
   const segs = [];

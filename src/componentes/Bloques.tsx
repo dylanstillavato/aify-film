@@ -77,11 +77,11 @@ export function PalabraSuelta({ c, e, local, escala }: { c: Clip; e: EstiloTexto
     <div
       className="texto-en-pantalla"
       style={{
-        top: `${(e.posicionY ?? 0.48) * 100}%`,
+        top: `${(e.suelta?.y ?? e.posicionY ?? 0.48) * 100}%`,
         width: '90%',
-        fontFamily: SANS,
-        fontWeight: 300,
-        fontSize: (e.tamano || 66) * 0.66 * escala,
+        fontFamily: e.suelta?.fuente ? `"${e.suelta.fuente}", ${SANS}` : SANS,
+        fontWeight: e.suelta?.peso ?? 300,
+        fontSize: (e.tamano || 66) * (e.suelta?.escala ?? 0.66) * escala,
         letterSpacing: '-0.01em',
         color: '#fff',
         textShadow: `0 ${2 * escala}px ${10 * escala}px rgba(0,0,0,.35)`,

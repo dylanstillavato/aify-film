@@ -25,7 +25,7 @@ function Tarjeta({ pl, clip, frase, url, alPulsar, activa }: { pl: Plantilla; cl
     const ws = frase.map((w) => ({ ...w, e: w.s + 0.3 }));
     let c: Clip;
     if (sub.bloques) {
-      const plan = planAutomatico(ws, 0, { negativo: !!sub.negativo, variado: !!sub.variado }) as { tipo: string; desde: number; hasta: number; diseno?: any }[];
+      const plan = planAutomatico(ws, 0, { negativo: !!sub.negativo, variado: !!sub.variado, soloClaves: !!sub.soloClaves, color: sub.colorDestacado }) as { tipo: string; desde: number; hasta: number; diseno?: any }[];
       const b = plan.find((x) => x.tipo === 'bloque');
       const gr = b ? frase.slice(b.desde, b.hasta + 1) : frase.slice(0, 1);
       c = { id: 'm', medio: '', pista: 't1', start: 0, in: 0, dur: 10, texto: gr.map((w) => w.t).join(' '), tiempos: gr.map(() => 0), diseno: b?.diseno };

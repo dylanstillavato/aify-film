@@ -98,6 +98,8 @@ export interface EstiloTexto {
   sonidos?: boolean; // whoosh al entrar y salir cada bloque
   negativo?: boolean; // las palabras grandes en negativo del vídeo
   variado?: boolean; // bloques con variantes: serif en cursiva, mayúsculas (inmobiliaria 1)
+  soloClaves?: boolean; // casi todo palabra a palabra; solo algunas frases clave enormes (en colorDestacado)
+  suelta?: { fuente?: string; peso?: number; escala?: number; y?: number }; // forma de la palabra suelta
 }
 
 export interface Plantilla {
