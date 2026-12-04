@@ -1,0 +1,166 @@
+// Motor de la vista previa.
+//
+// Cada pista tiene dos reproductores: el del clip activo y el del siguiente, ya cargado
+// y parado en su primer fotograma, para que el corte sea limpio incluso en los jump cuts
+// del mismo archivo. El reloj manda; los vídeos le siguen y, si se desvían más de
+// 0,15 s, se recolocan. Si el activo aún no puede reproducir, el reloj espera.
+
+import { fin } from '../shared/modelo.mjs';
+import type { Clip, EstadoMedio, Proyecto } from './tipos';
+
+interface Ranura {
+  el: HTMLMediaElement;
+  clipId: string | null;
+  src: string;
+  objetivo: number | null;
+}
+
+class MotorPista {
+  ranuras: Ranura[];
+  img: HTMLImageElement | null = null;
+  constructor(
+    public pistaId: string,
+    public esVideo: boolean,
+    capa: HTMLElement | null,
+  ) {
+    const crear = () => {
+      const el = esVideo ? document.createElement('video') : document.createElement('audio');
+      el.preload = 'auto';
+      el.crossOrigin = 'anonymous';
+      if (esVideo) {
+        const v = el as HTMLVideoElement;
+        v.muted = true;
+        v.playsInline = true;
+        v.className = 'capa-medio';
+        v.style.opacity = '0';
+        capa?.appendChild(v);
+      }
+      const r: Ranura = { el, clipId: null, src: '', objetivo: null };
+      el.addEventListener('seeked', () => {
+        if (r.objetivo !== null && Math.abs(el.currentTime - r.objetivo) > 0.02) el.currentTime = r.objetivo;
+        r.objetivo = null;
+      });
+      return r;
+    };
+    this.ranuras = [crear(), crear()];
+    if (esVideo && capa) {
+      this.img = document.createElement('img');
+      this.img.className = 'capa-medio';
+      this.img.style.opacity = '0';
+      capa.appendChild(this.img);
+    }
+  }
+
+  private buscar(r: Ranura, t: number) {
+    if (r.el.seeking) r.objetivo = t;
+    else r.el.currentTime = t;
+  }
+
+  private cargar(r: Ranura, c: Clip, url: string, t: number) {
+    if (r.src !== url) {
+      r.el.src = url;
+      r.src = url;
+    }
+    r.clipId = c.id;
+    this.buscar(r, t);
+  }
+
+  /** Devuelve false si el activo no está listo para reproducir (el reloj espera). */
+  actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean): boolean {
+    const clips = p.clips.filter((c) => c.pista === this.pistaId).sort((a, b) => a.start - b.start);
+    const activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
+    const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
+    const url = (c: Clip | null) => (c ? med[c.medio]?.urlProxy : undefined);
+    const tipoActivo = activo ? p.medios[activo.medio]?.tipo : null;
+    let listo = true;
+
+    // Imagen fija
+    if (this.img) {
+      if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
+        if (this.img.src !== url(activo)) this.img.src = url(activo)!;
+        this.img.style.opacity = '1';
+        this.img.style.transform = transformar(activo);
+      } else this.img.style.opacity = '0';
+    }
+
+    const usaMedio = (c: Clip | null) => !!c && p.medios[c.medio]?.tipo !== 'imagen' && !!url(c);
+    let rActivo: Ranura | null = null;
+    if (usaMedio(activo)) {
+      const esperado = activo!.in + (t - activo!.start);
+      rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
+      if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
+      const el = rActivo.el;
+      if (el.readyState < 3 || el.seeking) listo = false;
+      if (reproduciendo) {
+        if (el.paused) {
+          if (Math.abs(el.currentTime - esperado) > 0.05) this.buscar(rActivo, esperado);
+          el.play().catch(() => {});
+        } else if (Math.abs(el.currentTime - esperado) > 0.15) this.buscar(rActivo, esperado);
+      } else {
+        if (!el.paused) el.pause();
+        if (Math.abs(el.currentTime - esperado) > 1 / (2 * p.fps)) this.buscar(rActivo, esperado);
+      }
+      if (this.esVideo) {
+        const v = el as HTMLVideoElement;
+        v.style.opacity = oculta ? '0' : '1';
+        v.style.transform = transformar(activo!);
+      } else {
+        el.muted = muda;
+        el.volume = Math.max(0, Math.min(1, activo!.volumen ?? 1));
+      }
+    }
+    for (const r of this.ranuras) {
+      if (r === rActivo) continue;
+      if (!r.el.paused) r.el.pause();
+      if (this.esVideo) (r.el as HTMLVideoElement).style.opacity = '0';
+      if (usaMedio(siguiente) && r.clipId !== siguiente!.id && !this.ranuras.some((o) => o.clipId === siguiente!.id)) {
+        this.cargar(r, siguiente!, url(siguiente)!, siguiente!.in);
+      }
+    }
+    return listo;
+  }
+
+  destruir() {
+    for (const r of this.ranuras) {
+      r.el.pause();
+      r.el.removeAttribute('src');
+      r.el.load();
+      r.el.remove();
+    }
+    this.img?.remove();
+  }
+}
+
+export function transformar(c: Clip) {
+  return `translate(${(c.x ?? 0) * 100}%, ${(c.y ?? 0) * 100}%) scale(${c.escala ?? 1})`;
+}
+
+export class Motor {
+  private pistas = new Map<string, MotorPista>();
+  constructor(private capas: (pistaId: string) => HTMLElement | null) {}
+
+  actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean): boolean {
+    const vivas = new Set(p.pistas.map((x) => x.id));
+    for (const [id, mp] of this.pistas) {
+      if (!vivas.has(id)) {
+        mp.destruir();
+        this.pistas.delete(id);
+      }
+    }
+    let listo = true;
+    for (const pista of p.pistas) {
+      let mp = this.pistas.get(pista.id);
+      if (!mp) {
+        mp = new MotorPista(pista.id, pista.tipo === 'video', pista.tipo === 'video' ? this.capas(pista.id) : null);
+        this.pistas.set(pista.id, mp);
+      }
+      if (!mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !!pista.muda)) listo = false;
+    }
+    return listo;
+  }
+
+  destruir() {
+    for (const mp of this.pistas.values()) mp.destruir();
+    this.pistas.clear();
+  }
+}

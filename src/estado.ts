@@ -1,0 +1,108 @@
+// Estado de la app: un almacén pequeño con deshacer/rehacer y un reloj aparte
+// (el reloj cambia 60 veces por segundo y no debe repintar toda la app).
+
+import { useSyncExternalStore } from 'react';
+import { proyectoVacio } from '../shared/modelo.mjs';
+import type { EstadoMedio, Proyecto } from './tipos';
+
+export type Herramienta = 'seleccion' | 'cuchilla';
+
+export interface Estado {
+  proyecto: Proyecto;
+  seleccion: string[];
+  herramienta: Herramienta;
+  zoom: number; // px por segundo
+  iman: boolean;
+  zonaSegura: boolean;
+  ruta: string | null;
+  guardado: boolean;
+  exportando: boolean;
+}
+
+function crearAlmacen<T>(inicial: T) {
+  let valor = inicial;
+  const oyentes = new Set<() => void>();
+  return {
+    get: () => valor,
+    set(v: T | ((x: T) => T)) {
+      valor = typeof v === 'function' ? (v as (x: T) => T)(valor) : v;
+      oyentes.forEach((f) => f());
+    },
+    suscribir(f: () => void) {
+      oyentes.add(f);
+      return () => oyentes.delete(f);
+    },
+  };
+}
+
+export const almacen = crearAlmacen<Estado>({
+  proyecto: proyectoVacio() as Proyecto,
+  seleccion: [],
+  herramienta: 'seleccion',
+  zoom: 60,
+  iman: true,
+  zonaSegura: true,
+  ruta: null,
+  guardado: true,
+  exportando: false,
+});
+
+export function useEstado<S>(sel: (e: Estado) => S): S {
+  return useSyncExternalStore(almacen.suscribir, () => sel(almacen.get()));
+}
+
+// ── Deshacer / rehacer ────────────────────────────────────────────
+const pasado: Proyecto[] = [];
+let futuro: Proyecto[] = [];
+
+/** Cambia el proyecto dejando un paso de deshacer. */
+export function cambiar(fn: (p: Proyecto) => Proyecto, extra: Partial<Estado> = {}) {
+  const antes = almacen.get().proyecto;
+  const despues = fn(antes);
+  if (despues === antes) return;
+  pasado.push(antes);
+  if (pasado.length > 300) pasado.shift();
+  futuro = [];
+  almacen.set((e) => ({ ...e, ...extra, proyecto: despues, guardado: false }));
+}
+
+export function ajustar(extra: Partial<Estado>) {
+  almacen.set((e) => ({ ...e, ...extra }));
+}
+
+export function deshacer() {
+  const p = pasado.pop();
+  if (!p) return;
+  futuro.push(almacen.get().proyecto);
+  almacen.set((e) => ({ ...e, proyecto: p, guardado: false, seleccion: e.seleccion.filter((id) => p.clips.some((c) => c.id === id)) }));
+}
+
+export function rehacer() {
+  const p = futuro.pop();
+  if (!p) return;
+  pasado.push(almacen.get().proyecto);
+  almacen.set((e) => ({ ...e, proyecto: p, guardado: false, seleccion: e.seleccion.filter((id) => p.clips.some((c) => c.id === id)) }));
+}
+
+export function reiniciarHistorial() {
+  pasado.length = 0;
+  futuro = [];
+}
+
+// ── Estado de los medios (proxies, ondas, miniaturas) ─────────────
+export const medios = crearAlmacen<Record<string, EstadoMedio>>({});
+export function useMedios() {
+  return useSyncExternalStore(medios.suscribir, medios.get);
+}
+
+// ── Reloj ─────────────────────────────────────────────────────────
+export const reloj = crearAlmacen({ t: 0, reproduciendo: false });
+export function useReloj() {
+  return useSyncExternalStore(reloj.suscribir, reloj.get);
+}
+export function irA(t: number) {
+  reloj.set((r) => ({ ...r, t: Math.max(0, t) }));
+}
+export function reproducir(si?: boolean) {
+  reloj.set((r) => ({ ...r, reproduciendo: si ?? !r.reproduciendo }));
+}

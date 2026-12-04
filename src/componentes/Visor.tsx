@@ -1,0 +1,117 @@
+import { useEffect, useRef } from 'react';
+import { duracionProyecto, FORMATOS, pistasVideoAbajoArriba, timecode, ZONA_SEGURA_REEL } from '../../shared/modelo.mjs';
+import { saltarEdicion } from '../acciones';
+import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
+import { Motor } from '../motor';
+import { Icono } from './Iconos';
+
+export function Visor() {
+  const proyecto = useEstado((e) => e.proyecto);
+  const zonaSegura = useEstado((e) => e.zonaSegura);
+  const { t, reproduciendo } = useReloj();
+  const capas = useRef(new Map<string, HTMLDivElement>());
+  const caja = useRef<HTMLDivElement>(null);
+  const lienzo = useRef<HTMLDivElement>(null);
+  const { w, h } = FORMATOS[proyecto.formato];
+  const total = duracionProyecto(proyecto);
+
+  // Bucle del reloj + motor
+  useEffect(() => {
+    const motor = new Motor((id) => capas.current.get(id) || null);
+    let listo = true;
+    let ultimo = performance.now();
+    let raf = 0;
+    const tick = (ahora: number) => {
+      const dt = Math.min(0.1, (ahora - ultimo) / 1000);
+      ultimo = ahora;
+      const r = reloj.get();
+      const p = almacen.get().proyecto;
+      if (r.reproduciendo) {
+        const tot = duracionProyecto(p);
+        if (listo) {
+          const nt = r.t + dt;
+          if (nt >= tot) reloj.set({ t: tot, reproduciendo: false });
+          else reloj.set({ t: nt, reproduciendo: true });
+        }
+      }
+      const r2 = reloj.get();
+      // Nada arranca hasta que todas las pistas tienen su fotograma: así vídeo, voz y reloj salen juntos.
+      listo = motor.actualizar(p, medios.get(), r2.t, r2.reproduciendo && listo);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      motor.destruir();
+    };
+  }, []);
+
+  // Ajustar el lienzo al hueco disponible
+  useEffect(() => {
+    const el = caja.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      const esc = Math.min((r.width - 24) / w, (r.height - 24) / h);
+      if (lienzo.current) {
+        lienzo.current.style.width = `${Math.floor(w * esc)}px`;
+        lienzo.current.style.height = `${Math.floor(h * esc)}px`;
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [w, h]);
+
+  const pistasV = pistasVideoAbajoArriba(proyecto);
+  const z = ZONA_SEGURA_REEL;
+
+  return (
+    <div className="visor">
+      <div className="visor-caja" ref={caja}>
+        <div className="lienzo" ref={lienzo}>
+          {pistasV.map((p, i) => (
+            <div
+              key={p.id}
+              className="capa"
+              style={{ zIndex: i + 1 }}
+              ref={(el) => {
+                if (el) capas.current.set(p.id, el);
+              }}
+            />
+          ))}
+          {zonaSegura && proyecto.formato === '9:16' && (
+            <div className="zona-segura" style={{ zIndex: 50 }}>
+              <div style={{ top: 0, left: 0, right: 0, height: `${(z.arriba / h) * 100}%` }} />
+              <div style={{ bottom: 0, left: 0, right: 0, height: `${(z.abajo / h) * 100}%` }} />
+              <div style={{ top: `${(z.arriba / h) * 100}%`, bottom: `${(z.abajo / h) * 100}%`, right: 0, width: `${(z.derecha / w) * 100}%` }} />
+            </div>
+          )}
+          {!proyecto.clips.length && <div className="lienzo-vacio">Importa brutos y arrástralos a la línea de tiempo</div>}
+        </div>
+      </div>
+      <div className="visor-controles">
+        <span className="tc">{timecode(t, proyecto.fps)}</span>
+        <div className="transporte">
+          <button title="Punto de edición anterior (↑)" onClick={() => saltarEdicion(-1)}>
+            <Icono n="anterior" />
+          </button>
+          <button className="play" title="Reproducir / pausa (espacio)" onClick={() => {
+            if (!reproduciendo && t >= total - 0.01) reloj.set({ t: 0, reproduciendo: true });
+            else reproducir();
+          }}>
+            <Icono n={reproduciendo ? 'pausa' : 'play'} />
+          </button>
+          <button title="Punto de edición siguiente (↓)" onClick={() => saltarEdicion(1)}>
+            <Icono n="siguiente" />
+          </button>
+        </div>
+        <span className="tc tenue">{timecode(total, proyecto.fps)}</span>
+        {proyecto.formato === '9:16' && (
+          <label className="interruptor" title="Zona segura de Instagram">
+            <input type="checkbox" checked={zonaSegura} onChange={(e) => ajustar({ zonaSegura: e.target.checked })} /> Zona segura
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}

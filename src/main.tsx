@@ -1,0 +1,19 @@
+import { createRoot } from 'react-dom/client';
+import * as acciones from './acciones';
+import { App } from './App';
+import * as estado from './estado';
+import './estilos.css';
+
+// Evitar que soltar un archivo fuera de las zonas preparadas abra el archivo en la ventana.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+
+// Proxies, ondas y miniaturas que van llegando del proceso principal.
+window.film.alProgresoMedio(({ id, ...datos }) => {
+  estado.medios.set((s) => ({ ...s, [id]: { ...s[id], ...datos } }));
+});
+
+// Gancho para las pruebas automáticas (CDP) y para depurar desde la consola.
+(window as any).__film = { acciones, estado };
+
+createRoot(document.getElementById('raiz')!).render(<App />);

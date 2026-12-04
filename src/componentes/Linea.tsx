@@ -1,0 +1,525 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
+import { ajustarZoomATodo, colocar, cortarEn, importar, seleccionar } from '../acciones';
+import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
+import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
+import { Icono } from './Iconos';
+
+const CAB = 156;
+const ALTO = { video: 68, audio: 52 } as const;
+const REGLA = 28;
+const BORDE = 7;
+
+type TipoArrastre = 'mover' | 'izq' | 'der';
+interface Arrastre {
+  tipo: TipoArrastre;
+  principal: string;
+  ids: Set<string>;
+  x0: number;
+  dx: number; // segundos
+  dp: number; // desplazamiento de pista
+  movido: boolean;
+}
+
+/** Aplica el arrastre en curso a los clips (sin sobrescribir), para pintarlo. */
+function aplicar(p: Proyecto, a: Arrastre): Clip[] {
+  const princ = p.clips.find((c) => c.id === a.principal)!;
+  const tipoPista = p.pistas.find((t) => t.id === princ.pista)!.tipo;
+  const mismas = p.pistas.filter((t) => t.tipo === tipoPista);
+  return p.clips.map((c) => {
+    if (!a.ids.has(c.id)) return c;
+    if (a.tipo === 'mover') {
+      let pista = c.pista;
+      const idx = mismas.findIndex((t) => t.id === c.pista);
+      if (a.dp && idx >= 0) {
+        const nueva = mismas[idx + a.dp];
+        if (nueva && !nueva.bloqueada) pista = nueva.id;
+      }
+      return { ...c, start: c.start + a.dx, pista };
+    }
+    if (a.tipo === 'izq') return { ...c, start: c.start + a.dx, in: c.in + a.dx, dur: c.dur - a.dx };
+    return { ...c, dur: c.dur + a.dx };
+  });
+}
+
+/** Límite de dx para que ningún clip se salga de su medio ni de 0. */
+function limitar(p: Proyecto, a: Arrastre, dx: number) {
+  const f = 1 / p.fps;
+  for (const c of p.clips) {
+    if (!a.ids.has(c.id)) continue;
+    const m = p.medios[c.medio];
+    const fija = m?.tipo === 'imagen';
+    if (a.tipo === 'mover') dx = Math.max(dx, -c.start);
+    else if (a.tipo === 'izq') {
+      dx = Math.max(dx, -c.start);
+      if (!fija) dx = Math.max(dx, -c.in);
+      dx = Math.min(dx, c.dur - f);
+    } else {
+      dx = Math.max(dx, f - c.dur);
+      if (!fija && m) dx = Math.min(dx, m.duracion - c.in - c.dur);
+    }
+  }
+  return dx;
+}
+
+export function Linea() {
+  const proyecto = useEstado((e) => e.proyecto);
+  const zoom = useEstado((e) => e.zoom);
+  const seleccion = useEstado((e) => e.seleccion);
+  const herramienta = useEstado((e) => e.herramienta);
+  const iman = useEstado((e) => e.iman);
+  const med = useMedios();
+  const scroll = useRef<HTMLDivElement>(null);
+  const contenido = useRef<HTMLDivElement>(null);
+  const [arr, setArr] = useState<Arrastre | null>(null);
+  const arrRef = useRef<Arrastre | null>(null);
+  arrRef.current = arr;
+  const [fantasma, setFantasma] = useState<{ pista: string; t: number; dur: number } | null>(null);
+
+  const total = duracionProyecto(proyecto);
+  const anchoCont = Math.max((total + 30) * zoom, 2000);
+  const sel = useMemo(() => new Set(seleccion), [seleccion]);
+  const clipsVista = useMemo(() => (arr ? aplicar(proyecto, arr) : proyecto.clips), [proyecto, arr]);
+
+  const tiempoDe = useCallback(
+    (clientX: number) => {
+      const r = contenido.current!.getBoundingClientRect();
+      return Math.max(0, (clientX - r.left - CAB) / zoom);
+    },
+    [zoom],
+  );
+
+  /** Puntos a los que se pega: bordes de clips (menos los que se mueven), cabezal y 0. */
+  const puntosIman = useCallback(
+    (excluir: Set<string>) => {
+      const pts = [0, aFotograma(reloj.get().t, proyecto.fps)];
+      for (const c of proyecto.clips) if (!excluir.has(c.id)) pts.push(c.start, fin(c));
+      return pts;
+    },
+    [proyecto],
+  );
+
+  const pegar = useCallback(
+    (t: number, excluir: Set<string>) => {
+      if (!iman) return t;
+      const umbral = 8 / zoom;
+      let mejor = t;
+      let dist = umbral;
+      for (const q of puntosIman(excluir)) {
+        if (Math.abs(q - t) < dist) {
+          dist = Math.abs(q - t);
+          mejor = q;
+        }
+      }
+      return mejor;
+    },
+    [iman, zoom, puntosIman],
+  );
+
+  // ── Arrastre de clips ───────────────────────────────────────────
+  useEffect(() => {
+    if (!arr) return;
+    const mover = (e: PointerEvent) => {
+      const a = arrRef.current!;
+      const p = almacen.get().proyecto;
+      const princ = p.clips.find((c) => c.id === a.principal)!;
+      let dx = (e.clientX - a.x0) / zoom;
+      // Imán sobre el borde que manda
+      if (iman) {
+        const umbral = 8 / zoom;
+        const bordes = a.tipo === 'mover' ? [princ.start, fin(princ)] : a.tipo === 'izq' ? [princ.start] : [fin(princ)];
+        let mejor: number | null = null;
+        for (const b of bordes) {
+          for (const q of puntosIman(a.ids)) {
+            const d = q - (b + dx);
+            if (Math.abs(d) < umbral && (mejor === null || Math.abs(d) < Math.abs(mejor))) mejor = d;
+          }
+        }
+        if (mejor !== null) dx += mejor;
+      }
+      dx = aFotograma(limitar(p, a, dx), p.fps);
+      let dp = 0;
+      if (a.tipo === 'mover') {
+        const fila = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('[data-pista]') as HTMLElement | null;
+        const tipo = p.pistas.find((t) => t.id === princ.pista)!.tipo;
+        const mismas = p.pistas.filter((t) => t.tipo === tipo);
+        const destino = fila && mismas.findIndex((t) => t.id === fila.dataset.pista);
+        if (destino !== null && destino !== undefined && destino >= 0) dp = destino - mismas.findIndex((t) => t.id === princ.pista);
+        else dp = a.dp;
+      }
+      const movido = a.movido || Math.abs(e.clientX - a.x0) > 3 || dp !== 0;
+      setArr({ ...a, dx, dp, movido });
+    };
+    const soltar = () => {
+      const a = arrRef.current!;
+      setArr(null);
+      if (!a.movido || (a.dx === 0 && a.dp === 0)) return;
+      cambiar((p) => {
+        const nuevos = aplicar(p, a).map((c) => (a.ids.has(c.id) ? { ...c, start: aFotograma(c.start, p.fps), in: Math.max(0, c.in), dur: aFotograma(c.dur, p.fps) } : c));
+        let clips = nuevos;
+        for (const c of nuevos.filter((x) => a.ids.has(x.id))) clips = sobrescribir(clips, c.pista, c.start, fin(c), a.ids);
+        return { ...p, clips };
+      });
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar, { once: true });
+    return () => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+    };
+  }, [arr !== null, zoom, iman, puntosIman]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const alPulsarClip = (e: React.PointerEvent, c: Clip, pista: Pista) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    if (pista.bloqueada) return;
+    if (herramienta === 'cuchilla') {
+      let t = aFotograma(tiempoDe(e.clientX), proyecto.fps);
+      const cab = reloj.get().t;
+      if (Math.abs(cab - t) * zoom < 6) t = aFotograma(cab, proyecto.fps);
+      cortarEn(t, e.altKey ? new Set([c.id]) : enlazados(proyecto.clips, new Set([c.id])));
+      return;
+    }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const tipo: TipoArrastre = x < BORDE ? 'izq' : x > r.width - BORDE ? 'der' : 'mover';
+    if (e.shiftKey || e.metaKey) {
+      seleccionar(c.id, true);
+      return;
+    }
+    if (!sel.has(c.id)) seleccionar(c.id);
+    const ids =
+      tipo === 'mover'
+        ? new Set(almacen.get().seleccion)
+        : e.altKey
+          ? new Set([c.id])
+          : enlazados(proyecto.clips, new Set([c.id]));
+    setArr({ tipo, principal: c.id, ids, x0: e.clientX, dx: 0, dp: 0, movido: false });
+  };
+
+  // ── Regla / cabezal ─────────────────────────────────────────────
+  const alPulsarRegla = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    reproducir(false);
+    const mover = (x: number) => irA(aFotograma(pegar(tiempoDe(x), new Set()), proyecto.fps));
+    mover(e.clientX);
+    const mm = (ev: PointerEvent) => mover(ev.clientX);
+    window.addEventListener('pointermove', mm);
+    window.addEventListener('pointerup', () => window.removeEventListener('pointermove', mm), { once: true });
+  };
+
+  // ── Zoom con ⌘ + rueda, centrado en el puntero ─────────────────
+  useEffect(() => {
+    const el = scroll.current!;
+    const rueda = (e: WheelEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      e.preventDefault();
+      const z0 = almacen.get().zoom;
+      const r = el.getBoundingClientRect();
+      const xEnVista = e.clientX - r.left - CAB;
+      const t = (el.scrollLeft + xEnVista) / z0;
+      const z1 = Math.max(2, Math.min(800, z0 * Math.exp(-e.deltaY * 0.01)));
+      ajustar({ zoom: z1 });
+      requestAnimationFrame(() => (el.scrollLeft = t * z1 - xEnVista));
+    };
+    el.addEventListener('wheel', rueda, { passive: false });
+    return () => el.removeEventListener('wheel', rueda);
+  }, []);
+
+  // ── Soltar medios (desde la biblioteca o desde el Finder) ──────
+  const sobreCarril = (e: React.DragEvent, pista: Pista) => {
+    const id = e.dataTransfer.types.includes('x-medio');
+    const archivos = e.dataTransfer.types.includes('Files');
+    if (!id && !archivos) return;
+    e.preventDefault();
+    const medioId = (window as any).__arrastrandoMedio as string | undefined;
+    const m: Medio | undefined = medioId ? proyecto.medios[medioId] : undefined;
+    const dur = m ? m.duracion : 5;
+    let t = tiempoDe(e.clientX);
+    const tp = pegar(t, new Set());
+    const te = pegar(t + dur, new Set()) - dur;
+    t = Math.abs(tp - t) <= Math.abs(te - t) ? tp : te;
+    setFantasma({ pista: pista.id, t: Math.max(0, t), dur });
+  };
+  const soltarEnCarril = async (e: React.DragEvent, pista: Pista) => {
+    e.preventDefault();
+    const f = fantasma;
+    setFantasma(null);
+    const id = e.dataTransfer.getData('x-medio');
+    if (id) {
+      colocar(id, pista.id, f ? f.t : tiempoDe(e.clientX));
+      return;
+    }
+    const rutas = [...e.dataTransfer.files].map((x) => window.film.rutaDeArchivo(x)).filter(Boolean);
+    let t = f ? f.t : tiempoDe(e.clientX);
+    const ids = await importar(rutas);
+    for (const mid of ids) {
+      colocar(mid, pista.id, t);
+      t += almacen.get().proyecto.medios[mid]?.duracion ?? 0;
+    }
+  };
+
+  return (
+    <div className="linea">
+      <div className="linea-barra">
+        <div className="grupo">
+          <button className={herramienta === 'seleccion' ? 'activo' : ''} title="Selección (A)" onClick={() => ajustar({ herramienta: 'seleccion' })}>
+            <Icono n="flecha" />
+          </button>
+          <button className={herramienta === 'cuchilla' ? 'activo' : ''} title="Cuchilla (B) · ⌘B corta en el cabezal" onClick={() => ajustar({ herramienta: 'cuchilla' })}>
+            <Icono n="cuchilla" />
+          </button>
+          <button className={iman ? 'activo' : ''} title="Imán (N)" onClick={() => ajustar({ iman: !iman })}>
+            <Icono n="iman" />
+          </button>
+        </div>
+        <div className="grupo">
+          <span className="tenue">Zoom</span>
+          <input type="range" min={0} max={100} value={Math.round((Math.log(zoom / 2) / Math.log(400)) * 100)} onChange={(e) => ajustar({ zoom: 2 * Math.pow(400, Number(e.target.value) / 100) })} />
+          <button title="Ver todo (⇧Z)" onClick={() => ajustarZoomATodo(scroll.current!.clientWidth - CAB)}>
+            Ajustar
+          </button>
+        </div>
+      </div>
+      <div className={`linea-scroll herr-${herramienta}`} ref={scroll}>
+        <div className="linea-contenido" ref={contenido} style={{ width: CAB + anchoCont }}>
+          <div className="fila fila-regla" style={{ height: REGLA }}>
+            <div className="cab esquina" />
+            <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla} />
+          </div>
+          {proyecto.pistas.map((pista) => (
+            <div className={`fila fila-${pista.tipo}`} key={pista.id} style={{ height: ALTO[pista.tipo] }}>
+              <CabeceraPista pista={pista} />
+              <div
+                className={`carril${pista.bloqueada ? ' bloqueada' : ''}`}
+                data-pista={pista.id}
+                onPointerDown={(e) => {
+                  if (e.button === 0 && !e.shiftKey) seleccionar(null);
+                }}
+                onDragOver={(e) => sobreCarril(e, pista)}
+                onDragLeave={() => setFantasma(null)}
+                onDrop={(e) => soltarEnCarril(e, pista)}
+              >
+                {clipsVista
+                  .filter((c) => c.pista === pista.id)
+                  .map((c) => (
+                    <ClipVista
+                      key={c.id}
+                      clip={c}
+                      medio={proyecto.medios[c.medio]}
+                      estado={med[c.medio]}
+                      zoom={zoom}
+                      alto={ALTO[pista.tipo]}
+                      seleccionado={sel.has(c.id)}
+                      tipo={pista.tipo}
+                      apagado={pista.tipo === 'video' ? !!pista.oculta : !!pista.muda}
+                      onPointerDown={(e) => alPulsarClip(e, c, pista)}
+                    />
+                  ))}
+                {fantasma && fantasma.pista === pista.id && <div className="fantasma" style={{ left: fantasma.t * zoom, width: fantasma.dur * zoom }} />}
+              </div>
+            </div>
+          ))}
+          <Cabezal zoom={zoom} scroll={scroll} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CabeceraPista({ pista }: { pista: Pista }) {
+  const cambiarPista = (c: Partial<Pista>) => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.id === pista.id ? { ...t, ...c } : t)) }));
+  return (
+    <div className={`cab cab-${pista.tipo}`}>
+      <span className="cab-nombre">{pista.nombre}</span>
+      <div className="cab-botones">
+        {pista.tipo === 'video' ? (
+          <button className={pista.oculta ? 'apagado' : ''} title={pista.oculta ? 'Mostrar pista' : 'Ocultar pista'} onClick={() => cambiarPista({ oculta: !pista.oculta })}>
+            <Icono n={pista.oculta ? 'ojoNo' : 'ojo'} t={14} />
+          </button>
+        ) : (
+          <button className={pista.muda ? 'apagado' : ''} title={pista.muda ? 'Activar sonido' : 'Silenciar pista'} onClick={() => cambiarPista({ muda: !pista.muda })}>
+            <Icono n={pista.muda ? 'silencio' : 'altavoz'} t={14} />
+          </button>
+        )}
+        <button className={pista.bloqueada ? 'encendido' : ''} title={pista.bloqueada ? 'Desbloquear' : 'Bloquear'} onClick={() => cambiarPista({ bloqueada: !pista.bloqueada })}>
+          <Icono n="candado" t={13} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const ClipVista = memo(function ClipVista(props: {
+  clip: Clip;
+  medio?: Medio;
+  estado?: EstadoMedio;
+  zoom: number;
+  alto: number;
+  seleccionado: boolean;
+  tipo: 'video' | 'audio';
+  apagado: boolean;
+  onPointerDown: (e: React.PointerEvent) => void;
+}) {
+  const { clip: c, medio: m, estado: st, zoom, alto, tipo } = props;
+  const ancho = Math.max(2, c.dur * zoom);
+  const cargando = st && st.proxyPct !== undefined && st.proxyPct < 1 && !st.error;
+  return (
+    <div
+      className={`clip clip-${tipo}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
+      style={{ left: c.start * zoom, width: ancho }}
+      onPointerDown={props.onPointerDown}
+      title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(c.in + c.dur)}` : ''}
+    >
+      {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}
+      {tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} ancho={ancho} />}
+      <div className="clip-nombre">
+        {m?.nombre ?? '¿?'}
+        {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
+        {st?.error ? ' · error' : ''}
+      </div>
+      <div className="asa asa-izq" />
+      <div className="asa asa-der" />
+    </div>
+  );
+});
+
+function Tira({ tira, c, zoom, alto, ancho }: { tira: NonNullable<EstadoMedio['tira']>; c: Clip; zoom: number; alto: number; ancho: number }) {
+  const anchoT = (tira.ancho * alto) / tira.alto;
+  const n = Math.min(80, Math.ceil(ancho / anchoT));
+  const fotos: React.ReactElement[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = c.in + (i * anchoT) / zoom;
+    const idx = Math.min(tira.n - 1, Math.floor(t / tira.intervalo));
+    fotos.push(
+      <div
+        key={i}
+        className="foto"
+        style={{
+          left: i * anchoT,
+          width: anchoT,
+          height: alto,
+          backgroundImage: `url("${tira.url}")`,
+          backgroundSize: `${anchoT * tira.n}px ${alto}px`,
+          backgroundPosition: `${-idx * anchoT}px 0`,
+        }}
+      />,
+    );
+  }
+  return <div className="tira">{fotos}</div>;
+}
+
+function Onda({ picos, c, zoom, alto, ancho }: { picos: number[]; c: Clip; zoom: number; alto: number; ancho: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const w = Math.min(Math.ceil(ancho), 12000);
+  useLayoutEffect(() => {
+    const cv = ref.current;
+    if (!cv) return;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = w * dpr;
+    cv.height = alto * dpr;
+    const g = cv.getContext('2d')!;
+    g.scale(dpr, dpr);
+    g.clearRect(0, 0, w, alto);
+    g.fillStyle = 'rgba(190, 255, 210, 0.75)';
+    const mitad = alto / 2;
+    const vol = Math.min(2, c.volumen ?? 1);
+    const porPx = c.dur / w;
+    for (let x = 0; x < w; x++) {
+      const a = Math.floor((c.in + x * porPx) * 100);
+      const b = Math.max(a + 1, Math.floor((c.in + (x + 1) * porPx) * 100));
+      let max = 0;
+      for (let i = a; i < b && i < picos.length; i++) if (picos[i] > max) max = picos[i];
+      const hgt = Math.min(mitad, (max / 255) * mitad * vol);
+      g.fillRect(x, mitad - hgt, 1, hgt * 2 || 0.5);
+    }
+  }, [picos, c.in, c.dur, c.volumen, w, alto]);
+  return <canvas ref={ref} className="onda" style={{ width: w * (ancho / w), height: alto }} />;
+}
+
+/** «0:05», «1:30», «1:02:00»; con fotogramas («0:05+12») solo cuando el paso es menor de un segundo. */
+function etiquetaRegla(t: number, paso: number, fps: number) {
+  const tot = Math.round(t * fps);
+  const s = Math.floor(tot / fps);
+  const f = tot % fps;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  const base = h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  return paso < 1 && f ? `${base}+${f}` : base;
+}
+
+function Regla({ zoom, fps, ancho, scroll, onPointerDown }: { zoom: number; fps: number; ancho: number; scroll: React.RefObject<HTMLDivElement | null>; onPointerDown: (e: React.PointerEvent) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const el = scroll.current!;
+    const pintar = () => {
+      const cv = ref.current;
+      if (!cv) return;
+      const w = el.clientWidth - CAB;
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = w * dpr;
+      cv.height = REGLA * dpr;
+      cv.style.width = `${w}px`;
+      const g = cv.getContext('2d')!;
+      g.scale(dpr, dpr);
+      g.clearRect(0, 0, w, REGLA);
+      const pasos = [1 / fps, 5 / fps, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+      const paso = pasos.find((s) => s * zoom >= 90) ?? 600;
+      const sub = paso / 5;
+      const t0 = el.scrollLeft / zoom;
+      const t1 = (el.scrollLeft + w) / zoom;
+      g.strokeStyle = '#555a66';
+      g.fillStyle = '#9aa0ad';
+      g.font = '10px ui-monospace, "Geist Mono", monospace';
+      for (let t = Math.floor(t0 / sub) * sub; t <= t1; t += sub) {
+        const x = Math.round((t - t0) * zoom) + 0.5;
+        const mayor = Math.abs(t / paso - Math.round(t / paso)) < 1e-6;
+        g.beginPath();
+        g.moveTo(x, mayor ? 10 : 20);
+        g.lineTo(x, REGLA);
+        g.stroke();
+        if (mayor) g.fillText(etiquetaRegla(t, paso, fps), x + 3, 10);
+      }
+    };
+    pintar();
+    el.addEventListener('scroll', pintar);
+    const ro = new ResizeObserver(pintar);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', pintar);
+      ro.disconnect();
+    };
+  }, [zoom, fps, scroll]);
+  return (
+    <div className="regla" style={{ width: ancho }} onPointerDown={onPointerDown}>
+      <canvas ref={ref} className="regla-lienzo" />
+    </div>
+  );
+}
+
+function Cabezal({ zoom, scroll }: { zoom: number; scroll: React.RefObject<HTMLDivElement | null> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const pintar = () => {
+      const { t, reproduciendo } = reloj.get();
+      const x = t * zoom;
+      if (ref.current) ref.current.style.transform = `translateX(${CAB + x}px)`;
+      const el = scroll.current;
+      if (el && reproduciendo) {
+        const vis = el.clientWidth - CAB;
+        if (x < el.scrollLeft || x > el.scrollLeft + vis - 40) el.scrollLeft = x - 40;
+      }
+    };
+    pintar();
+    const quitar = reloj.suscribir(pintar);
+    return () => {
+      quitar();
+    };
+  }, [zoom, scroll]);
+  return (
+    <div className="cabezal" ref={ref}>
+      <div className="cabezal-punta" />
+    </div>
+  );
+}

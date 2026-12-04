@@ -1,0 +1,110 @@
+import { FORMATOS, timecode } from '../../shared/modelo.mjs';
+import { desenlazar, editarClip } from '../acciones';
+import { cambiar, useEstado } from '../estado';
+import type { Clip, Formato } from '../tipos';
+
+const db = (v: number) => (v <= 0.0001 ? '-∞' : (20 * Math.log10(v)).toFixed(1));
+
+function Deslizador(props: { etiqueta: string; valor: number; min: number; max: number; paso: number; mostrar: (v: number) => string; onChange: (v: number) => void; reiniciar: number }) {
+  return (
+    <label className="campo">
+      <span>{props.etiqueta}</span>
+      <input type="range" min={props.min} max={props.max} step={props.paso} value={props.valor} onChange={(e) => props.onChange(Number(e.target.value))} onDoubleClick={() => props.onChange(props.reiniciar)} />
+      <span className="valor">{props.mostrar(props.valor)}</span>
+    </label>
+  );
+}
+
+export function Inspector() {
+  const proyecto = useEstado((e) => e.proyecto);
+  const seleccion = useEstado((e) => e.seleccion);
+  const clips = proyecto.clips.filter((c) => seleccion.includes(c.id));
+  const clip: Clip | undefined = clips[0];
+  const medio = clip ? proyecto.medios[clip.medio] : null;
+  const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
+
+  if (!clip || !medio || !pista) {
+    return (
+      <div className="panel inspector">
+        <div className="panel-titulo">
+          <span>Proyecto</span>
+        </div>
+        <div className="inspector-cuerpo">
+          <label className="campo campo-texto">
+            <span>Nombre</span>
+            <input value={proyecto.nombre} onChange={(e) => cambiar((p) => ({ ...p, nombre: e.target.value }))} />
+          </label>
+          <label className="campo campo-texto">
+            <span>Formato</span>
+            <select value={proyecto.formato} onChange={(e) => cambiar((p) => ({ ...p, formato: e.target.value as Formato }))}>
+              {Object.entries(FORMATOS).map(([k, f]) => (
+                <option key={k} value={k}>
+                  {k} · {f.w}×{f.h}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="campo campo-texto">
+            <span>Fotogramas</span>
+            <select value={proyecto.fps} onChange={(e) => cambiar((p) => ({ ...p, fps: Number(e.target.value) }))}>
+              {[24, 25, 30, 50, 60].map((f) => (
+                <option key={f} value={f}>
+                  {f} fps
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="ayuda">
+            Selecciona un clip para cambiar su encuadre o su volumen.
+            <br />
+            <br />
+            <b>Atajos</b>
+            <br />
+            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · Alt al arrastrar = solo ese clip, sin su enlazado
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const ed = (c: Partial<Clip>, enl = false) => editarClip(clip.id, c, enl);
+  return (
+    <div className="panel inspector">
+      <div className="panel-titulo">
+        <span>{clips.length > 1 ? `${clips.length} clips` : 'Clip'}</span>
+        <span className="tenue">{pista.nombre}</span>
+      </div>
+      <div className="inspector-cuerpo">
+        <div className="dato">
+          <b>{medio.nombre}</b>
+        </div>
+        <div className="dato tenue">
+          Entra {timecode(clip.start, proyecto.fps)} · dura {clip.dur.toFixed(2)} s
+          <br />
+          Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(clip.in + clip.dur, proyecto.fps)}
+        </div>
+        {pista.tipo === 'video' && (
+          <>
+            <h4>Encuadre</h4>
+            <Deslizador etiqueta="Zoom" valor={clip.escala ?? 1} min={0.3} max={4} paso={0.01} reiniciar={1} mostrar={(v) => `${Math.round(v * 100)}%`} onChange={(v) => ed({ escala: v })} />
+            <Deslizador etiqueta="Horizontal" valor={clip.x ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ x: v })} />
+            <Deslizador etiqueta="Vertical" valor={clip.y ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ y: v })} />
+            <p className="ayuda">Doble clic en un deslizador lo devuelve a su valor inicial.</p>
+          </>
+        )}
+        {pista.tipo === 'audio' && (
+          <>
+            <h4>Sonido</h4>
+            <Deslizador etiqueta="Volumen" valor={clip.volumen ?? 1} min={0} max={2} paso={0.01} reiniciar={1} mostrar={(v) => `${db(v)} dB`} onChange={(v) => ed({ volumen: v })} />
+            {(clip.volumen ?? 1) > 1 && <p className="ayuda">Por encima de 0 dB se oye al exportar; la vista previa llega hasta 0 dB.</p>}
+          </>
+        )}
+        {clip.enlace && (
+          <button className="boton-sec" onClick={desenlazar}>
+            Desenlazar vídeo y audio
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

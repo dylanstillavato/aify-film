@@ -1,0 +1,145 @@
+import { useEffect, useState } from 'react';
+import { duracionProyecto, FORMATOS } from '../../shared/modelo.mjs';
+import { ajustar, almacen, useEstado } from '../estado';
+import type { Destino } from '../tipos';
+
+const hoy = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const slug = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'pieza';
+
+export function Exportar({ cerrar }: { cerrar: () => void }) {
+  const proyecto = useEstado((e) => e.proyecto);
+  const [destinos, setDestinos] = useState<Destino[]>([]);
+  const [destino, setDestino] = useState<Destino | null>(null);
+  const [pieza, setPieza] = useState(slug(proyecto.nombre));
+  const [fecha, setFecha] = useState(hoy());
+  const [limpia, setLimpia] = useState(true);
+  const [rapido, setRapido] = useState(proyecto.formato === '16:9');
+  const [pct, setPct] = useState<number | null>(null);
+  const [resultado, setResultado] = useState<{ salida: string; biblioteca: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const f = FORMATOS[proyecto.formato];
+  const total = duracionProyecto(proyecto);
+
+  useEffect(() => {
+    window.film.destinos().then((d) => {
+      setDestinos(d);
+      const previo = d.find((x) => x.linea === proyecto.cliente);
+      setDestino(previo || d[0] || null);
+    });
+    return window.film.alProgresoExport(({ pct }) => setPct(pct));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const empezar = async () => {
+    if (!destino) return;
+    setError(null);
+    setResultado(null);
+    setPct(0);
+    ajustar({ exportando: true });
+    try {
+      const r = await window.film.exportar(almacen.get().proyecto, { carpeta: destino.carpeta, pieza: slug(pieza), fecha, limpia, rapido, linea: destino.linea });
+      setResultado(r);
+      // Recordar el destino para la próxima vez (sin paso de deshacer).
+      ajustar({ proyecto: { ...almacen.get().proyecto, cliente: destino.linea } });
+    } catch (e: any) {
+      setError(String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+    } finally {
+      setPct(null);
+      ajustar({ exportando: false });
+    }
+  };
+
+  const otra = async () => {
+    const c = await window.film.elegirCarpeta();
+    if (c) {
+      const d = { etiqueta: c.split('/').slice(-2).join('/'), linea: 'otros', carpeta: c };
+      setDestinos((x) => [...x, d]);
+      setDestino(d);
+    }
+  };
+
+  return (
+    <div className="modal-fondo" onPointerDown={(e) => e.target === e.currentTarget && pct === null && cerrar()}>
+      <div className="modal">
+        <h3>Exportar</h3>
+        <div className="dato tenue">
+          {f.nombre} · {f.w}×{f.h} · {proyecto.fps} fps · {total.toFixed(1)} s · H.264 16 Mbps bt709 · AAC 48 kHz
+        </div>
+        <label className="campo campo-texto">
+          <span>Pieza</span>
+          <input value={pieza} onChange={(e) => setPieza(e.target.value)} />
+        </label>
+        <label className="campo campo-texto">
+          <span>Publicación</span>
+          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+        </label>
+        <label className="campo campo-texto">
+          <span>Destino</span>
+          <select
+            value={destino?.carpeta ?? ''}
+            onChange={(e) => {
+              if (e.target.value === '__otra') otra();
+              else setDestino(destinos.find((d) => d.carpeta === e.target.value) || null);
+            }}
+          >
+            {destinos.map((d) => (
+              <option key={d.carpeta} value={d.carpeta}>
+                {d.etiqueta}
+              </option>
+            ))}
+            <option value="__otra">Otra carpeta…</option>
+          </select>
+        </label>
+        <div className="dato tenue ruta">{destino ? `${destino.carpeta}/${fecha}_${slug(pieza)}.mp4` : ''}</div>
+        <label className="casilla">
+          <input type="checkbox" checked={limpia} onChange={(e) => setLimpia(e.target.checked)} />
+          Copia limpia a la Biblioteca de Drive (con color, sin textos, sin música ni efectos)
+        </label>
+        <label className="casilla">
+          <input type="checkbox" checked={rapido} onChange={(e) => setRapido(e.target.checked)} />
+          Rápido con el codificador del Mac (para largos de YouTube; los reels mejor sin marcar)
+        </label>
+        {pct !== null && (
+          <div className="progreso">
+            <div style={{ width: `${pct * 100}%` }} />
+            <span>{Math.round(pct * 100)}%</span>
+          </div>
+        )}
+        {error && <pre className="error">{error}</pre>}
+        {resultado && (
+          <div className="hecho">
+            Listo: {resultado.salida.split('/').pop()}
+            {resultado.biblioteca && <div className="tenue">{resultado.biblioteca}</div>}
+            <button className="boton-sec" onClick={() => window.film.mostrarEnFinder(resultado.salida)}>
+              Mostrar en Finder
+            </button>
+          </div>
+        )}
+        <div className="modal-botones">
+          {pct !== null ? (
+            <button className="boton-sec" onClick={() => window.film.cancelarExportacion()}>
+              Cancelar
+            </button>
+          ) : (
+            <>
+              <button className="boton-sec" onClick={cerrar}>
+                Cerrar
+              </button>
+              <button className="boton" disabled={!destino || !proyecto.clips.length} onClick={empezar}>
+                Exportar
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
