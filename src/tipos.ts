@@ -62,6 +62,8 @@ export interface LineaDiseno {
   fuente?: string; // familia de la fuente (si no, la del tipo de línea)
   cursiva?: boolean; // si no se dice, la serif va en cursiva
   delante?: boolean; // por encima de la silueta de la persona (si no, detrás)
+  peso?: number; // grosor elegido a mano (200 fina … 900 black)
+  unaAUna?: boolean; // palabra a palabra: cada palabra sustituye a la anterior en esa línea
   tam?: 'pequeno' | 'mediano' | 'grande' | 'enorme' | 'mega'; // tamaño elegido a mano (si no, el del tipo de línea)
   tono?: 'azul' | 'naranja'; // negativo: el color que debe salir (el de diferencia se calcula con el fondo)
 }

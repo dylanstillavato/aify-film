@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 // Inspector de un subtítulo en bloque: por línea, tipo, color (negativo azul / naranja o el
 // que quieras), fuente y mayúsculas; del bloque, altura y alineación. Con varios bloques
 // seleccionados, el cambio se aplica a todos (a la línea del mismo tipo).
@@ -16,7 +16,32 @@ const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'n
   { n: 'Amarillo', color: '#FFE21A', negativo: false },
   { n: 'Blanco', color: '#FFFFFF', negativo: false },
 ];
-const FUENTES = ['Helvetica Neue', 'Bodoni 72', 'Didot', 'Futura', 'Avenir Next', 'Gill Sans', 'Georgia', 'Times New Roman', 'Impact', 'American Typewriter'];
+/** Las que mejor quedan en reels (finas, serif elegantes, manuscritas y de impacto). */
+const RECOMENDADAS = ['Helvetica Neue', 'Avenir Next', 'Futura', 'Gill Sans', 'Optima', 'DIN Condensed', 'Bodoni 72', 'Didot', 'Baskerville', 'Cochin', 'Hoefler Text', 'Snell Roundhand', 'Savoye LET', 'Zapfino', 'SignPainter', 'Impact', 'American Typewriter', 'Rockwell'];
+/** Escrituras que no son latinas o de símbolos: no sirven para subtítulos. */
+const NO_LATINAS = /MN$|Sangam|Gothic|PingFang|Hiragino|Songti|Heiti|STSong|Kohinoor|Noto|Wingdings|Webdings|Symbol|Dingbats|Braille|Emoji|Ornaments|Math|Bitmap|Devanagari|Gurmukhi|Gujarati|Tamil|Telugu|Kannada|Malayalam|Oriya|Sinhala|Myanmar|Khmer|Lao|Tibetan|Arabic|Hebrew|Naskh|Kufi|Thuluth|Mishafi|Farah|Farisi|Nadeem|Waseem|Baghdad|Beirut|Damascus|Al |Geeza|Raanana|Muna|Sana|Mshtakan|Kefa|Kailasa|Kokonor|Ayuthaya|Krungthep|Silom|Sathu|Thonburi|Sukhumvit|Plantagenet|Euphemia|InaiMathi|Mukta|Diwan|Corsiva|Peninim|Shree|ITF|Bangla|Galvji|Apple Myungjo|AppleMyungjo|Apple SD|Apple Symbols|Apple Braille|Apple Color|STIX/;
+let fuentesMac: string[] | null = null;
+/** Todas las familias instaladas en el Mac (una vez por sesión). */
+function useFuentesMac() {
+  const [lista, setLista] = useState<string[]>(fuentesMac || []);
+  useEffect(() => {
+    if (fuentesMac) return;
+    const q = (window as unknown as { queryLocalFonts?: () => Promise<{ family: string }[]> }).queryLocalFonts;
+    q?.()
+      .then((fs) => {
+        fuentesMac = [...new Set(fs.map((f) => f.family.trim()))].filter((f) => !NO_LATINAS.test(f) && !RECOMENDADAS.includes(f)).sort((a, b) => a.localeCompare(b));
+        setLista(fuentesMac);
+      })
+      .catch(() => {});
+  }, []);
+  return lista;
+}
+const PESOS = [
+  [200, 'Fina'],
+  [400, 'Normal'],
+  [700, 'Negrita'],
+  [900, 'Black'],
+] as const;
 
 /** Texto de una línea: se edita en local (para poder escribir espacios) y se guarda al escribir. */
 function TextoLinea({ id, i, texto, mayus }: { id: string; i: number; texto: string; mayus: boolean }) {
@@ -48,6 +73,7 @@ function cambiarDisenos(id: string, fn: (d: Diseno, propio: boolean) => Diseno) 
 }
 
 export function EditorBloque({ c }: { c: Clip }) {
+  const fuentesMac = useFuentesMac();
   const d = c.diseno;
   const palabras = (tiemposDePalabras(c) as { t: string }[]).map((x) => x.t);
   if (!d) {
@@ -146,15 +172,36 @@ export function EditorBloque({ c }: { c: Clip }) {
                   <span>Fuente</span>
                   <select value={l.fuente || ''} onChange={(e) => lineaDe(i, { fuente: e.target.value || undefined })}>
                     <option value="">La del estilo</option>
-                    {FUENTES.map((f) => (
-                      <option key={f} value={f} style={{ fontFamily: f }}>
-                        {f}
-                      </option>
-                    ))}
+                    <optgroup label="Recomendadas">
+                      {RECOMENDADAS.map((f) => (
+                        <option key={f} value={f} style={{ fontFamily: f }}>
+                          {f}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {fuentesMac.length > 0 && (
+                      <optgroup label="Todas las del Mac">
+                        {fuentesMac.map((f) => (
+                          <option key={f} value={f} style={{ fontFamily: f }}>
+                            {f}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
               </>
             )}
+            <div className="segmentado tamanos" title="Grosor de la letra">
+              {PESOS.map(([v, n]) => (
+                <button key={v} className={(l.peso ?? 0) === v ? 'activo' : ''} onClick={() => lineaDe(i, { peso: l.peso === v ? undefined : v })}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            <label className="casilla-linea" title="Cada palabra sustituye a la anterior en esta parte, una detrás de otra">
+              <input type="checkbox" checked={!!l.unaAUna} onChange={(e) => lineaDe(i, { unaAUna: e.target.checked || undefined })} /> Palabra a palabra (una detrás de otra)
+            </label>
             <div className="fila-botones anadir-linea">
               <button className="boton-sec" title="Línea nueva encima de esta, con su mismo estilo" onClick={() => anadirLinea(c.id, i, -1)}>
                 + Añadir arriba

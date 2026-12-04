@@ -29,6 +29,7 @@ function forma(l: LineaDiseno, e: EstiloTexto) {
   if (l.serif && l.tipo !== 'clave') f = { ...f, fuente: SERIF, peso: l.tipo === 'pequena' ? 500 : 700, esp: -0.02 };
   f = { ...f, cursiva: l.cursiva ?? (!!l.serif || f.cursiva) };
   if (l.tam) f = { ...f, px: (e.tamano || 66) * TAMANOS[l.tam] };
+  if (l.peso) f = { ...f, peso: l.peso };
   return l.fuente ? { ...f, fuente: `"${l.fuente}", ${l.serif ? SERIF : SANS}` } : f;
 }
 function formaBase(l: LineaDiseno, e: EstiloTexto) {
@@ -107,11 +108,15 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
     const palabras = ps.slice(k, k + l.n);
     k += l.n;
     const f = forma(l, e);
-    const texto = palabras.map((p) => p.t.replace(/\*/g, '')).join(' ');
+    // Palabra a palabra: solo se ve la última que ha entrado (la línea mide lo que esa palabra).
+    let activa = 0;
+    palabras.forEach((p, j) => p.s <= local + 1e-3 && (activa = j));
+    const visibles = l.unaAUna ? [palabras[activa]].filter(Boolean) : palabras;
+    const texto = visibles.map((p) => p.t.replace(/\*/g, '')).join(' ');
     const mostrado = l.mayus ? texto.toUpperCase() : texto;
     // Que quepa: como mucho el 92 % del ancho.
     // Mega puede ocupar casi todo el ancho (96 %); el resto, el 80 %.
-    const px = Math.min(f.px, (1080 * (l.tam === 'mega' ? 0.96 : 0.8)) / Math.max(0.1, anchoTexto(mostrado, f) + (palabras.length - 1) * 0.22)) * escala;
+    const px = Math.min(f.px, (1080 * (l.tam === 'mega' ? 0.96 : 0.8)) / Math.max(0.1, anchoTexto(mostrado, f) + (visibles.length - 1) * 0.22)) * escala;
     // Salida: arriba a la izquierda, la siguiente a la derecha, la tercera hacia abajo.
     const dir = i % 3;
     const dx = dir === 0 ? -1 : dir === 1 ? 1 : 0;
@@ -148,6 +153,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
           const a = suave(lim((local - p.s) / ENTRA)) * (finP != null ? 1 - lim((local - finP) / 0.08) : 1);
           const t = l.mayus ? p.t.toUpperCase() : p.t;
           const dp = c.desplazaPalabras?.[g];
+          if (l.unaAUna && j !== activa) return <span key={j} data-palabra={g} style={{ display: 'none' }} />;
           return (
             <span
               key={j}
@@ -157,7 +163,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
                 opacity: a,
                 transform: `${dp ? `translate(${dp.x * ancho}px, ${dp.y * alto}px) ` : ''}translateX(${(1 - a) * -0.22}em)`,
                 filter: mov((1 - a) * 18 * escala) || undefined,
-                marginRight: j < palabras.length - 1 ? '0.22em' : 0,
+                marginRight: !l.unaAUna && j < palabras.length - 1 ? '0.22em' : 0,
                 ...(neg
                   ? { color: typeof tinte === 'string' ? tinte : tinte ? tinteDe(l) : '#FFFFFF' }
                   : degradado

@@ -1707,3 +1707,11 @@ html.captura #raiz {
   background: #ffffff30;
   flex: none;
 }
+
+.casilla-linea {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin-top: 6px;
+}
