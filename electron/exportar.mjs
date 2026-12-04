@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
-import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba } from '../shared/modelo.mjs';
+import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 
@@ -81,9 +81,10 @@ export function construirGrafo(proyecto, op = {}) {
       const et = `s${k++}`;
       // Cubrir el lienzo (como object-fit: cover), aplicar la escala del clip y colocarlo:
       // se recorta lo que sale del lienzo y se rellena lo que no cubre (más barato que superponer).
-      const cubrir = Math.max(W / m.ancho, H / m.alto) * (c.escala ?? 1);
-      const sw = Math.max(2, par(m.ancho * cubrir));
-      const sh = Math.max(2, par(m.alto * cubrir));
+      const g = dimsGiradas(m, c); // girado 90°: ancho y alto intercambiados
+      const cubrir = Math.max(W / g.ancho, H / g.alto) * (c.escala ?? 1);
+      const sw = Math.max(2, par(g.ancho * cubrir));
+      const sh = Math.max(2, par(g.alto * cubrir));
       const px = par((W - sw) / 2 + (c.x ?? 0) * W);
       const py = par((H - sh) / 2 + (c.y ?? 0) * H);
       const cx = Math.max(0, -px);
@@ -101,6 +102,7 @@ export function construirGrafo(proyecto, op = {}) {
         'setpts=PTS-STARTPTS',
         `fps=${fps}`,
         look,
+        ...filtrosGiro(c),
         // Recortar en el bruto lo que se verá y escalar solo eso (un b-roll con zoom no pasa por 4K).
         `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
         `scale=${Math.floor(cw / 2) * 2}:${Math.floor(ch / 2) * 2}:flags=lanczos`,

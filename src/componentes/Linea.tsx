@@ -1,6 +1,7 @@
+import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
-import { ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { brollArriba, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -75,6 +76,12 @@ export function Linea() {
   const arrRef = useRef<Arrastre | null>(null);
   arrRef.current = arr;
   const [fantasma, setFantasma] = useState<{ pista: string; t: number; dur: number } | null>(null);
+  const [avisoLinea, setAvisoLinea] = useState<string | null>(null);
+  const soloVoz = proyecto.pistas.some((t) => t.tipo === 'video' && t.id !== 'v1' && t.oculta);
+  const [menu, setMenu] = useState<{ x: number; y: number; pista: string } | null>(null);
+  const cerrarMenu = useCallback(() => setMenu(null), []);
+  // Recuadro de selección (arrastrar en una zona vacía de la línea de tiempo)
+  const [caja, setCaja] = useState<{ x0: number; y0: number; x1: number; y1: number; sumar: boolean; base: string[] } | null>(null);
 
   const total = duracionProyecto(proyecto);
   const anchoCont = Math.max((total + 30) * zoom, 2000);
@@ -169,8 +176,44 @@ export function Linea() {
     };
   }, [arr !== null, zoom, iman, puntosIman]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Clic derecho o control + clic: el menú del clip (si no estaba seleccionado, se selecciona solo él). */
+  const abrirMenu = (e: React.MouseEvent, c: Clip, pista: Pista) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!sel.has(c.id)) seleccionar(c.id);
+    setMenu({ x: e.clientX, y: e.clientY, pista: pista.id });
+  };
+
+  /** Recuadro: lo que toque queda seleccionado (con ⇧ o ⌘ se suma a lo que ya había). */
+  const empezarCaja = (e: React.PointerEvent) => {
+    if (e.button !== 0 || e.ctrlKey) return;
+    const sumar = e.shiftKey || e.metaKey;
+    if (!sumar) seleccionar(null);
+    const base = sumar ? almacen.get().seleccion : [];
+    setCaja({ x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, sumar, base });
+    const mover = (ev: PointerEvent) => {
+      setCaja((k) => (k ? { ...k, x1: ev.clientX, y1: ev.clientY } : k));
+      const x0 = Math.min(e.clientX, ev.clientX), x1 = Math.max(e.clientX, ev.clientX);
+      const y0 = Math.min(e.clientY, ev.clientY), y1 = Math.max(e.clientY, ev.clientY);
+      if (x1 - x0 < 3 && y1 - y0 < 3) return;
+      const dentro: string[] = [];
+      contenido.current!.querySelectorAll<HTMLElement>('[data-clip]').forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.right > x0 && r.left < x1 && r.bottom > y0 && r.top < y1) dentro.push(el.dataset.clip!);
+      });
+      const todos = new Set([...base, ...dentro]);
+      ajustar({ seleccion: [...enlazados(almacen.get().proyecto.clips, todos)] });
+    };
+    const soltar = () => {
+      window.removeEventListener('pointermove', mover);
+      setCaja(null);
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar, { once: true });
+  };
+
   const alPulsarClip = (e: React.PointerEvent, c: Clip, pista: Pista) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.ctrlKey) return; // control + clic = menú (lo abre onContextMenu)
     e.stopPropagation();
     if (pista.bloqueada) return;
     if (herramienta === 'cuchilla') {
@@ -280,6 +323,33 @@ export function Linea() {
           </button>
         </div>
         <div className="grupo">
+          <button
+            className="boton-texto"
+            title="Deja abajo (V1) los clips en los que se habla, en orden y pegados, y sube los B-rolls a V2 encima de donde estaban"
+            onClick={async () => {
+              const r = await brollArriba();
+              setAvisoLinea(
+                !r.hablados
+                  ? 'No encuentro clips con voz en V1.'
+                  : !r.broll
+                    ? 'Todos los clips de V1 tienen voz: no hay B-roll que subir.'
+                    : `${r.hablados} clips con voz abajo, ${r.broll} B-rolls arriba. ⌘Z para deshacer.`,
+              );
+              setTimeout(() => setAvisoLinea(null), 5000);
+            }}
+          >
+            B-roll arriba
+          </button>
+          <button
+            className={`boton-texto${soloVoz ? ' activo' : ''}`}
+            title="Oculta V2 para trabajar solo con los clips con voz"
+            onClick={() => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.tipo === 'video' && t.id !== 'v1' ? { ...t, oculta: !soloVoz } : t)) }))}
+          >
+            Solo voz
+          </button>
+          {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
+        </div>
+        <div className="grupo">
           <span className="tenue">Zoom</span>
           <input type="range" min={0} max={100} value={Math.round((Math.log(zoom / 2) / Math.log(400)) * 100)} onChange={(e) => ajustar({ zoom: 2 * Math.pow(400, Number(e.target.value) / 100) })} />
           <button title="Ver todo (⇧Z)" onClick={() => ajustarZoomATodo(scroll.current!.clientWidth - CAB)}>
@@ -299,9 +369,7 @@ export function Linea() {
               <div
                 className={`carril${pista.bloqueada ? ' bloqueada' : ''}`}
                 data-pista={pista.id}
-                onPointerDown={(e) => {
-                  if (e.button === 0 && !e.shiftKey) seleccionar(null);
-                }}
+                onPointerDown={empezarCaja}
                 onDragOver={(e) => sobreCarril(e, pista)}
                 onDragLeave={() => setFantasma(null)}
                 onDrop={(e) => soltarEnCarril(e, pista)}
@@ -320,6 +388,7 @@ export function Linea() {
                       tipo={pista.tipo}
                       apagado={pista.tipo === 'audio' ? !!pista.muda : !!pista.oculta}
                       onPointerDown={(e) => alPulsarClip(e, c, pista)}
+                      onContextMenu={(e) => abrirMenu(e, c, pista)}
                     />
                   ))}
                 {fantasma && fantasma.pista === pista.id && <div className="fantasma" style={{ left: fantasma.t * zoom, width: fantasma.dur * zoom }} />}
@@ -327,8 +396,20 @@ export function Linea() {
             </div>
           ))}
           <Cabezal zoom={zoom} scroll={scroll} />
+          {caja && (Math.abs(caja.x1 - caja.x0) > 3 || Math.abs(caja.y1 - caja.y0) > 3) && (
+            <div
+              className="caja-seleccion"
+              style={{
+                left: Math.min(caja.x0, caja.x1) - (contenido.current?.getBoundingClientRect().left ?? 0),
+                top: Math.min(caja.y0, caja.y1) - (contenido.current?.getBoundingClientRect().top ?? 0),
+                width: Math.abs(caja.x1 - caja.x0),
+                height: Math.abs(caja.y1 - caja.y0),
+              }}
+            />
+          )}
         </div>
       </div>
+      {menu && <MenuClip {...menu} cerrar={cerrarMenu} />}
     </div>
   );
 }
@@ -366,6 +447,7 @@ const ClipVista = memo(function ClipVista(props: {
   tipo: 'video' | 'audio' | 'texto';
   apagado: boolean;
   onPointerDown: (e: React.PointerEvent) => void;
+  onContextMenu: (e: React.MouseEvent) => void;
 }) {
   const { clip: c, medio: m, estado: st, zoom, alto, tipo } = props;
   const ancho = Math.max(2, c.dur * zoom);
@@ -374,7 +456,9 @@ const ClipVista = memo(function ClipVista(props: {
     <div
       className={`clip clip-${tipo}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
+      data-clip={c.id}
       onPointerDown={props.onPointerDown}
+      onContextMenu={props.onContextMenu}
       title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(c.in + c.dur)}` : c.texto ? `${c.texto}\nDoble clic para editar` : ''}
       onDoubleClick={
         tipo === 'texto'
@@ -388,6 +472,7 @@ const ClipVista = memo(function ClipVista(props: {
       {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}
       {tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} ancho={ancho} />}
       <div className="clip-nombre">
+        {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
         {tipo === 'texto' ? (c.texto || '').replace(/\*/g, '') : m?.nombre ?? '¿?'}
         {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
         {st?.error ? ' · error' : ''}

@@ -82,6 +82,9 @@ const ejecutar = (bin, args) =>
 function correr(bin, args) {
   return new Promise((res, rej) => {
     const p = spawn(bin, args);
+    try {
+      os.setPriority(p.pid, 10); // prioridad baja: el Mac sigue fluido
+    } catch {}
     let err = '';
     p.stderr.on('data', (b) => (err = (err + b).slice(-2000)));
     p.on('close', (c) => (c === 0 ? res() : rej(new Error(err.slice(-600)))));
@@ -219,6 +222,30 @@ export async function agrupar(fichas, plantillas, { alHijo, alPaso } = {}) {
   const sueltos = [...ids.keys()].filter((c) => !usados.has(c));
   if (sueltos.length) vs.push({ titulo: 'sin ordenar', tipo: 'otro', cliente: null, resumen: 'Brutos que no encajaban en ningún vídeo', clips: sueltos });
   return { videos: vs, descartes: ds, ids: Object.fromEntries([...ids].map(([id, f]) => [id, f.clave])) };
+}
+
+/**
+ * Lo que whisper oyó al ordenar (primeros segundos), para los brutos ya copiados:
+ * la copia conserva nombre, tamaño y fecha. null = ese bruto no pasó por «Ordenar vídeos».
+ */
+export function frasesGuardadas(rutas) {
+  const dir = path.join(CACHE, 'ordenar');
+  const por = new Map();
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    if (!f.endsWith('.json')) continue;
+    try {
+      const x = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+      if (typeof x.texto === 'string') por.set(`${x.nombre}|${x.tam}|${x.mtime}`, x.texto);
+    } catch {}
+  }
+  return rutas.map((r) => {
+    try {
+      const st = fs.statSync(r);
+      return por.get(`${path.basename(r)}|${st.size}|${st.mtimeMs}`) ?? null;
+    } catch {
+      return null;
+    }
+  });
 }
 
 export const slug = (s) =>

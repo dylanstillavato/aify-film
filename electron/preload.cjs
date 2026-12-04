@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('film2', {
   alUsb: escuchar('usb:conectado'),
   leerProyecto: (ruta) => ipcRenderer.invoke('proyecto:leer', ruta),
   proyectos: () => ipcRenderer.invoke('inicio:proyectos'),
+  frasesGuardadas: (rutas) => ipcRenderer.invoke('ordenar:frases', rutas),
+  priorizar: (clave) => ipcRenderer.invoke('medios:priorizar', clave),
   alMini: escuchar('inicio:mini'),
   hayAutoguardado: () => ipcRenderer.invoke('inicio:hayAutoguardado'),
   abrirEnFinder: (ruta) => ipcRenderer.invoke('finder:abrir', ruta),

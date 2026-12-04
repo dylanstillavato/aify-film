@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { abrir, ajustarZoomATodo, irAInicio, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion } from './acciones';
+import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion } from './acciones';
 import { ajustar, almacen, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
@@ -27,6 +27,20 @@ export function App() {
   const [derecha, setDerecha] = useState<'clip' | 'texto' | 'ia' | 'plantilla'>('clip');
   const [izquierda, setIzquierda] = useState<'medios' | 'sonidos'>('medios');
   useIAAutomatica();
+  // Lo que hay bajo el cabezal se prepara antes (como mucho una vez cada 300 ms).
+  useEffect(() => {
+    let espera = 0;
+    const quitar = reloj.suscribir(() => {
+      if (espera) return;
+      espera = window.setTimeout(() => {
+        espera = 0;
+        priorizarCabezal();
+      }, 300);
+    });
+    return () => {
+      quitar();
+    };
+  }, []);
   const [ordenar, setOrdenar] = useState<{ ruta: string; nombre: string; volumen: boolean } | null | false>(false);
   const [usb, setUsb] = useState<{ ruta: string; nombre: string } | null>(null);
   useEffect(() => window.film2.alUsb((d) => setUsb(d)), []);
@@ -69,6 +83,11 @@ export function App() {
       else if (cmd && k === 'z' && e.shiftKey) rehacer();
       else if (cmd && k === 'z') deshacer();
       else if (cmd && k === 'b') cortarEnCabezal();
+      else if (cmd && k === 'a') seleccionarTodo();
+      else if (cmd && e.altKey && k === 'arrowleft') rotarSeleccion(-90);
+      else if (cmd && e.altKey && k === 'arrowright') rotarSeleccion(90);
+      else if (cmd && e.altKey && (k === 'c' || e.code === 'KeyC')) copiarAjustes();
+      else if (cmd && e.altKey && (k === 'v' || e.code === 'KeyV')) pegarAjustes();
       else if (cmd) hecho = false;
       else if (k === 'b') ajustar({ herramienta: 'cuchilla' });
       else if (k === 'a') ajustar({ herramienta: 'seleccion' });

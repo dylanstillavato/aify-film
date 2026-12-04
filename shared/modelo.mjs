@@ -278,3 +278,95 @@ export function montarEnOrden(p, medios) {
   }
   return { ...p, fps, medios: { ...p.medios, ...Object.fromEntries(medios) }, clips: [...p.clips, ...clips] };
 }
+
+/** Ancho y alto del clip tal como se ve: si está girado 90° o 270°, se intercambian. */
+export function dimsGiradas(m, c) {
+  const r = (((c?.rot ?? 0) % 360) + 360) % 360;
+  return r === 90 || r === 270 ? { ancho: m.alto, alto: m.ancho } : { ancho: m.ancho, alto: m.alto };
+}
+
+/** Filtros de ffmpeg para el giro (en el sentido de las agujas) y los volteos de un clip. */
+export function filtrosGiro(c) {
+  const r = (((c?.rot ?? 0) % 360) + 360) % 360;
+  const f = [];
+  if (r === 90) f.push('transpose=clock');
+  else if (r === 270) f.push('transpose=cclock');
+  else if (r === 180) f.push('hflip', 'vflip');
+  if (c?.espejoH) f.push('hflip');
+  if (c?.espejoV) f.push('vflip');
+  return f;
+}
+
+/**
+ * B-roll arriba, clips hablados abajo.
+ * Los clips de vídeo de V1 que `esHablado(clip)` marca se quedan en V1 (con su audio en A1),
+ * pegados uno tras otro en el mismo orden. Los demás (b-roll) suben a V2, cada uno en el
+ * sitio de la historia donde estaba (encima del clip hablado que venía después), uno tras
+ * otro sin pisarse. El sonido ambiente del b-roll se quita de A1 (⌘Z lo devuelve).
+ */
+export function separarBroll(p, esHablado) {
+  const v1 = p.pistas.find((t) => t.id === 'v1') || p.pistas.filter((t) => t.tipo === 'video').pop();
+  const v2 = p.pistas.find((t) => t.tipo === 'video' && t.id !== v1.id);
+  if (!v1 || !v2) return { p, hablados: 0, broll: 0 };
+  const base = p.clips.filter((c) => c.pista === v1.id).sort((a, b) => a.start - b.start);
+  const hablados = base.filter((c) => esHablado(c));
+  const broll = base.filter((c) => !esHablado(c));
+  if (!hablados.length || !broll.length) return { p, hablados: hablados.length, broll: broll.length };
+  const enlaceDe = new Map(base.filter((c) => c.enlace).map((c) => [c.id, c.enlace]));
+  const enlacesBroll = new Set(broll.map((c) => enlaceDe.get(c.id)).filter(Boolean));
+  const enlacesHabla = new Set(hablados.map((c) => enlaceDe.get(c.id)).filter(Boolean));
+  const moverIds = new Set(base.map((c) => c.id));
+  const nuevo = new Map(); // id → start nuevo (para los hablados y su audio)
+  // 1. Hablados pegados en V1, en su orden.
+  let t = base[0].start;
+  for (const c of hablados) {
+    nuevo.set(c.id, t);
+    t = aFotograma(t + c.dur, p.fps);
+  }
+  // 2. Cada b-roll, al principio del siguiente hablado (o al final), en V2 sin pisarse.
+  const yaEnV2 = p.clips.filter((c) => c.pista === v2.id).map((c) => [c.start, c.start + c.dur]);
+  const libre = (a, d) => yaEnV2.every(([s, e]) => a + d <= s + 1e-6 || a >= e - 1e-6);
+  const v2Nuevos = [];
+  let cursor = 0;
+  for (const c of broll) {
+    const sig = hablados.find((h) => h.start > c.start);
+    let a = Math.max(cursor, sig ? nuevo.get(sig.id) : t);
+    while (!libre(a, c.dur)) a = aFotograma(a + 1 / p.fps, p.fps);
+    v2Nuevos.push({ ...c, pista: v2.id, start: a, enlace: undefined });
+    yaEnV2.push([a, a + c.dur]);
+    cursor = aFotograma(a + c.dur, p.fps);
+  }
+  // 3. El audio enlazado de los hablados sigue a su vídeo; el del b-roll se va.
+  const vozDe = new Map(hablados.filter((c) => c.enlace).map((c) => [c.enlace, nuevo.get(c.id)]));
+  const clips = [];
+  for (const c of p.clips) {
+    if (moverIds.has(c.id)) {
+      if (nuevo.has(c.id)) clips.push({ ...c, start: nuevo.get(c.id) });
+      continue;
+    }
+    if (c.enlace && c.pista !== v1.id && enlacesBroll.has(c.enlace) && !enlacesHabla.has(c.enlace)) continue;
+    if (c.enlace && vozDe.has(c.enlace) && p.pistas.find((x) => x.id === c.pista)?.tipo === 'audio') {
+      clips.push({ ...c, start: vozDe.get(c.enlace) });
+      continue;
+    }
+    clips.push(c);
+  }
+  return { p: { ...p, clips: [...clips, ...v2Nuevos] }, hablados: hablados.length, broll: broll.length };
+}
+
+/** ¿Se habla en este tramo? Por las palabras si están, si no por la forma de onda (picos cada 10 ms, 0-255). */
+export function hayVoz(c, { palabras, picos, frase } = {}) {
+  // Palabras de verdad: fuera [MÚSICA], [Motor], (risas)…
+  const reales = (txt) => txt.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').split(/\s+/).filter((w) => /[a-záéíóúñü]{2,}/i.test(w)).length;
+  if (palabras) return reales(palabras.filter((w) => w.e > c.in && w.s < c.in + c.dur).map((w) => w.t).join(' ')) >= 3;
+  if (frase !== undefined && frase !== null) return reales(frase) >= 3;
+  if (!picos?.length) return false;
+  // Voz: nivel alto que sube y baja (sílabas). Ambiente: plano o casi silencio.
+  const tramo = picos.slice(Math.floor(c.in * 100), Math.ceil((c.in + c.dur) * 100));
+  if (tramo.length < 50) return false;
+  const v = [];
+  for (let i = 0; i + 10 <= tramo.length; i += 10) v.push(Math.max(...tramo.slice(i, i + 10)));
+  const o = [...v].sort((a, b) => a - b);
+  const q = (x) => o[Math.floor(x * (o.length - 1))];
+  return q(0.6) > 95 && q(0.9) - q(0.2) > 45;
+}

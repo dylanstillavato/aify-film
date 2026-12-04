@@ -26,6 +26,9 @@ export function textoEnCache(medio) {
 function correr(bin, args, alLinea) {
   return new Promise((res, rej) => {
     const p = spawn(bin, args);
+    try {
+      os.setPriority(p.pid, 10); // prioridad baja: el Mac sigue fluido
+    } catch {}
     let err = '';
     const leer = (b) => {
       const s = String(b);

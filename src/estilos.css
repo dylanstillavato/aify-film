@@ -1317,3 +1317,78 @@ button.accion:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── Menú del clic derecho, recuadro de selección, giro ── */
+.menu-clip {
+  position: fixed;
+  z-index: 100;
+  min-width: 250px;
+  background: #1f1f25f2;
+  backdrop-filter: blur(14px);
+  border: 1px solid #ffffff1f;
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: 0 14px 36px #000a;
+  font-size: 13px;
+}
+.menu-clip button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  background: none;
+  border: 0;
+  color: var(--texto);
+  text-align: left;
+  padding: 5px 10px;
+  border-radius: 5px;
+  font: inherit;
+  cursor: default;
+}
+.menu-clip button:hover:not(:disabled) {
+  background: var(--acento);
+  color: #fff;
+}
+.menu-clip button:hover:not(:disabled) .tenue {
+  color: #fffc;
+}
+.menu-clip button:disabled {
+  opacity: 0.4;
+}
+.menu-sep {
+  height: 1px;
+  background: #ffffff1a;
+  margin: 4px 6px;
+}
+.menu-cabecera {
+  padding: 4px 10px 6px;
+  font-size: 11px;
+  color: var(--tenue);
+}
+.caja-seleccion {
+  position: absolute;
+  z-index: 20;
+  border: 1px solid var(--acento);
+  background: color-mix(in srgb, var(--acento) 16%, transparent);
+  pointer-events: none;
+}
+.fila-giro {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.clip .giro {
+  background: #000a;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-right: 4px;
+  font-size: 10px;
+}
+
+.linea-barra .boton-texto {
+  width: auto;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}

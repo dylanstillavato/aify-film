@@ -1,4 +1,4 @@
-import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos } from '../shared/modelo.mjs';
+import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayVoz, separarBroll } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { Clip, EstiloTexto, Medio, Palabra, Plantilla, Proyecto } from './tipos';
 
@@ -34,7 +34,10 @@ export async function importar(rutas: string[]): Promise<string[]> {
 
 export function prepararTodos(p: Proyecto) {
   medios.set({});
-  for (const [id, m] of Object.entries(p.medios)) {
+  // En el orden en que salen en el montaje: lo primero que ves es lo primero que se prepara.
+  const primero = (id: string) => Math.min(Infinity, ...p.clips.filter((c) => c.medio === id).map((c) => c.start));
+  const orden = Object.entries(p.medios).sort(([a], [b]) => primero(a) - primero(b));
+  for (const [id, m] of orden) {
     medios.set((s) => ({ ...s, [id]: { proxyPct: 0 } }));
     window.film.preparar(id, m);
     window.film2.textoCache(m).then((ws) => ws && textos.set((t) => ({ ...t, [m.clave]: ws })));
@@ -53,6 +56,21 @@ export function pedirProxiesDeColor(p: Proyecto) {
     pedidos.add(k);
     medios.set((s) => ({ ...s, [c.medio]: { ...s[c.medio], lookPct: { ...s[c.medio]?.lookPct, [c.look!]: 0 } } }));
     window.film2.proxyLook(c.medio, p.medios[c.medio], c.look);
+  }
+}
+
+/** Lo que está bajo el cabezal y aún no tiene proxy pasa delante en la cola. */
+let ultimoPriorizado = '';
+export function priorizarCabezal() {
+  const p = proy();
+  const t = reloj.get().t;
+  for (const c of p.clips) {
+    if (t < c.start || t >= c.start + c.dur || !p.medios[c.medio]) continue;
+    const st = medios.get()[c.medio];
+    const m = p.medios[c.medio];
+    if (st?.urlProxy || m.clave === ultimoPriorizado) continue;
+    ultimoPriorizado = m.clave;
+    window.film2.priorizar(m.clave);
   }
 }
 
@@ -419,4 +437,80 @@ export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
   // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
   const p = proy();
   if (p.clips.some((c) => c.pista === pistaDe(p, 'subtitulo')?.id)) generarSubtitulos(modo, palabras || 3);
+}
+
+// ── Varios clips a la vez ────────────────────────────────────────
+const tipoPista = (p: Proyecto, c: Clip) => p.pistas.find((t) => t.id === c.pista)?.tipo;
+
+/** Aplica el mismo cambio a todos los clips seleccionados de ese tipo de pista (vídeo o audio). */
+export function editarSeleccion(cambios: Partial<Clip> | ((c: Clip) => Partial<Clip>), tipo: 'video' | 'audio' | 'texto' = 'video') {
+  const sel = new Set(est().seleccion);
+  cambiar((p) => ({
+    ...p,
+    clips: p.clips.map((c) => (sel.has(c.id) && tipoPista(p, c) === tipo && pistaLibre(p, c) ? { ...c, ...(typeof cambios === 'function' ? cambios(c) : cambios) } : c)),
+  }));
+}
+
+export const rotarSeleccion = (grados: 90 | -90) => editarSeleccion((c) => ({ rot: ((((c.rot ?? 0) + grados) % 360) + 360) % 360 }));
+export const voltearSeleccion = (eje: 'H' | 'V') => editarSeleccion((c) => (eje === 'H' ? { espejoH: !c.espejoH } : { espejoV: !c.espejoV }));
+export const restablecerEncuadre = () => editarSeleccion({ escala: 1, x: 0, y: 0, rot: 0, espejoH: false, espejoV: false });
+
+/** Seleccionar todo, o todo lo de una pista. */
+export function seleccionarTodo(pistaId?: string) {
+  ajustar({ seleccion: proy().clips.filter((c) => !pistaId || c.pista === pistaId).map((c) => c.id) });
+}
+
+/** Mismo bruto: todos los clips que salen de los mismos brutos que la selección (para girarlos todos). */
+export function seleccionarMismoBruto() {
+  const p = proy();
+  const medios = new Set(p.clips.filter((c) => est().seleccion.includes(c.id)).map((c) => c.medio));
+  ajustar({ seleccion: [...enlazados(p.clips, new Set(p.clips.filter((c) => medios.has(c.medio)).map((c) => c.id)))] });
+}
+
+/** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'look', 'volumen'] as const;
+let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
+export function copiarAjustes() {
+  const p = proy();
+  const c = p.clips.find((x) => x.id === est().seleccion[0] && tipoPista(p, x) !== 'texto');
+  if (!c) return;
+  const v: Partial<Clip> = {};
+  for (const k of AJUSTES) (v as any)[k] = (c as any)[k];
+  ajustesCopiados = { tipo: tipoPista(p, c)!, v };
+}
+export const hayAjustesCopiados = () => !!ajustesCopiados;
+export function pegarAjustes() {
+  if (!ajustesCopiados) return;
+  const { tipo, v } = ajustesCopiados;
+  const soloTipo: Partial<Clip> = tipo === 'video' ? { ...v, volumen: undefined } : { volumen: v.volumen };
+  for (const k of Object.keys(soloTipo)) if ((soloTipo as any)[k] === undefined && k !== 'look') delete (soloTipo as any)[k];
+  editarSeleccion(soloTipo, tipo as 'video' | 'audio');
+}
+
+export function silenciarSeleccion() {
+  const p = proy();
+  const sel = enlazados(p.clips, new Set(est().seleccion));
+  const todosMudos = p.clips.filter((c) => sel.has(c.id) && tipoPista(p, c) === 'audio').every((c) => (c.volumen ?? 1) === 0);
+  cambiar((q) => ({ ...q, clips: q.clips.map((c) => (sel.has(c.id) && tipoPista(q, c) === 'audio' ? { ...c, volumen: todosMudos ? 1 : 0 } : c)) }));
+}
+
+/**
+ * B-roll arriba: los clips hablados se quedan en V1 en orden y pegados; el resto sube a V2.
+ * Decide por lo que se dice (transcripción o lo que se oyó al ordenar) y, si no hay, por la onda.
+ */
+export async function brollArriba() {
+  const p = proy();
+  const rutas = Object.values(p.medios).map((m) => m.ruta);
+  const frases = await window.film2.frasesGuardadas(rutas);
+  const fraseDe = new Map(rutas.map((r, i) => [r, frases[i]]));
+  const tx = textos.get();
+  const med = medios.get();
+  const esHablado = (c: Clip) => {
+    const m = p.medios[c.medio];
+    if (!m || m.tipo !== 'video' || !m.audio) return false;
+    return hayVoz(c, { palabras: tx[m.clave] || undefined, frase: fraseDe.get(m.ruta) ?? undefined, picos: med[c.medio]?.picos });
+  };
+  const r = separarBroll(p, esHablado);
+  if (r.p !== p) cambiar(() => r.p as Proyecto, { seleccion: [] });
+  return { hablados: r.hablados, broll: r.broll };
 }

@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { binarioClaude, conAify, proponer } from './claude.mjs';
 import { exportar, leerLook } from './exportar.mjs';
-import { analizar, onda, proxy, proxyConLook, tira } from './medios.mjs';
+import { analizar, onda, priorizar, proxy, proxyConLook, tira } from './medios.mjs';
 import { textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
-import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados } from './ordenar.mjs';
+import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const BOVEDA = process.env.AIFY_BOVEDA || path.join(os.homedir(), 'Desktop/AIFY OS');
@@ -410,6 +410,8 @@ ipcMain.handle('ordenar:copiar', async (_e, videos) => {
   marcarOrdenados(videos.flatMap((v) => v.brutos));
   return out;
 });
+ipcMain.handle('ordenar:frases', async (_e, rutas) => frasesGuardadas(rutas));
+ipcMain.handle('medios:priorizar', async (_e, clave) => priorizar(clave));
 ipcMain.handle('proyecto:leer', async (_e, ruta) => {
   const json = fs.readFileSync(ruta, 'utf8');
   anotarReciente(ruta);

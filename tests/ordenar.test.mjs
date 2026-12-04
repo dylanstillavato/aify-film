@@ -29,3 +29,33 @@ test('carpeta de la pieza según la línea y el tipo', () => {
   assert.match(carpetaPieza(b, 'sold-out/lmb', 'reel', '2026-12-04', 'arroz'), /sold-out\/lmb\/2026-12-04-arroz$/);
   assert.match(carpetaPieza(b, null, 'reel', '2026-12-04', 'x'), /Movies\/@Film\/2026-12-04-x$/);
 });
+
+import { dimsGiradas, filtrosGiro } from '../shared/modelo.mjs';
+test('giro: dimensiones y filtros', () => {
+  const m = { ancho: 1920, alto: 1080 };
+  assert.deepEqual(dimsGiradas(m, { rot: 90 }), { ancho: 1080, alto: 1920 });
+  assert.deepEqual(dimsGiradas(m, { rot: 180 }), { ancho: 1920, alto: 1080 });
+  assert.deepEqual(dimsGiradas(m, { rot: -90 }), { ancho: 1080, alto: 1920 });
+  assert.deepEqual(filtrosGiro({ rot: 270 }), ['transpose=cclock']);
+  assert.deepEqual(filtrosGiro({ rot: 90, espejoH: true }), ['transpose=clock', 'hflip']);
+  assert.deepEqual(filtrosGiro({}), []);
+});
+
+import { separarBroll, hayVoz } from '../shared/modelo.mjs';
+test('B-roll arriba: hablados pegados en V1, b-roll en V2 donde estaba', () => {
+  let p = normalizarProyecto(proyectoVacio('x'));
+  const m = (n) => ({ ruta: `/x/${n}`, nombre: n, tipo: 'video', duracion: 4, ancho: 1920, alto: 1080, fps: 25, audio: true, codec: 'h264', log: false, clave: n });
+  p = montarEnOrden(p, [['a', m('a')], ['b', m('b')], ['c', m('c')], ['d', m('d')]]);
+  const voz = new Set(['a', 'c']);
+  const r = separarBroll(p, (c) => voz.has(c.medio));
+  assert.equal(r.hablados, 2);
+  assert.equal(r.broll, 2);
+  const v1 = r.p.clips.filter((c) => c.pista === 'v1').sort((x, y) => x.start - y.start);
+  assert.deepEqual(v1.map((c) => [c.medio, c.start]), [['a', 0], ['c', 4]]);
+  const a1 = r.p.clips.filter((c) => c.pista === 'a1').sort((x, y) => x.start - y.start);
+  assert.deepEqual(a1.map((c) => [c.medio, c.start]), [['a', 0], ['c', 4]]);
+  const v2 = r.p.clips.filter((c) => c.pista === 'v2').sort((x, y) => x.start - y.start);
+  assert.deepEqual(v2.map((c) => [c.medio, c.start]), [['b', 4], ['d', 8]]);
+  assert.equal(hayVoz({ in: 0, dur: 5 }, { frase: '[MÚSICA] [MÚSICA]' }), false);
+  assert.equal(hayVoz({ in: 0, dur: 5 }, { frase: 'Esto es lo que te llevas' }), true);
+});

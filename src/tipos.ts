@@ -39,6 +39,9 @@ export interface Clip {
   look?: string;
   texto?: string;
   tiempos?: number[];
+  rot?: number; // 0, 90, 180 o 270 (sentido de las agujas)
+  espejoH?: boolean;
+  espejoV?: boolean;
 }
 
 export interface EstiloTexto {
@@ -139,6 +142,8 @@ declare global {
       alProgresoOrden(fn: (d: { fase: string; hecho?: number; total?: number; bytes?: boolean }) => void): () => void;
       alUsb(fn: (d: { nombre: string; ruta: string }) => void): () => void;
       leerProyecto(ruta: string): Promise<string>;
+      priorizar(clave: string): Promise<void>;
+      frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;
       proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;
       alMini(fn: (d: { ruta: string; url: string }) => void): () => void;
       hayAutoguardado(): Promise<{ nombre: string; ruta: string | null; guardado: boolean } | null>;

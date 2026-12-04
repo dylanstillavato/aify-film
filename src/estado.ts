@@ -132,7 +132,7 @@ export const ia = crearAlmacen<{ propuestas: Propuestas | null; pensando: boolea
   propuestas: null,
   pensando: false,
   error: null,
-  auto: true,
+  auto: false, // la IA automática gasta: se enciende en el panel de IA
   firma: '',
 });
 export function useIa() {

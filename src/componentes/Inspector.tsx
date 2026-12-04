@@ -1,6 +1,6 @@
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { useEffect, useState } from 'react';
-import { desenlazar, editarClip, ponerLook } from '../acciones';
+import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion } from '../acciones';
 import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
@@ -57,19 +57,20 @@ export function Inspector() {
             </select>
           </label>
           <p className="ayuda">
-            Selecciona un clip para cambiar su encuadre o su volumen.
+            Selecciona un clip para cambiar su encuadre o su volumen. Arrastra en una zona vacía de la línea de tiempo o pulsa ⌘A para seleccionar varios: lo que cambies se aplica a todos. Clic derecho (o control + clic) en un clip para rotar, voltear, copiar y pegar ajustes.
             <br />
             <br />
             <b>Atajos</b>
             <br />
-            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · Alt al arrastrar = solo ese clip, sin su enlazado
+            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · Alt al arrastrar = solo ese clip, sin su enlazado
           </p>
         </div>
       </div>
     );
   }
 
-  const ed = (c: Partial<Clip>, enl = false) => editarClip(clip.id, c, enl);
+  // Con varios clips seleccionados, el cambio va a todos los de ese tipo (el mismo edit en todos).
+  const ed = (c: Partial<Clip>) => editarSeleccion(c, pista.tipo as 'video' | 'audio');
   return (
     <div className="panel inspector">
       <div className="panel-titulo">
@@ -87,7 +88,19 @@ export function Inspector() {
         </div>
         {pista.tipo === 'video' && (
           <>
-            <h4>Encuadre</h4>
+            <h4>Encuadre{clips.length > 1 ? ` · ${clips.filter((c) => c.pista === clip.pista || proyecto.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length} clips` : ''}</h4>
+            <div className="fila-giro">
+              <button className="boton-sec" onClick={() => rotarSeleccion(-90)} title="Rotar a la izquierda (⌥⌘←)">
+                ↺ Izquierda
+              </button>
+              <button className="boton-sec" onClick={() => rotarSeleccion(90)} title="Rotar a la derecha (⌥⌘→)">
+                ↻ Derecha
+              </button>
+              <button className="boton-sec" onClick={() => voltearSeleccion('H')} title="Voltear en horizontal">
+                ⇋
+              </button>
+              <span className="tenue mini">{clip.rot ? `${clip.rot}°` : ''}</span>
+            </div>
             <Deslizador etiqueta="Zoom" valor={clip.escala ?? 1} min={0.3} max={4} paso={0.01} reiniciar={1} mostrar={(v) => `${Math.round(v * 100)}%`} onChange={(v) => ed({ escala: v })} />
             <Deslizador etiqueta="Horizontal" valor={clip.x ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ x: v })} />
             <Deslizador etiqueta="Vertical" valor={clip.y ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ y: v })} />

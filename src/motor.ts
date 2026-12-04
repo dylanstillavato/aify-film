@@ -1,3 +1,4 @@
+import { FORMATOS } from '../shared/modelo.mjs';
 // Motor de la vista previa.
 //
 // Cada pista tiene dos reproductores: el del clip activo y el del siguiente, ya cargado
@@ -67,6 +68,7 @@ class MotorPista {
 
   /** Devuelve false si el activo no está listo para reproducir (el reloj espera). */
   actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean, ganancia = 1): boolean {
+    const asp = FORMATOS[p.formato].w / FORMATOS[p.formato].h;
     const clips = p.clips.filter((c) => c.pista === this.pistaId).sort((a, b) => a.start - b.start);
     const activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
     const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
@@ -80,7 +82,7 @@ class MotorPista {
       if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
         if (this.img.src !== url(activo)) this.img.src = url(activo)!;
         this.img.style.opacity = '1';
-        this.img.style.transform = transformar(activo);
+        colocarMedio(this.img, activo, asp);
       } else this.img.style.opacity = '0';
     }
 
@@ -104,7 +106,7 @@ class MotorPista {
       if (this.esVideo) {
         const v = el as HTMLVideoElement;
         v.style.opacity = oculta ? '0' : '1';
-        v.style.transform = transformar(activo!);
+        colocarMedio(v, activo!, asp);
       } else {
         el.muted = muda;
         el.volume = Math.max(0, Math.min(1, (activo!.volumen ?? 1) * ganancia));
@@ -132,8 +134,24 @@ class MotorPista {
   }
 }
 
-export function transformar(c: Clip) {
-  return `translate(${(c.x ?? 0) * 100}%, ${(c.y ?? 0) * 100}%) scale(${c.escala ?? 1})`;
+/**
+ * Coloca el medio en el lienzo: llena el lienzo (como la exportación), con su zoom, posición,
+ * giro y volteos. `asp` = ancho/alto del lienzo. Girado 90°, la caja del medio es la del
+ * lienzo con lados intercambiados y luego se gira, así sigue llenándolo.
+ */
+export function colocarMedio(el: HTMLElement, c: Clip, asp: number) {
+  const r = (((c.rot ?? 0) % 360) + 360) % 360;
+  const lado = r === 90 || r === 270;
+  const w = lado ? 100 / asp : 100; // % del ancho del lienzo
+  const h = lado ? 100 * asp : 100; // % del alto del lienzo
+  el.style.width = `${w}%`;
+  el.style.height = `${h}%`;
+  el.style.left = `${(100 - w) / 2}%`;
+  el.style.top = `${(100 - h) / 2}%`;
+  // translate en % de la propia caja: se pasa a % del lienzo.
+  const tx = ((c.x ?? 0) * 100 * 100) / w;
+  const ty = ((c.y ?? 0) * 100 * 100) / h;
+  el.style.transform = `translate(${tx}%, ${ty}%) rotate(${r}deg) scale(${(c.espejoH ? -1 : 1) * (c.escala ?? 1)}, ${(c.espejoV ? -1 : 1) * (c.escala ?? 1)})`;
 }
 
 export class Motor {

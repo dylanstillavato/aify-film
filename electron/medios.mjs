@@ -22,11 +22,53 @@ export function clave(ruta) {
 
 function ejecutar(bin, args) {
   return new Promise((res, rej) => {
-    execFile(bin, args, { maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const h = execFile(bin, args, { maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) rej(new Error(`${bin}: ${String(stderr).slice(-800) || err.message}`));
       else res(stdout);
     });
+    bajarPrioridad(h);
   });
+}
+
+/** ffmpeg en segundo plano a prioridad baja: la app y el resto del Mac siguen fluidos. */
+function bajarPrioridad(h) {
+  try {
+    if (h.pid) os.setPriority(h.pid, 15);
+  } catch {}
+}
+
+// ── Cola de trabajos pesados ─────────────────────────────────────
+// Antes cada bruto lanzaba su ffmpeg a la vez (64 brutos = decenas de ffmpeg y el Mac
+// sin aire). Ahora hay como mucho TURNOS trabajos a la vez y van por prioridad:
+// 0 = miniaturas y ondas (se ven enseguida), 1 = proxies en el orden del montaje,
+// 2 = proxies con color. `priorizar(clave)` adelanta lo que está bajo el cabezal.
+const TURNOS = Math.max(1, Math.min(2, Math.floor(os.cpus().length / 4)));
+const cola = [];
+let activos = 0;
+let orden = 0;
+export function enCola(prioridad, claveMedio, fn) {
+  return new Promise((res, rej) => {
+    cola.push({ prioridad, clave: claveMedio, n: orden++, fn, res, rej });
+    siguiente();
+  });
+}
+function siguiente() {
+  while (activos < TURNOS && cola.length) {
+    cola.sort((a, b) => a.prioridad - b.prioridad || a.n - b.n);
+    const t = cola.shift();
+    activos++;
+    Promise.resolve()
+      .then(t.fn)
+      .then(t.res, t.rej)
+      .finally(() => {
+        activos--;
+        siguiente();
+      });
+  }
+}
+/** Pasa delante los trabajos de un medio (el que está bajo el cabezal). */
+export function priorizar(claveMedio) {
+  for (const t of cola) if (t.clave === claveMedio) t.prioridad = -1;
 }
 
 /** Analiza un archivo y devuelve el medio (sin id). */
@@ -66,6 +108,7 @@ export async function analizar(ruta) {
 function ffmpegConProgreso(args, duracion, onProgreso) {
   return new Promise((res, rej) => {
     const p = spawn(FFMPEG, ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', ...args]);
+    bajarPrioridad(p);
     let err = '';
     p.stdout.on('data', (b) => {
       const m = String(b).match(/out_time_us=(\d+)/g);
@@ -84,15 +127,20 @@ function ffmpegConProgreso(args, duracion, onProgreso) {
 export async function proxy(medio, onProgreso) {
   const salida = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
   if (fs.existsSync(salida)) return salida;
+  return enCola(1, medio.clave, () => hacerProxy(medio, salida, onProgreso));
+}
+async function hacerProxy(medio, salida, onProgreso) {
+  if (fs.existsSync(salida)) return salida;
   const tmp = `${salida}.tmp.mp4`;
   const escala = medio.ancho >= medio.alto ? 'scale=-2:720' : 'scale=720:-2';
   const g = String(Math.max(1, Math.round(medio.fps / 2)));
   const comun = ['-i', medio.ruta, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${escala},format=yuv420p`, '-g', g];
   const audio = ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', tmp];
   try {
-    await ffmpegConProgreso([...comun, '-c:v', 'h264_videotoolbox', '-b:v', '5M', ...audio], medio.duracion, onProgreso);
+    // Descodifica y codifica con el hardware del Mac: casi sin CPU.
+    await ffmpegConProgreso(['-hwaccel', 'videotoolbox', ...comun, '-c:v', 'h264_videotoolbox', '-b:v', '5M', ...audio], medio.duracion, onProgreso);
   } catch {
-    await ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', ...audio], medio.duracion, onProgreso);
+    await ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-threads', '2', ...audio], medio.duracion, onProgreso);
   }
   fs.renameSync(tmp, salida);
   return salida;
@@ -102,8 +150,13 @@ export async function proxy(medio, onProgreso) {
 export async function onda(medio) {
   const salida = path.join(CACHE, 'ondas', `${medio.clave}.json`);
   if (fs.existsSync(salida)) return JSON.parse(fs.readFileSync(salida, 'utf8'));
+  return enCola(0, medio.clave, () => hacerOnda(medio, salida));
+}
+async function hacerOnda(medio, salida) {
   const crudo = await new Promise((res, rej) => {
-    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    // -vn: no descodificar la imagen, solo el sonido.
+    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-vn', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    bajarPrioridad(p);
     const trozos = [];
     p.stdout.on('data', (b) => trozos.push(b));
     p.stderr.on('data', () => {});
@@ -133,6 +186,9 @@ export async function tira(medio) {
   const ruta = path.join(CACHE, 'tiras', `${medio.clave}.jpg`);
   const meta = `${ruta}.json`;
   if (fs.existsSync(meta)) return JSON.parse(fs.readFileSync(meta, 'utf8'));
+  return enCola(0, medio.clave, () => hacerTira(medio, ruta, meta));
+}
+async function hacerTira(medio, ruta, meta) {
   const anchoT = 128;
   const altoT = Math.max(2, Math.round((anchoT * medio.alto) / medio.ancho / 2) * 2);
   let info;
@@ -161,7 +217,11 @@ export async function proxyConLook(medio, cadenaLook, onProgreso) {
   const h = crypto.createHash('sha1').update(cadenaLook).digest('hex').slice(0, 10);
   const salida = path.join(CACHE, 'proxies', `${medio.clave}-${h}.mp4`);
   if (fs.existsSync(salida)) return salida;
-  const base = await proxy(medio);
+  const base = await proxy(medio); // fuera de la cola del color: si no, se esperarían mutuamente
+  return enCola(2, medio.clave, () => hacerProxyLook(medio, base, salida, cadenaLook, onProgreso));
+}
+async function hacerProxyLook(medio, base, salida, cadenaLook, onProgreso) {
+  if (fs.existsSync(salida)) return salida;
   const tmp = `${salida}.tmp.mp4`;
   const comun = ['-i', base, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${cadenaLook},format=yuv420p`, '-g', String(Math.max(1, Math.round(medio.fps / 2))), '-c:a', 'copy', '-movflags', '+faststart'];
   try {
