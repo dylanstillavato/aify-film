@@ -95,7 +95,7 @@ function Karaoke({ c, e, local }: { c: Clip; e: EstiloTexto; local: number }) {
  * `proyectoFijo`/`tFijo`: para pintar fuera del visor (miniaturas, exportación).
  * Cada texto lleva `data-clip` y se desplaza con su x/y (arrastrándolo en el visor).
  */
-export function CapaTextos({ ancho, solo, parte, tinte, proyectoFijo, tFijo }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number }) {
+export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFijo }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number }) {
   const delEstado = useEstado((e) => e.proyecto);
   const reloj = useReloj();
   const proyecto = proyectoFijo || delEstado;
@@ -109,10 +109,12 @@ export function CapaTextos({ ancho, solo, parte, tinte, proyectoFijo, tFijo }: {
     const e = p.papel === 'titulo' ? est.titulo : est.subtitulo;
     const local = t - c.start;
     if (p.papel !== 'titulo' && e.bloques) {
-      if (c.diseno) return <Bloque c={c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} />;
+      if (c.diseno) return <Bloque c={c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;
+      if (capa && (capa === 'delante') !== !!c.delante) return null;
       return parte === 'negativo' ? null : <PalabraSuelta c={c} e={e} local={local} escala={escala} />;
     }
     if (parte === 'negativo') return null;
+    if (capa && (capa === 'delante') !== !!c.delante) return null;
     const n = Math.floor(local * proyecto.fps + 1e-6);
     const pop = e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1;
     const texto = e.animacion?.includes('karaoke') ? <Karaoke c={c} e={e} local={local} /> : <TextoConDestacadas texto={c.texto!} e={e} />;
@@ -172,10 +174,10 @@ export function useAncho<T extends HTMLElement>() {
  * 2) en su tinte con modo color (azul o naranja, con la luz del negativo) y 3) el tinte en
  * modo trama al 45 % para que no se apague sobre fondos claros. La exportación hace lo mismo.
  */
-export function CapasNegativo({ ancho, proyectoFijo, tFijo }: { ancho: number; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number }) {
+export function CapasNegativo({ ancho, proyectoFijo, tFijo, lado, z = 40 }: { ancho: number; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number; lado?: 'detras' | 'delante'; z?: number }) {
   const capa = (modo: React.CSSProperties['mixBlendMode'], tinte: boolean | string, opacidad = 1) => (
-    <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none', mixBlendMode: modo, opacity: opacidad }}>
-      <CapaTextos ancho={ancho} solo="subtitulos" parte="negativo" tinte={tinte} proyectoFijo={proyectoFijo} tFijo={tFijo} />
+    <div style={{ position: 'absolute', inset: 0, zIndex: z, pointerEvents: 'none', mixBlendMode: modo, opacity: opacidad }}>
+      <CapaTextos ancho={ancho} solo="subtitulos" parte="negativo" tinte={tinte} capa={lado} proyectoFijo={proyectoFijo} tFijo={tFijo} />
     </div>
   );
   // Igual que la exportación: invertido → gris → × tinte → trama del tinte al 55 %.

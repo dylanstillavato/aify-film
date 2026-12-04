@@ -230,19 +230,21 @@ export function construirGrafo(proyecto, op = {}) {
   }
   // Subtítulos fotografiados de la vista previa (bloques) y la persona por delante.
   const extras = op.limpia ? null : op.extras;
-  if (extras?.textosMov) {
+  const ponerTextos = (mov) => {
+    if (!mov) return;
     const i = entradas.length;
-    entradas.push(['-i', extras.textosMov]);
+    entradas.push(['-i', mov]);
     const et = `tx${k++}`;
     filtros.push(`[${vfinal}][${i}:v]overlay=0:0:format=auto:eof_action=pass[${et}]`);
     vfinal = et;
-  }
-  if (extras?.negativoMov) {
-    // Negativo teñido (igual que la vista previa): dentro de las letras, el vídeo invertido en
-    // gris multiplicado por el tinte de cada palabra (como la vista previa) y el tinte en
-    // trama al 55 %. La capa capturada trae las letras ya en su tinte y su alfa.
+  };
+  // Negativo teñido (igual que la vista previa): dentro de las letras, el vídeo invertido en
+  // gris multiplicado por el tinte de cada palabra y el tinte en trama al 55 %. La capa
+  // capturada trae las letras ya en su tinte y su alfa.
+  const ponerNegativo = (mov) => {
+    if (!mov) return;
     const i = entradas.length;
-    entradas.push(['-i', extras.negativoMov]);
+    entradas.push(['-i', mov]);
     const [b1, b2, inv, nm1, nm2, tc, ta, col, cola, et] = ['nb1', 'nb2', 'ninv', 'nm1', 'nm2', 'ntc', 'nta', 'ncol', 'ncola', 'nfin'].map((x) => `${x}${k++}`);
     filtros.push(`[${vfinal}]split[${b1}][${b2}]`);
     filtros.push(`[${b2}]format=gbrp,negate,format=gray,gblur=sigma=1.2,format=gbrp[${inv}]`);
@@ -253,7 +255,9 @@ export function construirGrafo(proyecto, op = {}) {
     filtros.push(`[${col}][${ta}]alphamerge[${cola}]`);
     filtros.push(`[${b1}][${cola}]overlay=0:0:format=auto:eof_action=pass[${et}]`);
     vfinal = et;
-  }
+  };
+  ponerTextos(extras?.textosMov);
+  ponerNegativo(extras?.negativoMov);
   if (extras?.persona?.tramos?.length) {
     const capa = capaPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++ });
     if (capa) {
@@ -262,6 +266,9 @@ export function construirGrafo(proyecto, op = {}) {
       vfinal = et;
     }
   }
+  // Lo marcado «delante de la persona», encima de la silueta.
+  ponerTextos(extras?.textosDelanteMov);
+  ponerNegativo(extras?.negativoDelanteMov);
   // Textos (subtítulos y títulos) quemados con libass; la copia limpia va sin ellos.
   let quemar = '';
   const pistasTexto = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && !t.oculta && !(extras?.textosMov && t.papel === 'subtitulo')).map((t) => t.id));

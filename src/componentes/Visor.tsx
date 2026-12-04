@@ -76,6 +76,8 @@ export function Visor() {
   const pistasV = pistasVideoAbajoArriba(proyecto);
   const z = ZONA_SEGURA_REEL;
 
+  // Algún texto marcado «delante de la persona»: se pinta en otra capa por encima de la silueta.
+  const hayDelante = !!proyecto.estilos.subtitulo.detras && proyecto.clips.some((c) => c.delante || c.diseno?.lineas.some((l) => l.delante));
   return (
     <div className="visor">
       <div className="visor-caja" ref={caja}>
@@ -93,10 +95,18 @@ export function Visor() {
           {proyecto.estilos.subtitulo.detras || proyecto.estilos.subtitulo.negativo ? (
             <>
               <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
-                <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={proyecto.estilos.subtitulo.negativo ? 'normal' : undefined} />
+                <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={proyecto.estilos.subtitulo.negativo ? 'normal' : undefined} capa={hayDelante ? 'detras' : undefined} />
               </div>
-              {proyecto.estilos.subtitulo.negativo && <CapasNegativo ancho={anchoLienzo} />}
+              {proyecto.estilos.subtitulo.negativo && <CapasNegativo ancho={anchoLienzo} lado={hayDelante ? 'detras' : undefined} />}
               {proyecto.estilos.subtitulo.detras && <CapaPersona capas={capas} />}
+              {hayDelante && (
+                <>
+                  <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>
+                    <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={proyecto.estilos.subtitulo.negativo ? 'normal' : undefined} capa="delante" />
+                  </div>
+                  {proyecto.estilos.subtitulo.negativo && <CapasNegativo ancho={anchoLienzo} lado="delante" z={42} />}
+                </>
+              )}
               <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>
                 <CapaTextos ancho={anchoLienzo} solo="titulos" />
               </div>

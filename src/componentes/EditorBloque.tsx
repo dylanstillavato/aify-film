@@ -67,6 +67,7 @@ export function EditorBloque({ c }: { c: Clip }) {
     );
   }
   let k = 0;
+  const conPersona = !!almacen.get().proyecto.estilos.subtitulo.detras;
   const lineaDe = (i: number, cambios: Partial<LineaDiseno>) =>
     cambiarDisenos(c.id, (dd, propio) => ({
       ...dd,
@@ -117,6 +118,11 @@ export function EditorBloque({ c }: { c: Clip }) {
                   <label>
                     <input type="checkbox" checked={l.cursiva ?? !!l.serif} onChange={(e) => lineaDe(i, { cursiva: e.target.checked })} /> Cursiva
                   </label>
+                  {conPersona && (
+                    <label title="Esta parte va por encima de la silueta en vez de detrás">
+                      <input type="checkbox" checked={!!(l.delante ?? c.delante)} onChange={(e) => lineaDe(i, { delante: e.target.checked })} /> Delante de la persona
+                    </label>
+                  )}
                 </div>
                 <div className="segmentado tamanos">
                   {(

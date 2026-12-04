@@ -200,7 +200,7 @@ ipcMain.handle('exportar:elegirCarpeta', async () => {
 // ── Capas de la exportación que no son ffmpeg puro ────────────────
 // Subtítulos en bloques / detrás de la persona: se fotografía la misma capa de la vista previa
 // (ventana invisible, fondo transparente) y se pasa a ffmpeg como vídeo con transparencia.
-async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null) {
+async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa = null) {
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const fps = proyecto.fps;
   const total = Math.max(duracionProyecto(proyecto), 1 / fps);
@@ -223,8 +223,8 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null) {
     if (process.env.VITE_DEV_URL) await win.loadURL(`${process.env.VITE_DEV_URL}#capa-textos`);
     else await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'), { hash: 'capa-textos' });
     for (let i = 0; i < 50 && !(await win.webContents.executeJavaScript('!!window.__pintar')); i++) await new Promise((r) => setTimeout(r, 100));
-    await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(parte)})`);
-    const salida = path.join(dir, `subtitulos${parte === 'negativo' ? '-negativo' : ''}.mov`);
+    await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(parte)}, ${JSON.stringify(capa)})`);
+    const salida = path.join(dir, `subtitulos${parte === 'negativo' ? '-negativo' : ''}${capa ? `-${capa}` : ''}.mov`);
     const ff = spawn(FFMPEG, ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-', '-c:v', 'qtrle', '-pix_fmt', 'argb', salida], { stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
     ff.stderr.on('data', (b) => (err = (err + b).slice(-3000)));
@@ -319,9 +319,21 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
         enviar('exportar:progreso', { pct: 0, paso: 'Preparando los subtítulos' });
         const persona = sub.detras ? await siluetasExport(proyecto) : null;
         const neg = !!sub.negativo;
-        const textosMov = await capturarSubtitulos(proyecto, dir, (x) => enviar('exportar:progreso', { pct: x * (neg ? 0.12 : 0.25), paso: 'Preparando los subtítulos' }), neg ? 'normal' : null);
-        const negativoMov = neg ? await capturarSubtitulos(proyecto, dir, (x) => enviar('exportar:progreso', { pct: 0.12 + x * 0.13, paso: 'Preparando los subtítulos' }), 'negativo') : null;
-        return { textosMov, negativoMov, persona };
+        // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
+        const delante = !!sub.detras && proyecto.clips.some((c) => c.delante || c.diseno?.lineas?.some((l) => l.delante));
+        const pasos = (neg ? 2 : 1) * (delante ? 2 : 1);
+        let hecho = 0;
+        const captura = async (parte, capa) => {
+          const r = await capturarSubtitulos(proyecto, dir, (x) => enviar('exportar:progreso', { pct: ((hecho + x) / pasos) * 0.25, paso: 'Preparando los subtítulos' }), parte, capa);
+          hecho++;
+          return r;
+        };
+        const lado = delante ? 'detras' : null;
+        const textosMov = await captura(neg ? 'normal' : null, lado);
+        const negativoMov = neg ? await captura('negativo', lado) : null;
+        const textosDelanteMov = delante ? await captura(neg ? 'normal' : null, 'delante') : null;
+        const negativoDelanteMov = delante && neg ? await captura('negativo', 'delante') : null;
+        return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov };
       }
     : null;
   const tarea = exportar(proyecto, { salida, salidaLimpia, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: capas ? 0.25 + pct * 0.75 : pct }) });

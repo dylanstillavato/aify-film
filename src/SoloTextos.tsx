@@ -7,7 +7,7 @@ import { CapaTextos } from './componentes/CapaTextos';
 import type { Proyecto } from './tipos';
 
 export function SoloTextos() {
-  const [estado, setEstado] = useState<{ p: Proyecto; t: number; k: number; parte?: 'normal' | 'negativo' } | null>(null);
+  const [estado, setEstado] = useState<{ p: Proyecto; t: number; k: number; parte?: 'normal' | 'negativo'; capa?: 'detras' | 'delante' } | null>(null);
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
@@ -15,23 +15,25 @@ export function SoloTextos() {
     if (raiz) raiz.style.background = 'transparent';
     let proyecto: Proyecto | null = null;
     let parte: 'normal' | 'negativo' | undefined;
-    (window as any).__cargar = (json: string, p?: 'normal' | 'negativo') => {
+    let capa: 'detras' | 'delante' | undefined;
+    (window as any).__cargar = (json: string, p?: 'normal' | 'negativo', ca?: 'detras' | 'delante') => {
       proyecto = JSON.parse(json);
-      parte = p;
+      parte = p || undefined;
+      capa = ca || undefined;
       return true;
     };
     // `k` = número de serie: se pinta en el píxel (0,0) para que el proceso principal sepa
     // que el fotograma que recibe es este y no uno anterior.
     (window as any).__pintar = (t: number, k: number) =>
       new Promise((res) => {
-        flushSync(() => setEstado({ p: proyecto!, t, k, parte }));
+        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa }));
         requestAnimationFrame(() => res(true));
       });
   }, []);
   if (!estado) return null;
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden' }}>
-      <CapaTextos ancho={window.innerWidth} proyectoFijo={estado.p} tFijo={estado.t} solo="subtitulos" parte={estado.parte} tinte={estado.parte === 'negativo'} />
+      <CapaTextos ancho={window.innerWidth} proyectoFijo={estado.p} tFijo={estado.t} solo="subtitulos" parte={estado.parte} capa={estado.capa} tinte={estado.parte === 'negativo'} />
       <div style={{ position: 'fixed', left: 0, top: 0, width: 2, height: 2, background: `rgb(${estado.k % 256}, ${Math.floor(estado.k / 256) % 256}, 7)` }} />
     </div>
   );

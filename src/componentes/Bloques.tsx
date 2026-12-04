@@ -96,7 +96,7 @@ export function PalabraSuelta({ c, e, local, escala }: { c: Clip; e: EstiloTexto
 }
 
 /** Bloque apilado. `ancho` = ancho del lienzo en px. */
-export function Bloque({ c, e, local, ancho, alto, parte, tinte }: { c: Clip; e: EstiloTexto; local: number; ancho: number; alto: number; parte?: 'normal' | 'negativo'; tinte?: boolean | string }) {
+export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Clip; e: EstiloTexto; local: number; ancho: number; alto: number; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante' }) {
   const d = c.diseno as Diseno;
   const escala = ancho / 1080;
   const ps = tiemposDePalabras(c) as { t: string; s: number }[];
@@ -121,7 +121,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte }: { c: Clip; e:
     const degradado = l.tipo === 'clave' && l.color2;
     // Negativo: el color se mezcla en modo diferencia con el vídeo; sin trazo, sombra ni brillo.
     const neg = l.negativo ?? (l.tipo !== 'pequena' && !!e.negativo);
-    const oculta = parte && (parte === 'negativo') !== neg;
+    const oculta = (parte && (parte === 'negativo') !== neg) || (capa && (capa === 'delante') !== !!(l.delante ?? c.delante));
     return (
       <div
         key={i}

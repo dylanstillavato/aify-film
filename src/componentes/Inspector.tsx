@@ -153,6 +153,16 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
       </div>
       <div className="inspector-cuerpo">
         <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />
+        {bloques && !!almacen.get().proyecto.estilos.subtitulo.detras && (
+          <label className="casilla" title="Todo este texto por encima de la silueta (cada parte del bloque se puede cambiar abajo)">
+            <input
+              type="checkbox"
+              checked={!!clip.delante || !!clip.diseno?.lineas.every((l) => l.delante)}
+              onChange={(e) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, delante: e.target.checked || undefined, diseno: x.diseno && { ...x.diseno, lineas: x.diseno.lineas.map((l) => ({ ...l, delante: undefined })) } } : x)) }))}
+            />{' '}
+            Delante de la persona
+          </label>
+        )}
         {bloques ? <EditorBloque c={clip} /> : <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>}
         <div className="fila-botones">
           <button className="boton-sec" title="Añade un subtítulo nuevo justo antes de este (sin borrar nada)" onClick={() => insertarJunto(id, -1)}>
