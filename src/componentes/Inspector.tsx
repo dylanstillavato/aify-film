@@ -3,7 +3,7 @@ import { EditorBloque } from './EditorBloque';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { useEffect, useState } from 'react';
-import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto } from '../acciones';
+import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, bordesSubtitulo } from '../acciones';
 import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
@@ -137,6 +137,19 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
       <div className="panel-titulo">
         <span>{rol}</span>
         <span className="tenue">{dur.toFixed(2)} s</span>
+      </div>
+      <div className="duracion-sub">
+        <span>Duración</span>
+        <button className="boton-sec" title="0,1 s menos (el siguiente empieza antes si iban pegados)" onClick={() => bordesSubtitulo(id, clip.start, clip.start + dur - 0.1)}>−</button>
+        <input
+          type="number"
+          step={0.1}
+          min={0.2}
+          value={Number(dur.toFixed(2))}
+          onChange={(e) => Number(e.target.value) > 0 && bordesSubtitulo(id, clip.start, clip.start + Number(e.target.value))}
+        />
+        <span className="tenue">s</span>
+        <button className="boton-sec" title="0,1 s más (el siguiente se acorta)" onClick={() => bordesSubtitulo(id, clip.start, clip.start + dur + 0.1)}>+</button>
       </div>
       <div className="inspector-cuerpo">
         <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />

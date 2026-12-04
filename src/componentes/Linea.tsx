@@ -1,7 +1,7 @@
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
-import { anadirSubtitulo, anadirPista, borrarPista, brollArriba, brollConIA, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -161,6 +161,14 @@ export function Linea() {
       const a = arrRef.current!;
       setArr(null);
       if (!a.movido || (a.dx === 0 && a.dp === 0)) return;
+      // Un subtítulo estirado o encogido por un borde: el de al lado cede o recoge el tiempo.
+      const p0 = almacen.get().proyecto;
+      const pr = p0.clips.find((c) => c.id === a.principal);
+      if (pr && a.tipo !== 'mover' && a.ids.size === 1 && p0.pistas.find((t) => t.id === pr.pista)?.tipo === 'texto') {
+        const n = aplicar(p0, a).find((c) => c.id === pr.id)!;
+        bordesSubtitulo(pr.id, n.start, n.start + n.dur);
+        return;
+      }
       cambiar((p) => {
         const nuevos = aplicar(p, a).map((c) => (a.ids.has(c.id) ? { ...c, start: aFotograma(c.start, p.fps), in: Math.max(0, c.in), dur: aFotograma(c.dur, p.fps) } : c));
         let clips = nuevos;

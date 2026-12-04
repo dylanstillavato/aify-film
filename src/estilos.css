@@ -1630,3 +1630,23 @@ html.captura #raiz {
   font-size: 11px;
   padding: 4px 2px;
 }
+
+.duracion-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+  font-size: 12px;
+}
+.duracion-sub input {
+  width: 64px;
+  background: #0006;
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  color: var(--texto);
+  padding: 4px 6px;
+}
+.duracion-sub .boton-sec {
+  width: 28px;
+  padding: 3px 0;
+}

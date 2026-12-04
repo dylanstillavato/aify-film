@@ -1135,3 +1135,42 @@ export function unirCon(id: string, dir: -1 | 1) {
   ajustar({ seleccion: [c.id, otro.id] });
   unirSubtitulos();
 }
+
+/**
+ * Cambia el principio y el final de un subtítulo y el de al lado cede o recoge ese tiempo
+ * (si se alarga, el siguiente se acorta; si se acorta y estaban pegados, el siguiente empieza
+ * antes). Cada palabra sigue saliendo en su momento del audio.
+ */
+export function bordesSubtitulo(id: string, start: number, end: number) {
+  cambiar((p) => {
+    const c = p.clips.find((x) => x.id === id);
+    if (!c) return p;
+    const fps = p.fps;
+    const min = 0.2;
+    const hermanos = p.clips.filter((x) => x.pista === c.pista && x.id !== id).sort((a, b) => a.start - b.start);
+    const ant = [...hermanos].reverse().find((x) => x.start < c.start);
+    const sig = hermanos.find((x) => x.start >= c.start);
+    const fin0 = c.start + c.dur;
+    const pegadoSig = sig && sig.start - fin0 < 0.05;
+    const pegadoAnt = ant && c.start - (ant.start + ant.dur) < 0.05;
+    let s = aFotograma(Math.max(0, start), fps);
+    let e = aFotograma(end, fps);
+    if (sig) e = Math.min(e, sig.start + sig.dur - min);
+    if (ant) s = Math.max(s, ant.start + min);
+    if (e - s < min) e = s + min;
+    // Tiempos de palabra relativos al principio: se conservan en tiempo absoluto.
+    const retiempo = (x: Clip, nuevoStart: number, nuevaDur: number): Clip => {
+      const ws = tiemposDePalabras(x) as { s: number }[];
+      return { ...x, start: nuevoStart, dur: nuevaDur, tiempos: ws.map((w) => Math.max(0, Math.min(nuevaDur - 0.05, x.start + w.s - nuevoStart))) };
+    };
+    return {
+      ...p,
+      clips: p.clips.map((x) => {
+        if (x.id === id) return retiempo(x, s, e - s);
+        if (sig && x.id === sig.id && (pegadoSig || e > sig.start)) return retiempo(x, e, sig.start + sig.dur - e);
+        if (ant && x.id === ant.id && (pegadoAnt || s < ant.start + ant.dur)) return { ...x, dur: s - ant.start };
+        return x;
+      }),
+    };
+  });
+}
