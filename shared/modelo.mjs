@@ -215,3 +215,18 @@ export function palabrasDelMontaje(p, textos) {
   }
   return out.sort((a, b) => a.s - b.s);
 }
+
+/**
+ * Inicio (s, relativo al clip) de cada palabra de un texto, para el karaoke.
+ * Usa los tiempos guardados al generar los subtítulos si el texto no ha cambiado
+ * de número de palabras; si no, reparte el clip a partes iguales.
+ */
+export function tiemposDePalabras(clip) {
+  const fichas = (clip.texto || '').split(/\s+/).filter(Boolean);
+  if (Array.isArray(clip.tiempos) && clip.tiempos.length === fichas.length) return fichas.map((t, i) => ({ t, s: clip.tiempos[i] }));
+  const paso = (clip.dur || 1) / Math.max(1, fichas.length);
+  return fichas.map((t, i) => ({ t, s: i * paso }));
+}
+
+/** Escala del «pop» de entrada en el fotograma n desde que aparece el texto (3 fotogramas). */
+export const POP = [1.16, 1.07, 1.02];

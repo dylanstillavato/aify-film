@@ -48,6 +48,15 @@ function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto 
           <input type="checkbox" checked={e.brillo} onChange={(x) => ed({ brillo: x.target.checked })} /> Brillo
         </label>
       </div>
+      <label className="campo campo-texto">
+        <span>Animación</span>
+        <select value={e.animacion || 'ninguna'} onChange={(x) => ed({ animacion: x.target.value as EstiloTexto['animacion'] })}>
+          <option value="ninguna">Sin animación</option>
+          <option value="pop">Pop al entrar</option>
+          <option value="karaoke">Karaoke (lo que falta, apagado)</option>
+          <option value="pop-karaoke">Pop + karaoke</option>
+        </select>
+      </label>
       <div className="tenue mini">Fuente: {e.fuente}</div>
     </div>
   );

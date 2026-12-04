@@ -362,7 +362,8 @@ export function generarSubtitulos(modo: 'palabra' | 'frase' | 'n-palabras', n = 
         })
         .join(' ')
         .replace(/\s*([.,;:])$/, modo === 'frase' ? '$1' : '');
-      return { id: nuevoId('c'), medio: '', pista: pista.id, start: ini, in: 0, dur: Math.max(1 / fps, aFotograma(finG, fps) - ini), texto };
+      const tiempos = gr.map((w) => Math.max(0, Math.round((w.s - ini) * 1000) / 1000));
+      return { id: nuevoId('c'), medio: '', pista: pista.id, start: ini, in: 0, dur: Math.max(1 / fps, aFotograma(finG, fps) - ini), texto, tiempos };
     });
     return { ...p, modoSubtitulos: { modo, palabras: n }, clips: [...p.clips.filter((c) => c.pista !== pista.id), ...nuevos] };
   });

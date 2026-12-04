@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { tiemposDePalabras } from '../shared/modelo.mjs';
 
 /** #RRGGBB + opacidad (0-1) → &HAABBGGRR de ASS (AA = transparencia). */
 export function colorAss(hex = '#FFFFFF', opacidad = 1) {
@@ -33,6 +34,19 @@ export function textoAss(texto, estilo) {
   return t.replace(/\*([^*]+)\*/g, `{\\c${dest}\\fscx112\\fscy112}$1{\\c${base}\\fscx100\\fscy100}`);
 }
 
+/** Karaoke: cada palabra con su \\k (centésimas hasta la siguiente); las destacadas, en su color. */
+export function textoKaraoke(clip, estilo) {
+  const ps = tiemposDePalabras(clip);
+  return ps
+    .map((p, i) => {
+      const hasta = i + 1 < ps.length ? ps[i + 1].s : clip.dur;
+      const cs = Math.max(1, Math.round((hasta - p.s) * 100));
+      const pre = i === 0 && p.s > 0 ? `{\\k${Math.round(p.s * 100)}}` : '';
+      return `${pre}{\\k${cs}}${textoAss(p.t, estilo)}`;
+    })
+    .join(' ');
+}
+
 function lineaEstilo(nombre, e) {
   const caja = !!e.caja;
   const contorno = e.contorno?.grosor ?? 0;
@@ -45,7 +59,8 @@ function lineaEstilo(nombre, e) {
     e.fuente || 'Helvetica',
     Math.round(e.tamano),
     colorAss(e.color),
-    colorAss(e.colorDestacado || e.color),
+    // En karaoke, SecondaryColour = las palabras que aún no se han dicho (al 32 %).
+    e.animacion?.includes('karaoke') ? colorAss(e.color, 0.32) : colorAss(e.colorDestacado || e.color),
     colorBorde,
     colorAss('#000000', 0.55),
     e.negrita === false ? 0 : -1,
@@ -78,6 +93,9 @@ export function construirAss(textos, estilosBase, W, H) {
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     lineaEstilo('subtitulo', estilos.subtitulo),
     lineaEstilo('titulo', estilos.titulo),
+    // Texto sin caja: la caja va en su propia capa debajo (libass trocea la caja en cada cambio de estilo).
+    lineaEstilo('subtitulo-texto', { ...estilos.subtitulo, caja: null }),
+    lineaEstilo('titulo-texto', { ...estilos.titulo, caja: null }),
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -89,12 +107,20 @@ export function construirAss(textos, estilosBase, W, H) {
     const y = Math.round((e.posicionY ?? 0.7) * H);
     const ancho = Math.round(W * (e.ancho ?? 0.84));
     const margen = Math.round((W - ancho) / 2);
-    const capa = t.rol === 'titulo' ? 2 : 1;
+    const capa = t.rol === 'titulo' ? 4 : 1;
     // Brillo: una copia desenfocada debajo, del mismo color.
     if (e.brillo) {
       ev.push(`Dialogue: ${capa - 1},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})\\blur12\\bord6\\3c${colorAss(e.color)}\\alpha&H90&}${textoAss(t.texto, { ...e, colorDestacado: null })}`);
     }
-    ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})}${textoAss(t.texto, e)}`);
+    const pop = e.animacion?.includes('pop') ? '\\fscx116\\fscy116\\t(0,40,\\fscx107\\fscy107)\\t(40,80,\\fscx102\\fscy102)\\t(80,120,\\fscx100\\fscy100)' : '';
+    const cuerpo = e.animacion?.includes('karaoke') ? textoKaraoke(t, e) : textoAss(t.texto, e);
+    if (e.caja) {
+      const liso = escapar((e.mayusculas ? t.texto.toUpperCase() : t.texto).replace(/\*/g, ''));
+      ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}\\1a&HFF&\\shad0}${liso}`);
+      ev.push(`Dialogue: ${capa + 1},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol}-texto,,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}}${cuerpo}`);
+      continue;
+    }
+    ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}}${cuerpo}`);
   }
   return [...cab, ...ev, ''].join('\n');
 }
