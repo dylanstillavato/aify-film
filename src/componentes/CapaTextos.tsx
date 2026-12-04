@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { fin } from '../../shared/modelo.mjs';
+import { fin, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { useEstado, useReloj } from '../estado';
-import type { EstiloTexto } from '../tipos';
+import type { Clip, EstiloTexto } from '../tipos';
 
 const cargadas = new Set<string>();
 
@@ -63,6 +63,27 @@ export function TextoConDestacadas({ texto, e }: { texto: string; e: EstiloTexto
   );
 }
 
+function Destacable({ t, e, apagada }: { t: string; e: EstiloTexto; apagada: boolean }) {
+  const dest = t.startsWith('*') && t.endsWith('*') && t.length > 2;
+  const limpio = t.replace(/\*/g, '');
+  return <span style={{ opacity: apagada ? 0.32 : 1, ...(dest ? { color: e.colorDestacado || e.color, fontSize: '1.12em' } : null) }}>{limpio}</span>;
+}
+
+/** Karaoke: lo ya dicho a color, lo que falta al 32 %. */
+function Karaoke({ c, e, local }: { c: Clip; e: EstiloTexto; local: number }) {
+  const ps = tiemposDePalabras(c) as { t: string; s: number }[];
+  return (
+    <>
+      {ps.map((p, i) => (
+        <span key={i}>
+          <Destacable t={p.t} e={e} apagada={local < p.s} />
+          {i < ps.length - 1 ? ' ' : ''}
+        </span>
+      ))}
+    </>
+  );
+}
+
 /** Subtítulos y títulos activos en el cabezal, encima del vídeo. `ancho` = ancho del lienzo en px. */
 export function CapaTextos({ ancho }: { ancho: number }) {
   const proyecto = useEstado((e) => e.proyecto);
@@ -77,8 +98,11 @@ export function CapaTextos({ ancho }: { ancho: number }) {
         const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && x.texto);
         if (!c) return null;
         const e = p.papel === 'titulo' ? est.titulo : est.subtitulo;
+        const local = t - c.start;
+        const n = Math.floor(local * proyecto.fps + 1e-6);
+        const pop = e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1;
         return (
-          <div key={p.id} className="texto-en-pantalla" style={{ top: `${e.posicionY * 100}%`, width: `${(e.ancho ?? 0.84) * 100}%`, ...estiloCss(e, escala) }}>
+          <div key={p.id} className="texto-en-pantalla" style={{ top: `${e.posicionY * 100}%`, width: `${(e.ancho ?? 0.84) * 100}%`, ...estiloCss(e, escala), transform: `translate(-50%, -50%) scale(${pop})` }}>
             <span
               style={
                 e.caja
@@ -86,7 +110,7 @@ export function CapaTextos({ ancho }: { ancho: number }) {
                   : undefined
               }
             >
-              <TextoConDestacadas texto={c.texto!} e={e} />
+              {e.animacion?.includes('karaoke') ? <Karaoke c={c} e={e} local={local} /> : <TextoConDestacadas texto={c.texto!} e={e} />}
             </span>
           </div>
         );
