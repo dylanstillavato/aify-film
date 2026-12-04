@@ -31,7 +31,8 @@ export function textoAss(texto, estilo) {
   if (!estilo.colorDestacado) return t.replace(/\*/g, '');
   const base = colorAss(estilo.color);
   const dest = colorAss(estilo.colorDestacado);
-  return t.replace(/\*([^*]+)\*/g, `{\\c${dest}\\fscx112\\fscy112}$1{\\c${base}\\fscx100\\fscy100}`);
+  const k = Math.round((estilo.escalaDestacado ?? 1.12) * 100);
+  return t.replace(/\*([^*]+)\*/g, `{\\c${dest}\\fscx${k}\\fscy${k}}$1{\\c${base}\\fscx100\\fscy100}`);
 }
 
 /** Karaoke: cada palabra con su \\k (centésimas hasta la siguiente); las destacadas, en su color. */
@@ -64,7 +65,10 @@ function lineaEstilo(nombre, e) {
     colorBorde,
     colorAss('#000000', 0.55),
     e.negrita === false ? 0 : -1,
-    0, 0, 0, 100, 100, 0, 0,
+    e.cursiva ? -1 : 0,
+    0, 0, 100, 100,
+    Math.round((e.espaciado ?? 0) * e.tamano * 10) / 10,
+    0,
     caja ? 3 : 1,
     bord,
     sombra,
@@ -114,6 +118,15 @@ export function construirAss(textos, estilosBase, W, H) {
     }
     const pop = e.animacion?.includes('pop') ? '\\fscx116\\fscy116\\t(0,40,\\fscx107\\fscy107)\\t(40,80,\\fscx102\\fscy102)\\t(80,120,\\fscx100\\fscy100)' : '';
     const cuerpo = e.animacion?.includes('karaoke') ? textoKaraoke(t, e) : textoAss(t.texto, e);
+    if (e.caja?.franja) {
+      // Franja a todo el ancho (texto de Snapchat): un rectángulo dibujado detrás, alto según las líneas.
+      const lineas = lineasEstimadas(t.texto.replace(/\*/g, ''), e, ancho);
+      const alto = Math.round(e.tamano * (1.2 * lineas + 0.5));
+      const y0 = Math.round(y - alto / 2);
+      ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol}-texto,,0,0,0,,{\\an7\\pos(0,${y0})\\bord0\\shad0\\1c${colorAss(e.caja.color)}\\1a&H${Math.round((1 - (e.caja.opacidad ?? 0.5)) * 255).toString(16).padStart(2, '0').toUpperCase()}&\\p1}m 0 0 l ${W} 0 ${W} ${alto} 0 ${alto}{\\p0}`);
+      ev.push(`Dialogue: ${capa + 1},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol}-texto,,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}}${cuerpo}`);
+      continue;
+    }
     if (e.caja) {
       const liso = escapar((e.mayusculas ? t.texto.toUpperCase() : t.texto).replace(/\*/g, ''));
       ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}\\1a&HFF&\\shad0}${liso}`);
@@ -123,6 +136,21 @@ export function construirAss(textos, estilosBase, W, H) {
     ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}}${cuerpo}`);
   }
   return [...cab, ...ev, ''].join('\n');
+}
+
+/** Cuántas líneas ocupará el texto (ancho medio de letra ≈ 0,52 del tamaño). */
+export function lineasEstimadas(texto, e, ancho) {
+  const letra = e.tamano * ((e.negrita === false ? 0.46 : 0.52) + (e.espaciado ?? 0));
+  let lineas = 1;
+  let actual = 0;
+  for (const w of texto.split(/\s+/).filter(Boolean)) {
+    const largo = (w.length + 1) * letra;
+    if (actual && actual + largo > ancho) {
+      lineas++;
+      actual = largo;
+    } else actual += largo;
+  }
+  return lineas;
 }
 
 /** Copia a `dir` las fuentes de los estilos (libass las busca por nombre en fontsdir). */

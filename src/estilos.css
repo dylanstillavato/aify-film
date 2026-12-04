@@ -1392,3 +1392,4 @@ button.accion:hover {
   font-size: 12px;
   white-space: nowrap;
 }
+.texto-en-pantalla.franja { box-sizing: border-box; }

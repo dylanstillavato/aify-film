@@ -357,7 +357,15 @@ const pistaDe = (p: Proyecto, papel: string) => p.pistas.find((t) => t.tipo === 
 
 /** Agrupa las palabras del montaje según el modo y crea los subtítulos (sustituye los que haya). */
 export function generarSubtitulos(modo: 'palabra' | 'frase' | 'n-palabras', n = 3) {
-  const ws = palabrasMontaje();
+  let ws = palabrasMontaje();
+  const pr = proy();
+  if (pr.estilos.subtitulo.sinBroll) {
+    // Mientras se ve un b-roll (vídeo en una pista por encima de V1), sin subtítulos.
+    const v1 = pr.pistas.find((t) => t.id === 'v1') || pr.pistas.filter((t) => t.tipo === 'video').pop();
+    const encima = pr.clips.filter((c) => c.medio && c.pista !== v1?.id && pr.pistas.find((t) => t.id === c.pista && t.tipo === 'video' && !t.oculta));
+    const tapada = (t: number) => encima.some((c) => t >= c.start && t < c.start + c.dur);
+    ws = ws.filter((w) => !tapada((w.s + w.e) / 2));
+  }
   const prop = ia.get().propuestas;
   const corr = prop?.correcciones || {};
   const dest = new Set((prop?.destacadas || []).map((x) => x.toLowerCase()));

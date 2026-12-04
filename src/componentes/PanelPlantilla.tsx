@@ -39,6 +39,12 @@ function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto 
           <input type="checkbox" checked={!!e.caja} onChange={(x) => ed({ caja: x.target.checked ? { color: '#000000', opacidad: 0.55 } : null })} /> Caja
         </label>
         <label>
+          <input type="checkbox" checked={!!e.caja?.franja} onChange={(x) => ed({ caja: x.target.checked ? { color: '#000000', opacidad: 0.5, franja: true } : null })} /> Franja (Snapchat)
+        </label>
+        <label>
+          <input type="checkbox" checked={!!e.cursiva} onChange={(x) => ed({ cursiva: x.target.checked })} /> Cursiva
+        </label>
+        <label>
           <input type="checkbox" checked={!!e.contorno} onChange={(x) => ed({ contorno: x.target.checked ? { color: '#000000', grosor: 4 } : null })} /> Contorno
         </label>
         <label>
@@ -48,6 +54,21 @@ function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto 
           <input type="checkbox" checked={e.brillo} onChange={(x) => ed({ brillo: x.target.checked })} /> Brillo
         </label>
       </div>
+      <label className="campo">
+        <span>Letras</span>
+        <input type="range" min={-0.08} max={0.2} step={0.005} value={e.espaciado ?? 0} onChange={(x) => ed({ espaciado: Number(x.target.value) })} />
+        <span className="valor">{Math.round((e.espaciado ?? 0) * 100)}</span>
+      </label>
+      <label className="campo">
+        <span>Destacadas</span>
+        <input type="range" min={1} max={2.5} step={0.05} value={e.escalaDestacado ?? 1.12} onChange={(x) => ed({ escalaDestacado: Number(x.target.value) })} />
+        <span className="valor">{Math.round((e.escalaDestacado ?? 1.12) * 100)}%</span>
+      </label>
+      {rol === 'subtitulo' && (
+        <label className="fila-casillas">
+          <input type="checkbox" checked={!!e.sinBroll} onChange={(x) => ed({ sinBroll: x.target.checked })} /> Sin subtítulos sobre el B-roll
+        </label>
+      )}
       <label className="campo campo-texto">
         <span>Animación</span>
         <select value={e.animacion || 'ninguna'} onChange={(x) => ed({ animacion: x.target.value as EstiloTexto['animacion'] })}>

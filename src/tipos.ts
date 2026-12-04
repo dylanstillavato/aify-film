@@ -52,7 +52,7 @@ export interface EstiloTexto {
   colorDestacado: string | null;
   mayusculas: boolean;
   posicionY: number;
-  caja: { color: string; opacidad: number } | null;
+  caja: { color: string; opacidad: number; franja?: boolean } | null; // franja = a todo el ancho (estilo Snapchat)
   contorno: { color: string; grosor: number } | null;
   sombra: boolean;
   brillo: boolean;
@@ -60,6 +60,10 @@ export interface EstiloTexto {
   duracion?: number;
   negrita?: boolean;
   animacion?: 'ninguna' | 'pop' | 'karaoke' | 'pop-karaoke';
+  cursiva?: boolean;
+  espaciado?: number; // entre letras, en em (-0.03 = más juntas)
+  escalaDestacado?: number; // tamaño de las *destacadas* (1.12 por defecto)
+  sinBroll?: boolean; // subtítulos: no ponerlos mientras se ve un b-roll (V2)
 }
 
 export interface Plantilla {

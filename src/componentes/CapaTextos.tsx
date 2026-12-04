@@ -37,6 +37,8 @@ export function estiloCss(e: EstiloTexto, escala: number): React.CSSProperties {
     fontFamily: `"${e.fuente}", -apple-system, sans-serif`,
     fontSize: e.tamano * escala,
     fontWeight: e.negrita === false ? 400 : 700,
+    fontStyle: e.cursiva ? 'italic' : 'normal',
+    letterSpacing: e.espaciado ? `${e.espaciado}em` : undefined,
     color: e.color,
     textTransform: e.mayusculas ? 'uppercase' : 'none',
     textShadow: sombras.join(',') || undefined,
@@ -52,7 +54,7 @@ export function TextoConDestacadas({ texto, e }: { texto: string; e: EstiloTexto
     <>
       {partes.map((p, i) =>
         p.startsWith('*') && p.endsWith('*') ? (
-          <span key={i} style={{ color: e.colorDestacado || e.color, fontSize: '1.12em' }}>
+          <span key={i} style={{ color: e.colorDestacado || e.color, fontSize: `${e.escalaDestacado ?? 1.12}em` }}>
             {p.slice(1, -1)}
           </span>
         ) : (
@@ -66,7 +68,7 @@ export function TextoConDestacadas({ texto, e }: { texto: string; e: EstiloTexto
 function Destacable({ t, e, apagada }: { t: string; e: EstiloTexto; apagada: boolean }) {
   const dest = t.startsWith('*') && t.endsWith('*') && t.length > 2;
   const limpio = t.replace(/\*/g, '');
-  return <span style={{ opacity: apagada ? 0.32 : 1, ...(dest ? { color: e.colorDestacado || e.color, fontSize: '1.12em' } : null) }}>{limpio}</span>;
+  return <span style={{ opacity: apagada ? 0.32 : 1, ...(dest ? { color: e.colorDestacado || e.color, fontSize: `${e.escalaDestacado ?? 1.12}em` } : null) }}>{limpio}</span>;
 }
 
 /** Karaoke: lo ya dicho a color, lo que falta al 32 %. */
@@ -101,6 +103,13 @@ export function CapaTextos({ ancho }: { ancho: number }) {
         const local = t - c.start;
         const n = Math.floor(local * proyecto.fps + 1e-6);
         const pop = e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1;
+        const cuerpo = e.animacion?.includes('karaoke') ? <Karaoke c={c} e={e} local={local} /> : <TextoConDestacadas texto={c.texto!} e={e} />;
+        if (e.caja?.franja)
+          return (
+            <div key={p.id} className="texto-en-pantalla franja" style={{ top: `${e.posicionY * 100}%`, width: '100%', background: rgba(e.caja.color, e.caja.opacidad), padding: `${0.31 * e.tamano * escala}px ${((1 - (e.ancho ?? 0.84)) / 2) * 100}%`, ...estiloCss(e, escala), transform: 'translate(-50%, -50%)' }}>
+              <span style={{ display: 'inline-block', transform: `scale(${pop})` }}>{cuerpo}</span>
+            </div>
+          );
         return (
           <div key={p.id} className="texto-en-pantalla" style={{ top: `${e.posicionY * 100}%`, width: `${(e.ancho ?? 0.84) * 100}%`, ...estiloCss(e, escala), transform: `translate(-50%, -50%) scale(${pop})` }}>
             <span

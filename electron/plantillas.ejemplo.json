@@ -57,6 +57,67 @@
    "reglasIA": [
     "Escribe para alguien que no te conoce"
    ]
+  },
+  {
+   "id": "inmobiliaria",
+   "nombre": "Inmobiliaria",
+   "destinoLinea": null,
+   "formato": "9:16",
+   "look": null,
+   "subtitulos": {
+    "fuente": "Helvetica Neue",
+    "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
+    "tamano": 66,
+    "color": "#FFFFFF",
+    "colorDestacado": "#FFB020",
+    "escalaDestacado": 1.5,
+    "negrita": true,
+    "cursiva": true,
+    "espaciado": -0.025,
+    "mayusculas": false,
+    "posicionY": 0.6,
+    "ancho": 0.84,
+    "caja": null,
+    "contorno": null,
+    "sombra": true,
+    "brillo": false,
+    "animacion": "pop",
+    "sinBroll": true,
+    "modo": "n-palabras",
+    "palabras": 2,
+    "notas": "1-2 palabras en blanco, negrita cursiva con sombra suave, a la altura del pecho. Sin subtítulos mientras se ve el B-roll de la casa. Datos que venden (precio, zona, metros) destacados en dorado y más grandes."
+   },
+   "hook": {
+    "fuente": "Helvetica Neue",
+    "archivoFuente": "/System/Library/Fonts/HelveticaNeue.ttc",
+    "tamano": 50,
+    "color": "#FFFFFF",
+    "colorDestacado": null,
+    "negrita": false,
+    "cursiva": false,
+    "mayusculas": false,
+    "posicionY": 0.3,
+    "ancho": 0.94,
+    "caja": {
+     "color": "#000000",
+     "opacidad": 0.5,
+     "franja": true
+    },
+    "contorno": null,
+    "sombra": false,
+    "brillo": false,
+    "duracion": 3,
+    "animacion": "ninguna"
+   },
+   "musica": null,
+   "sfx": "Whoosh suave en cada cambio de estancia; nada encima de la voz.",
+   "reglasIA": [
+    "El gancho va en la franja tipo Snapchat al principio, en minúsculas y en primera persona o con «pov:» (p. ej. «me dieron 30 minutos para grabar esta villa»); sin emojis",
+    "Subtítulos de 1-2 palabras solo mientras sale alguien hablando a cámara; sobre el B-roll de la vivienda, sin subtítulos",
+    "Destacar con *asteriscos* solo los datos que venden: precio, zona, metros, habitaciones, vistas, piscina; como mucho uno por frase",
+    "Abrir con un plano exterior o la mejor estancia, y meter B-roll de cada estancia cuando se habla de ella (planos de 2-4 s)",
+    "Cerrar con el precio o la llamada a la acción dicha a cámara"
+   ]
   }
  ]
 }
