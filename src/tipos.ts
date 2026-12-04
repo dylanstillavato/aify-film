@@ -38,6 +38,7 @@ export interface Clip {
   enlace?: string;
   look?: string;
   texto?: string;
+  tiempos?: number[];
 }
 
 export interface EstiloTexto {
@@ -55,6 +56,7 @@ export interface EstiloTexto {
   ancho?: number;
   duracion?: number;
   negrita?: boolean;
+  animacion?: 'ninguna' | 'pop' | 'karaoke' | 'pop-karaoke';
 }
 
 export interface Plantilla {
