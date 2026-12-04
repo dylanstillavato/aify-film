@@ -65,6 +65,13 @@ export function App() {
         else if (id === 'guardarComo') guardar(true);
         else if (id === 'importar') window.film.elegirMedios().then(importar);
         else if (id === 'exportar') exportarRef.current(true);
+        else if (id === 'seleccionarTodo') {
+          // En un campo de texto, su texto; en el editor, todos los clips.
+          const el = document.activeElement as HTMLElement | null;
+          if (el && el.matches('input:not([type=range]):not([type=checkbox]), textarea, [contenteditable]')) document.execCommand('selectAll');
+          else if (almacen.get().pantalla === 'editor') seleccionarTodo();
+        } else if (id === 'rotarIzq') rotarSeleccion(-90);
+        else if (id === 'rotarDer') rotarSeleccion(90);
       }),
     [],
   );

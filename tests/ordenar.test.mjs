@@ -67,3 +67,23 @@ test('persona en cámara', () => {
   assert.equal(hayPersona({ fotos: 5, conCara: 3, area: 0.0026, max: 0.0047 }), false); // público de fondo
   assert.equal(hayPersona({ fotos: 5, conCara: 2, area: 0, max: 0.014 }), false);
 });
+
+import { enlazados, repararEnlaces } from '../shared/modelo.mjs';
+test('trozos cortados: cada uno con su audio, no todos juntos', () => {
+  // Un clip cortado en 3 por «quitar silencios», todos con el mismo enlace (el fallo).
+  const clips = [
+    { id: 'v1a', pista: 'v1', start: 0, dur: 2, enlace: 'e1' },
+    { id: 'v1b', pista: 'v1', start: 2, dur: 3, enlace: 'e1' },
+    { id: 'v1c', pista: 'v1', start: 5, dur: 1, enlace: 'e1' },
+    { id: 'a1a', pista: 'a1', start: 0, dur: 2, enlace: 'e1' },
+    { id: 'a1b', pista: 'a1', start: 2, dur: 3, enlace: 'e1' },
+    { id: 'a1c', pista: 'a1', start: 5, dur: 1, enlace: 'e1' },
+  ];
+  assert.deepEqual([...enlazados(clips, new Set(['v1b']))].sort(), ['a1b', 'v1b']);
+  const r = repararEnlaces(clips);
+  const en = Object.fromEntries(r.map((c) => [c.id, c.enlace]));
+  assert.equal(en.v1a, en.a1a);
+  assert.equal(en.v1b, en.a1b);
+  assert.notEqual(en.v1a, en.v1b);
+  assert.notEqual(en.v1b, en.v1c);
+});

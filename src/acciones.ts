@@ -1,4 +1,4 @@
-import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll } from '../shared/modelo.mjs';
+import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { Clip, EstiloTexto, Medio, Palabra, Plantilla, Proyecto } from './tipos';
 
@@ -157,7 +157,7 @@ export function cortarEn(t: number, ids: Set<string> | null) {
       }
     }
     const res = clips.map((c) => (c.enlace && porEnlace.has(c.enlace) && c.start >= t - 1e-6 ? { ...c, enlace: porEnlace.get(c.enlace) } : c));
-    return { ...p, clips: res };
+    return { ...p, clips: repararEnlaces(res) };
   });
 }
 
@@ -311,7 +311,7 @@ export function quitarTramos(rangos: [number, number][], margen = 0) {
   const r = unirRangos(rangos.map(([a, b]) => [aFotograma(a + margen, fps), aFotograma(b - margen, fps)] as [number, number]).filter(([a, b]) => b - a >= 1 / fps));
   if (!r.length) return 0;
   const quitado = r.reduce((s: number, [a, b]: number[]) => s + (b - a), 0);
-  cambiar((p) => ({ ...p, clips: quitarRangos(p.clips, r, pistasLibres(p)) }), { seleccion: [] });
+  cambiar((p) => ({ ...p, clips: repararEnlaces(quitarRangos(p.clips, r, pistasLibres(p))) }), { seleccion: [] });
   return quitado;
 }
 

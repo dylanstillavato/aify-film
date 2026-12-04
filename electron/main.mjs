@@ -78,7 +78,16 @@ function menu() {
       },
       {
         label: 'Edición',
-        submenu: [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }],
+        submenu: [
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          // No el selectAll del sistema: ese se queda con ⌘A y solo selecciona texto.
+          { label: 'Seleccionar todo', accelerator: 'CmdOrCtrl+A', click: accion('seleccionarTodo') },
+          { type: 'separator' },
+          { label: 'Rotar a la izquierda', accelerator: 'Alt+CmdOrCtrl+Left', click: accion('rotarIzq') },
+          { label: 'Rotar a la derecha', accelerator: 'Alt+CmdOrCtrl+Right', click: accion('rotarDer') },
+        ],
       },
       { role: 'viewMenu' },
       { role: 'windowMenu' },

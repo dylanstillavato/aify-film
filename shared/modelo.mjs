@@ -62,6 +62,7 @@ export function normalizarProyecto(p) {
   out.pistas = [...faltan, ...out.pistas];
   const orden = { texto: 0, video: 1, audio: 2 };
   out.pistas = [...out.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]);
+  out.clips = repararEnlaces(out.clips || []);
   return out;
 }
 
@@ -132,10 +133,48 @@ export function partir(c, t) {
 
 /** Clips enlazados (vídeo + su audio) con el mismo `enlace`. */
 export function enlazados(clips, ids) {
-  const enlaces = new Set(clips.filter((c) => ids.has(c.id) && c.enlace).map((c) => c.enlace));
+  // Solo el vídeo y el audio que van a la vez: los trozos de un clip cortado ya no se arrastran
+  // entre sí aunque arrastren el mismo enlace de antes (cortes de silencios, muletillas…).
+  const elegidos = clips.filter((c) => ids.has(c.id) && c.enlace);
   const out = new Set(ids);
-  for (const c of clips) if (c.enlace && enlaces.has(c.enlace)) out.add(c.id);
+  for (const c of clips) {
+    if (!c.enlace || out.has(c.id)) continue;
+    if (elegidos.some((e) => e.enlace === c.enlace && e.pista !== c.pista && c.start < e.start + e.dur - 1e-3 && e.start < c.start + c.dur - 1e-3)) out.add(c.id);
+  }
   return out;
+}
+
+/**
+ * Repara los enlaces: cada pareja vídeo + audio que va a la vez se queda con su propio enlace.
+ * Los trozos de un clip cortado que compartían enlace reciben uno nuevo cada uno.
+ */
+export function repararEnlaces(clips) {
+  const porEnlace = new Map();
+  for (const c of clips) if (c.enlace) (porEnlace.get(c.enlace) || porEnlace.set(c.enlace, []).get(c.enlace)).push(c);
+  const nuevo = new Map(); // id → enlace
+  for (const [enlace, grupo] of porEnlace) {
+    if (grupo.length <= 2 && new Set(grupo.map((c) => c.pista)).size === grupo.length) continue;
+    const pendientes = [...grupo].sort((a, b) => a.start - b.start);
+    let primero = true;
+    while (pendientes.length) {
+      const c = pendientes.shift();
+      const pareja = pendientes.filter((o) => o.pista !== c.pista && o.start < c.start + c.dur - 1e-3 && c.start < o.start + o.dur - 1e-3);
+      const id = primero ? enlace : nuevoId('e');
+      primero = false;
+      if (!pareja.length) {
+        nuevo.set(c.id, undefined); // trozo suelto: sin enlace
+        continue;
+      }
+      // Su pareja: la que más se solapa.
+      const solape = (o) => Math.min(c.start + c.dur, o.start + o.dur) - Math.max(c.start, o.start);
+      const o = pareja.sort((a, b) => solape(b) - solape(a))[0];
+      pendientes.splice(pendientes.indexOf(o), 1);
+      nuevo.set(c.id, id);
+      nuevo.set(o.id, id);
+    }
+  }
+  if (!nuevo.size) return clips;
+  return clips.map((c) => (nuevo.has(c.id) ? { ...c, enlace: nuevo.get(c.id) } : c));
 }
 
 /** Ruta legible de tiempo: 00:01:02:15 (hh:mm:ss:ff). */
