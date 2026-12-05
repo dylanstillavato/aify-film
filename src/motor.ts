@@ -119,7 +119,11 @@ class MotorPista {
         colocarMedio(v, activo!, asp);
       } else {
         el.muted = muda;
-        el.volume = Math.max(0, Math.min(1, (activo!.volumen ?? 1) * ganancia));
+        // Fundidos de entrada y salida del clip.
+        const local = t - activo!.start;
+        const fe = activo!.fundidoEntra ? Math.min(1, Math.max(0, local / activo!.fundidoEntra)) : 1;
+        const fs = activo!.fundidoSale ? Math.min(1, Math.max(0, (activo!.dur - local) / activo!.fundidoSale)) : 1;
+        el.volume = Math.max(0, Math.min(1, (activo!.volumen ?? 1) * ganancia * fe * fs));
       }
     }
     for (const r of this.ranuras) {

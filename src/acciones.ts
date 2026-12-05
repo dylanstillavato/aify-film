@@ -1007,7 +1007,7 @@ export function seleccionarMismoBruto() {
 }
 
 /** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
-const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'look', 'volumen'] as const;
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'look', 'volumen', 'fundidoEntra', 'fundidoSale'] as const;
 let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
 export function copiarAjustes() {
   const p = proy();
@@ -1021,7 +1021,7 @@ export const hayAjustesCopiados = () => !!ajustesCopiados;
 export function pegarAjustes() {
   if (!ajustesCopiados) return;
   const { tipo, v } = ajustesCopiados;
-  const soloTipo: Partial<Clip> = tipo === 'video' ? { ...v, volumen: undefined } : { volumen: v.volumen };
+  const soloTipo: Partial<Clip> = tipo === 'video' ? { ...v, volumen: undefined, fundidoEntra: undefined, fundidoSale: undefined } : { volumen: v.volumen, fundidoEntra: v.fundidoEntra, fundidoSale: v.fundidoSale };
   for (const k of Object.keys(soloTipo)) if ((soloTipo as any)[k] === undefined && k !== 'look') delete (soloTipo as any)[k];
   editarSeleccion(soloTipo, tipo as 'video' | 'audio');
 }
