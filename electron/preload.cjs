@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('film2', {
   proxyLook: (id, medio, look) => ipcRenderer.invoke('medios:proxyLook', id, medio, look),
   sonidos: () => ipcRenderer.invoke('sonidos:listar'),
   guardarSonido: (nombre, datos) => ipcRenderer.invoke('sonidos:guardar', nombre, datos),
+  descargarSonido: (op) => ipcRenderer.invoke('sonidos:descargar', op),
   urlFuente: (ruta) => ipcRenderer.invoke('fuentes:url', ruta),
   proponer: (prompt) => ipcRenderer.invoke('ia:proponer', prompt),
   iaDisponible: () => ipcRenderer.invoke('ia:disponible'),

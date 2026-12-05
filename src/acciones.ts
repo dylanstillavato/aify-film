@@ -1415,8 +1415,8 @@ function nivelVoz(p: Proyecto) {
 
 export async function libreriaSfx() {
   const grupos = await window.film2.sonidos().catch(() => []);
-  const todos = grupos.filter((g) => g.nombre.startsWith('SFX') && !g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
-  const generados = grupos.filter((g) => g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
+  const todos = grupos.filter((g) => g.nombre.startsWith('SFX') && !/Generados|Descargados/.test(g.nombre)).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
+  const generados = grupos.filter((g) => /Generados|Descargados/.test(g.nombre)).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
   const de = (grupo: RegExp, nombre: RegExp, no?: RegExp) => todos.filter((a) => grupo.test(a.grupo) && nombre.test(a.nombre) && !(no && no.test(a.nombre)));
   const lib: Record<Cat, typeof todos> = {
     woosh: de(/Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
@@ -1454,7 +1454,7 @@ const PRIORIDAD: Record<Cat, number> = { woosh: 2, click: 1, marcado: 1, destell
 
 /** Momentos del vídeo a los que se les puede poner sonido, y su configuración. */
 export type MomentoSfx = 'textos' | 'claves' | 'dinero' | 'cortes' | 'brollEntra' | 'brollSale' | 'fotos' | 'graficos';
-export type ConfigMomento = { on: boolean; sonidos: string[]; ajuste: number }; // sonidos vacío = automático; ajuste en dB sobre el nivel automático
+export type ConfigMomento = { on: boolean; sonidos: string[]; ajuste: number; cada: number }; // cada: 1 = todos, 2 = uno de cada dos… // sonidos vacío = automático; ajuste en dB sobre el nivel automático
 /** `bajo` = dB por debajo de los picos de la voz a los que va el pico del sonido. */
 export const MOMENTOS_SFX: { id: MomentoSfx; nombre: string; ayuda: string; cat: Cat; bajo: number; on: boolean }[] = [
   { id: 'textos', nombre: 'Textos', ayuda: 'Cada bloque de subtítulos que entra', cat: 'click', bajo: 8, on: true },
@@ -1475,15 +1475,24 @@ export function configSfx(p = proy()): Record<MomentoSfx, ConfigMomento> {
   } catch {
     /* sin predeterminada */
   }
-  const de = (p as Proyecto & { sfx?: Partial<Record<MomentoSfx, ConfigMomento>> }).sfx || guardada;
-  return Object.fromEntries(MOMENTOS_SFX.map((m) => { const g = (de[m.id] || {}) as Partial<ConfigMomento>; return [m.id, { on: g.on ?? m.on, sonidos: g.sonidos ?? [], ajuste: Number.isFinite(g.ajuste) ? g.ajuste! : 0 }]; })) as Record<MomentoSfx, ConfigMomento>;
+  const propio = (p as Proyecto & { sfx?: Partial<Record<MomentoSfx, ConfigMomento>> }).sfx;
+  // El proyecto manda si tiene algún momento propio; si no, la predeterminada guardada.
+  const de = propio && MOMENTOS_SFX.some((m) => propio[m.id]) ? propio : guardada;
+  return Object.fromEntries(MOMENTOS_SFX.map((m) => { const g = (de[m.id] || {}) as Partial<ConfigMomento>; return [m.id, { on: g.on ?? m.on, sonidos: g.sonidos ?? [], ajuste: Number.isFinite(g.ajuste) ? g.ajuste! : 0, cada: Math.max(1, Math.round(g.cada ?? 1)) }]; })) as Record<MomentoSfx, ConfigMomento>;
 }
 export function ponerConfigSfx(id: MomentoSfx, cambios: Partial<ConfigMomento>) {
   const actual = configSfx();
-  cambiar((p) => ({ ...p, sfx: { ...actual, [id]: { ...actual[id], ...cambios } } }) as Proyecto);
+  cambiar((p) => ({ ...p, sfx: { ...(p.sfx || {}), ...actual, [id]: { ...actual[id], ...cambios } } }) as Proyecto);
 }
 export function guardarConfigSfxPredeterminada() {
   localStorage.setItem(CLAVE_CONFIG, JSON.stringify(configSfx()));
+}
+/** Parón de música: antes de los golpes fuertes la música se corta un instante y vuelve con el golpe. */
+export function paronMusica(p = proy()) {
+  return !!(p as Proyecto & { sfx?: { paron?: { on: boolean } } }).sfx?.paron?.on;
+}
+export function ponerParonMusica(on: boolean) {
+  cambiar((p) => ({ ...p, sfx: { ...(p.sfx || {}), paron: { on, sonidos: [], ajuste: 0 } } }) as Proyecto);
 }
 export function configSfxDeFabrica() {
   cambiar((p) => ({ ...p, sfx: undefined }) as Proyecto);
@@ -1509,7 +1518,7 @@ export async function sfxDelVideo() {
   const visibles = p.clips.filter((c) => c.medio && p.pistas.find((t) => t.id === c.pista && t.tipo === 'video' && !t.oculta));
   const tapado = (t: number) => visibles.some((c) => c.pista !== v1?.id && c.start <= t + 0.02 && fin(c) > t + 0.02);
   const finVideo = Math.max(0, ...visibles.map((c) => fin(c)));
-  const ev: { t: number; cat: Cat; que: string; mom: MomentoSfx }[] = [];
+  const ev: { t: number; cat: Cat; que: string; mom: MomentoSfx; fuerte?: boolean }[] = [];
   for (const c of p.clips) {
     const pista = p.pistas.find((t) => t.id === c.pista);
     if (!pista || pista.oculta) continue;
@@ -1542,7 +1551,8 @@ export async function sfxDelVideo() {
         ev.push({ t: c.start, cat: 'caja', que: `dinero «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: 'dinero' });
         continue;
       }
-      ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `${clave ? 'clave' : 'texto'} «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: clave ? 'claves' : 'textos' });
+      const fuerte = c.diseno.lineas.some((l) => l.tam === 'mega' || l.tam === 'enorme');
+      ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `${clave ? 'clave' : 'texto'} «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: clave ? 'claves' : 'textos', fuerte });
     }
   }
   // Sonidos de cada momento: los que has elegido, o los de su carpeta.
@@ -1559,7 +1569,9 @@ export async function sfxDelVideo() {
     if (!cerca) elegidos.push(e);
     else if (PRIORIDAD[e.cat] > PRIORIDAD[prev.cat]) elegidos[elegidos.length - 1] = e;
   }
-  lista = elegidos;
+  // «Cada cuántos»: de cada momento suena uno de cada N (el primero siempre).
+  const cuenta: Record<string, number> = {};
+  lista = elegidos.filter((e) => (cuenta[e.mom] = (cuenta[e.mom] ?? -1) + 1) % cfg[e.mom].cada === 0);
   // Rotación: nunca el mismo archivo que uno de los dos anteriores del mismo momento.
   const usados: Record<string, string[]> = {};
   const puestos: { ruta: string; t: number; vol: number; que: string; nombre: string }[] = [];
@@ -1585,6 +1597,10 @@ export async function sfxDelVideo() {
   // Si aquí se encargan los textos, la pista «SFX textos» de los bloques se vacía (para no duplicar).
   const quitaTextos = cfg.textos.on || cfg.claves.on;
   let vaciados = 0;
+  // Golpes fuertes para el parón: palabras clave enormes o mega, y el dinero.
+  const paron = paronMusica(p);
+  const golpes = lista.filter((e) => e.fuerte || e.mom === 'dinero').map((e) => e.t);
+  let parones = 0;
   cambiar((q) => {
     let pista = q.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX vídeo');
     if (!pista) {
@@ -1603,7 +1619,27 @@ export async function sfxDelVideo() {
     }
     nuevos.sort((a, b) => a.start - b.start);
     for (let i = 0; i < nuevos.length - 1; i++) if (fin(nuevos[i]) > nuevos[i + 1].start) nuevos[i].dur = Math.max(0.05, nuevos[i + 1].start - nuevos[i].start);
-    return { ...q, clips: [...q.clips.filter((c) => c.pista !== pista!.id && c.pista !== textos?.id), ...nuevos] };
+    let resto = q.clips.filter((c) => c.pista !== pista!.id && c.pista !== textos?.id);
+    // Parón: la música se calla 0,3 s justo antes de los golpes fuertes (como mucho uno cada 6 s).
+    if (paron) {
+      const musica = new Set(q.pistas.filter((t) => t.papel === 'musica').map((t) => t.id));
+      let ultimo = -99;
+      for (const t of golpes) {
+        if (t - ultimo < 6 || t < 0.5) continue;
+        ultimo = t;
+        const a = aFotograma(t - 0.3, q.fps);
+        const b = aFotograma(t, q.fps);
+        resto = resto.flatMap((c) => {
+          if (!musica.has(c.pista) || c.start >= b || fin(c) <= a) return [c];
+          const partes: Clip[] = [];
+          if (a - c.start > 0.05) partes.push({ ...c, dur: a - c.start, fundidoSale: 0.04 });
+          if (fin(c) - b > 0.05) partes.push({ ...c, id: nuevoId('c'), start: b, in: c.in + (b - c.start), dur: fin(c) - b, fundidoEntra: 0.01 });
+          parones++;
+          return partes;
+        });
+      }
+    }
+    return { ...q, clips: [...resto, ...nuevos] };
   });
-  return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })), vaciados };
+  return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })), vaciados, parones };
 }
