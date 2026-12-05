@@ -1,7 +1,7 @@
 // La persona por delante de los subtítulos: se dibuja encima del texto el vídeo que se ve,
 // recortado con su silueta (Vision de macOS, en caché por medio y giro). No reconoce a nadie.
 import { useEffect, useRef } from 'react';
-import { fin } from '../../shared/modelo.mjs';
+import { fin, encuadreEn } from '../../shared/modelo.mjs';
 import { almacen, reloj } from '../estado';
 import type { Clip, Proyecto } from '../tipos';
 
@@ -143,7 +143,9 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
       // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
       const hayTexto = sub && p.clips.some((x) => x.pista === sub.id && t >= x.start && t < fin(x) && detrasDeLaPersona(p, x));
-      const c = hayTexto ? clipArriba(p, t) : null;
+      const c0 = hayTexto ? clipArriba(p, t) : null;
+      // Con keyframes, el encuadre de este instante.
+      const c = c0 ? encuadreEn(c0, t - c0.start) : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? ([...(capas.current.get(c.pista)?.querySelectorAll('video') || [])] as HTMLVideoElement[]).find((x) => x.style.opacity === '1' && x.readyState >= 2) : null;
       // Resolución de pantalla, como mucho 1,5x (es la capa que más cuesta pintar).

@@ -53,7 +53,17 @@ export interface Clip {
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
+  claves?: Partial<Record<PropAnimable, Clave[]>>; // keyframes, con t = segundo del BRUTO
+  velocidad?: { forma: FormaRampa; lento: number }; // rampa de velocidad (misma duración y mismo tramo del bruto)
 }
+
+export type PropAnimable = 'escala' | 'x' | 'y';
+export interface Clave {
+  t: number; // segundo del bruto
+  v: number;
+  curva?: 'suave' | 'lineal'; // cómo se llega a este keyframe desde el anterior
+}
+export type FormaRampa = 'rampa' | 'frenada' | 'arranque' | 'pulso';
 
 /** Una línea de un bloque: sus `n` palabras siguientes y cómo se ven. */
 /** Sombra o resplandor exterior de un texto (si no, el de siempre). */

@@ -91,9 +91,12 @@ export function PanelPlantilla() {
     cargarPlantillas().then(setDatos);
   }, []);
   const actual = datos?.plantillas.find((p) => p.id === proyecto.plantilla);
+  const seleccionAlgo = useEstado((e) => e.seleccion.length > 0);
 
   return (
     <div className="panel-plantilla">
+      {/* Con algo seleccionado, primero la plantilla de ese tramo (antes estaba en el panel Clip). */}
+      {seleccionAlgo && <GaleriaSubtitulos />}
       <GaleriaSubtitulos todo />
       <p className="ayuda">Una plantilla pone el formato, el color de los clips de vídeo, el estilo de subtítulos y títulos, las reglas que sigue la IA y la carpeta de exportar.</p>
       <div className="lista-plantillas">

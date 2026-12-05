@@ -1,11 +1,12 @@
 import { TIPOS_GRAFICO } from './Graficos';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
+import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, PROPS_ANIMABLES, RAMPAS, sobrescribir, timecode } from '../../shared/modelo.mjs';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
+import './claves.css';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
@@ -532,6 +533,30 @@ function CabeceraPista({ pista }: { pista: Pista }) {
   );
 }
 
+/** Rombos de los keyframes del clip (todas las propiedades), en su sitio del montaje. Clic: ir ahí. */
+function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
+  const ts = new Set<number>();
+  for (const k of PROPS_ANIMABLES) for (const cl of c.claves?.[k as 'escala'] || []) ts.add(Math.round(localDeFuente(c, cl.t) * 1000) / 1000);
+  return (
+    <>
+      {[...ts]
+        .filter((t) => t >= 0 && t <= c.dur)
+        .map((t) => (
+          <div
+            key={t}
+            className="rombo-clave"
+            style={{ left: t * zoom - 5 }}
+            title="Keyframe (clic: llevar el cabezal aquí)"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              irA(c.start + t);
+            }}
+          />
+        ))}
+    </>
+  );
+}
+
 const ClipVista = memo(function ClipVista(props: {
   clip: Clip;
   medio?: Medio;
@@ -572,7 +597,9 @@ const ClipVista = memo(function ClipVista(props: {
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
         {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
         {st?.error ? ' · error' : ''}
+        {c.velocidad ? <span className="marca-rampa" title={`Velocidad: ${RAMPAS[c.velocidad.forma]?.nombre}`}> · ⏩ rampa</span> : null}
       </div>
+      {c.claves && <RombosClaves c={c} zoom={zoom} />}
       <div className="asa asa-izq" />
       <div className="asa asa-der" />
     </div>

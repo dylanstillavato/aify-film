@@ -1,6 +1,8 @@
 import { TIPOS_GRAFICO } from './componentes/Graficos';
+import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, ponerClave, quitarClave, valorEn } from '../shared/modelo.mjs';
 import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import type { PropAnimable, FormaRampa } from './tipos';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
 const est = () => almacen.get();
@@ -1642,4 +1644,65 @@ export async function sfxDelVideo() {
     return { ...q, clips: [...resto, ...nuevos] };
   });
   return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })), vaciados, parones };
+}
+
+// ── Keyframes y velocidad ─────────────────────────────────────────────
+
+/** Segundo del bruto bajo el cabezal para el clip (si el cabezal está fuera, el borde más cercano). */
+function fuenteBajoCabezal(c: Clip) {
+  const local = Math.min(c.dur, Math.max(0, reloj.get().t - c.start));
+  return fuenteEn(c, local);
+}
+
+/** Cambia zoom/posición de la selección. Si la propiedad está animada, pone o mueve su keyframe en el cabezal. */
+export function cambiarPropiedad(prop: PropAnimable, v: number) {
+  editarSeleccion((c) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteBajoCabezal(c), v) : { [prop]: v }));
+}
+
+/** Rombo del inspector: pone un keyframe en el cabezal con el valor de ahora, o lo quita si ya hay uno ahí. */
+export function alternarClave(prop: PropAnimable) {
+  editarSeleccion((c) => {
+    const f = fuenteBajoCabezal(c);
+    const hay = c.claves?.[prop]?.some((k) => Math.abs(k.t - f) <= 1 / 120);
+    return hay ? quitarClave(c, prop, f) : ponerClave(c, prop, f, valorEn(c, prop, f));
+  });
+}
+
+/** Keyframe en el cabezal para zoom y posición a la vez (botón «◆ Keyframe»). */
+export function claveEncuadre() {
+  editarSeleccion((c) => {
+    const f = fuenteBajoCabezal(c);
+    let x = c;
+    for (const k of PROPS_ANIMABLES as PropAnimable[]) x = ponerClave(x, k, f, valorEn(c, k, f));
+    return x;
+  });
+}
+
+/** Quita todos los keyframes (de una propiedad o de todas) y deja el valor que se ve en el cabezal. */
+export function quitarClaves(prop?: PropAnimable) {
+  editarSeleccion((c) => {
+    const e = encuadreEn(c, Math.min(c.dur, Math.max(0, reloj.get().t - c.start)));
+    if (!prop) return { claves: undefined, escala: e.escala, x: e.x, y: e.y };
+    const claves = { ...(c.claves || {}) };
+    delete claves[prop];
+    return { claves: Object.keys(claves).length ? claves : undefined, [prop]: e[prop] };
+  });
+}
+
+/** Lleva el cabezal al keyframe anterior (-1) o siguiente (1) del clip seleccionado. */
+export function saltarClave(dir: -1 | 1) {
+  const e = est();
+  const c = e.proyecto.clips.find((x) => e.seleccion.includes(x.id) && x.claves);
+  if (!c) return;
+  const t = reloj.get().t;
+  const ts = PROPS_ANIMABLES.flatMap((k) => (c.claves?.[k as PropAnimable] || []).map((cl) => c.start + localDeFuente(c, cl.t)))
+    .filter((x) => x >= c.start - 1e-6 && x <= c.start + c.dur + 1e-6)
+    .sort((a, b) => a - b);
+  const sig = dir > 0 ? ts.find((x) => x > t + 1e-3) : [...ts].reverse().find((x) => x < t - 1e-3);
+  if (sig !== undefined) irA(sig);
+}
+
+/** Rampa de velocidad en los clips de vídeo seleccionados (sin cambiar su duración). null = normal. */
+export function ponerVelocidad(forma: FormaRampa | null, lento = 0.3) {
+  editarSeleccion((c) => ({ velocidad: forma ? { forma, lento } : undefined }));
 }

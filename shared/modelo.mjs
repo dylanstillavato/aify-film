@@ -582,3 +582,134 @@ export function planValido(plan, n) {
   }
   return sig === n;
 }
+
+// ── Keyframes y velocidad ─────────────────────────────────────────────
+// Los keyframes van pegados al BRUTO (segundo del archivo), no a la línea de tiempo: cortar,
+// recortar o mover el clip no los descoloca, como en Premiere.
+// La velocidad son rampas que NO cambian la duración del clip ni el tramo del bruto que usa:
+// la velocidad media es 1 (lo que se gana en lo rápido se gasta en lo lento).
+
+export const PROPS_ANIMABLES = ['escala', 'x', 'y'];
+const BASE_PROP = { escala: 1, x: 0, y: 0 };
+const suave = (u) => u * u * (3 - 2 * u);
+
+/** Valor de una propiedad en el segundo `fuente` del bruto. */
+export function valorEn(c, prop, fuente) {
+  const ks = c.claves?.[prop];
+  if (!ks?.length) return c[prop] ?? BASE_PROP[prop];
+  if (fuente <= ks[0].t) return ks[0].v;
+  for (let i = 0; i < ks.length - 1; i++) {
+    const a = ks[i];
+    const b = ks[i + 1];
+    if (fuente <= b.t) {
+      const u = (fuente - a.t) / Math.max(1e-6, b.t - a.t);
+      return a.v + (b.v - a.v) * (b.curva === 'lineal' ? u : suave(u));
+    }
+  }
+  return ks[ks.length - 1].v;
+}
+
+export const tieneClaves = (c) => PROPS_ANIMABLES.some((k) => c.claves?.[k]?.length);
+
+/** El clip con su encuadre (zoom, posición) en el segundo `local` desde que empieza. */
+export function encuadreEn(c, local) {
+  if (!tieneClaves(c)) return c;
+  const f = fuenteEn(c, local);
+  return { ...c, escala: valorEn(c, 'escala', f), x: valorEn(c, 'x', f), y: valorEn(c, 'y', f) };
+}
+
+/** Pone (o cambia) un keyframe de `prop` con valor `v` en el segundo `fuente` del bruto. */
+export function ponerClave(c, prop, fuente, v) {
+  const ks = [...(c.claves?.[prop] || [])].filter((k) => Math.abs(k.t - fuente) > 1 / 120);
+  // El primer keyframe de una propiedad guarda también el valor de antes al principio del clip,
+  // para que haya movimiento desde ya (si el cabezal no está en el principio).
+  if (!ks.length && fuente - c.in > 1 / 30) ks.push({ t: c.in, v: c[prop] ?? BASE_PROP[prop] });
+  ks.push({ t: fuente, v });
+  ks.sort((a, b) => a.t - b.t);
+  return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: ks } };
+}
+
+export function quitarClave(c, prop, fuente) {
+  const ks = (c.claves?.[prop] || []).filter((k) => Math.abs(k.t - fuente) > 1 / 120);
+  const claves = { ...(c.claves || {}), [prop]: ks };
+  if (!ks.length) delete claves[prop];
+  return { ...c, claves: Object.keys(claves).length ? claves : undefined };
+}
+
+/** Formas de las rampas: puntos (τ, w) con w=0 lento y w=1 rápido; entre puntos, curva suave. */
+export const RAMPAS = {
+  rampa: { nombre: 'Rápido → lento → rápido', forma: [[0, 1], [0.1, 1], [0.25, 0], [0.75, 0], [0.9, 1], [1, 1]] },
+  frenada: { nombre: 'Rápido → lento', forma: [[0, 1], [0.15, 1], [0.45, 0], [1, 0]] },
+  arranque: { nombre: 'Lento → rápido', forma: [[0, 0], [0.55, 0], [0.85, 1], [1, 1]] },
+  pulso: { nombre: 'Lento → rápido → lento', forma: [[0, 0], [0.3, 0], [0.42, 1], [0.58, 1], [0.7, 0], [1, 0]] },
+};
+/** Lo lento de cada intensidad (×). Lo rápido sale solo, para que la media sea 1. */
+export const INTENSIDADES = { suave: 0.5, media: 0.3, fuerte: 0.18 };
+
+const N_TABLA = 400;
+const tablas = new Map();
+function pesoEn(forma, tau) {
+  if (tau <= forma[0][0]) return forma[0][1];
+  for (let i = 0; i < forma.length - 1; i++) {
+    const [a, wa] = forma[i];
+    const [b, wb] = forma[i + 1];
+    if (tau <= b) return wa + (wb - wa) * suave((tau - a) / Math.max(1e-6, b - a));
+  }
+  return forma[forma.length - 1][1];
+}
+/** Tabla de la rampa: velocidad v(τ) y avance acumulado F(τ) (0→1) en N_TABLA pasos. */
+function tablaRampa(vel) {
+  const k = `${vel.forma}|${vel.lento}`;
+  if (tablas.has(k)) return tablas.get(k);
+  const forma = RAMPAS[vel.forma]?.forma;
+  if (!forma) return null;
+  const w = Array.from({ length: N_TABLA + 1 }, (_, i) => pesoEn(forma, i / N_TABLA));
+  const W = w.reduce((s, x, i) => s + (i ? (x + w[i - 1]) / 2 : 0), 0) / N_TABLA;
+  const l = Math.min(0.95, Math.max(0.05, vel.lento));
+  const r = l + (1 - l) / Math.max(0.05, W);
+  const v = w.map((x) => l + (r - l) * x);
+  const F = [0];
+  for (let i = 1; i <= N_TABLA; i++) F.push(F[i - 1] + (v[i] + v[i - 1]) / 2 / N_TABLA);
+  const tot = F[N_TABLA];
+  const t = { v: v.map((x) => x / tot), F: F.map((x) => x / tot), rapido: r / tot, lento: l / tot };
+  tablas.set(k, t);
+  return t;
+}
+const interpTabla = (arr, tau) => {
+  const x = Math.min(1, Math.max(0, tau)) * N_TABLA;
+  const i = Math.min(N_TABLA - 1, Math.floor(x));
+  return arr[i] + (arr[i + 1] - arr[i]) * (x - i);
+};
+
+/** Segundo del bruto que se ve a `local` segundos del principio del clip. */
+export function fuenteEn(c, local) {
+  const tb = c.velocidad ? tablaRampa(c.velocidad) : null;
+  if (!tb || c.dur <= 0) return c.in + local;
+  return c.in + c.dur * interpTabla(tb.F, local / c.dur);
+}
+/** Velocidad (×) a `local` segundos del principio del clip. */
+export function velocidadEn(c, local) {
+  const tb = c.velocidad ? tablaRampa(c.velocidad) : null;
+  if (!tb || c.dur <= 0) return 1;
+  return interpTabla(tb.v, local / c.dur);
+}
+/** Lo más rápido y lo más lento de la rampa (para enseñarlo). */
+export function extremosRampa(vel) {
+  const tb = tablaRampa(vel);
+  return tb ? { rapido: tb.rapido, lento: tb.lento } : null;
+}
+/** Inverso de fuenteEn: a qué segundo del clip corresponde el segundo `fuente` del bruto. */
+export function localDeFuente(c, fuente) {
+  const tb = c.velocidad ? tablaRampa(c.velocidad) : null;
+  if (!tb || c.dur <= 0) return fuente - c.in;
+  const f = (fuente - c.in) / c.dur;
+  let lo = 0;
+  let hi = N_TABLA;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (tb.F[m] <= f) lo = m;
+    else hi = m;
+  }
+  const u = (f - tb.F[lo]) / Math.max(1e-9, tb.F[hi] - tb.F[lo]);
+  return Math.min(c.dur, Math.max(0, ((lo + Math.min(1, Math.max(0, u))) / N_TABLA) * c.dur));
+}

@@ -30,6 +30,9 @@ function anotarReciente(ruta) {
 }
 
 app.setName('@Film');
+// Otra carpeta de datos (autoguardado, copias, recientes) para abrir una segunda instancia de
+// pruebas o de exportación sin tocar la de quien está editando.
+if (process.env.AIFY_FILM_DATOS) app.setPath('userData', process.env.AIFY_FILM_DATOS);
 let ventana;
 let servidor;
 let exportActual = null;

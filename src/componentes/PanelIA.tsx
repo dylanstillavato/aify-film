@@ -3,6 +3,7 @@ import { duracionProyecto, palabrasDelMontaje } from '../../shared/modelo.mjs';
 import { generarSubtitulos, ponerTitulo } from '../acciones';
 import { almacen, ia, textos, useEstado, useIa, useTextos } from '../estado';
 import type { Proyecto } from '../tipos';
+import './ia.css';
 
 const ESPERA = 5000; // ms sin cambios antes de pedir propuestas nuevas
 
@@ -102,6 +103,7 @@ export function PanelIA() {
       </div>
       {!hayTexto && <p className="ayuda">Transcribe el montaje en la pestaña Texto: las propuestas salen de lo que se dice.</p>}
       {error && <div className="aviso">{error}</div>}
+      {pensando && <Pensando />}
 
       <h4>Subtítulos</h4>
       <div className="segmentado">
@@ -126,6 +128,7 @@ export function PanelIA() {
 
       <h4>Ganchos {propuestas && <span className="tenue mini">· {new Date(propuestas.cuando).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>}</h4>
       {pensando && !propuestas && <div className="esqueleto" />}
+      {!pensando && !propuestas && hayTexto && <p className="ayuda">Pulsa «Proponer ahora»: Claude lee lo que se dice y te da 5 ganchos, el caption, las palabras para destacar y correcciones de la transcripción.</p>}
       {propuestas?.hooks.map((h, i) => (
         <button key={i} className="propuesta" title="Ponerlo en T2 al principio" onClick={() => ponerTitulo(h)}>
           {h}
@@ -184,6 +187,21 @@ export function PanelIA() {
           </ul>
         </>
       )}
+    </div>
+  );
+}
+
+/** Aviso visible mientras Claude piensa (tarda 20-40 s): si no, parece que el botón no hace nada. */
+function Pensando() {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    const id = setInterval(() => setS(Math.round((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="aviso-pensando">
+      <span className="punto-pensando" /> Claude está leyendo el montaje… {s} s <span className="tenue">(suele tardar 20-40 s)</span>
     </div>
   );
 }

@@ -1,0 +1,4 @@
+/* Panel IA: aviso mientras piensa */
+.aviso-pensando { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(139, 92, 246, 0.15); color: #e4dcff; font-size: 12px; }
+.punto-pensando { width: 8px; height: 8px; border-radius: 50%; background: #a78bfa; animation: latido 1s ease-in-out infinite; }
+@keyframes latido { 50% { opacity: 0.25; transform: scale(0.7); } }

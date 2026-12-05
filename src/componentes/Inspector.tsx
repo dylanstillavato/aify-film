@@ -1,11 +1,13 @@
 import { ajustar, almacen } from '../estado';
 import { EditorBloque, EditorEfecto, efectoEnTodos, EntradaSalida } from './EditorBloque';
 import { EditorGrafico } from './PanelGraficos';
-import { GaleriaSubtitulos } from './GaleriaSubtitulos';
-import { FORMATOS, timecode } from '../../shared/modelo.mjs';
+import { encuadreEn, extremosRampa, fuenteEn, INTENSIDADES, RAMPAS, FORMATOS, timecode } from '../../shared/modelo.mjs';
+import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
+import type { FormaRampa, PropAnimable } from '../tipos';
+import './claves.css';
 import { useEffect, useState } from 'react';
 import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, editarGrafico, borrarSeleccion } from '../acciones';
-import { cambiar, useEstado, useMedios } from '../estado';
+import { cambiar, useEstado, useMedios, useReloj } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
 const db = (v: number) => (v <= 0.0001 ? '-∞' : (20 * Math.log10(v)).toFixed(1));
@@ -82,7 +84,6 @@ export function Inspector() {
         <span className="tenue">{pista.nombre}</span>
       </div>
       <div className="inspector-cuerpo">
-          {medio.tipo === 'video' && <GaleriaSubtitulos />}
         <div className="dato">
           <b>{medio.nombre}</b>
         </div>
@@ -106,10 +107,8 @@ export function Inspector() {
               </button>
               <span className="tenue mini">{clip.rot ? `${clip.rot}°` : ''}</span>
             </div>
-            <Deslizador etiqueta="Zoom" valor={clip.escala ?? 1} min={0.3} max={4} paso={0.01} reiniciar={1} mostrar={(v) => `${Math.round(v * 100)}%`} onChange={(v) => ed({ escala: v })} />
-            <Deslizador etiqueta="Horizontal" valor={clip.x ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ x: v })} />
-            <Deslizador etiqueta="Vertical" valor={clip.y ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ y: v })} />
-            <p className="ayuda">Doble clic en un deslizador lo devuelve a su valor inicial.</p>
+            <Encuadre clip={clip} />
+            {medio.tipo === 'video' && <Velocidad clip={clip} />}
             {medio.tipo === 'video' && <SelectorLook ids={new Set(clips.map((c) => c.id))} look={clip.look ?? null} medioId={clip.medio} />}
           </>
         )}
@@ -192,7 +191,6 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             + Añadir después
           </button>
         </div>
-        {rol === 'Subtítulo' && <GaleriaSubtitulos />}
         {rol === 'Subtítulo' && (
           <div className="fila-botones">
             <button className="boton-sec" onClick={() => borrarSubtitulos(almacen.get().seleccion.length > 1 ? almacen.get().seleccion : [id])}>
@@ -246,5 +244,114 @@ function SelectorLook({ ids, look, medioId }: { ids: Set<string>; look: string |
         Aplicar a todos los clips de vídeo
       </button>
     </>
+  );
+}
+
+const PROPS: { prop: PropAnimable; etiqueta: string; min: number; max: number; paso: number; base: number; mostrar: (v: number) => string }[] = [
+  { prop: 'escala', etiqueta: 'Zoom', min: 0.3, max: 4, paso: 0.01, base: 1, mostrar: (v) => `${Math.round(v * 100)}%` },
+  { prop: 'x', etiqueta: 'Horizontal', min: -1, max: 1, paso: 0.005, base: 0, mostrar: (v) => `${Math.round(v * 100)}` },
+  { prop: 'y', etiqueta: 'Vertical', min: -1, max: 1, paso: 0.005, base: 0, mostrar: (v) => `${Math.round(v * 100)}` },
+];
+
+/** Zoom y posición con keyframes: el rombo pone/quita un keyframe en el cabezal; con keyframes, mover el deslizador lo pone ahí. */
+function Encuadre({ clip }: { clip: Clip }) {
+  const { t } = useReloj();
+  const local = Math.min(clip.dur, Math.max(0, t - clip.start));
+  const dentro = t >= clip.start - 1e-3 && t <= clip.start + clip.dur + 1e-3;
+  const ahora = encuadreEn(clip, local);
+  const f = fuenteEn(clip, local);
+  const animado = !!clip.claves && Object.values(clip.claves).some((x) => x?.length);
+  return (
+    <>
+      {PROPS.map((d) => {
+        const ks = clip.claves?.[d.prop] || [];
+        const enCabezal = ks.some((k) => Math.abs(k.t - f) <= 1 / 120);
+        return (
+          <div className="fila-animable" key={d.prop}>
+            <Deslizador etiqueta={d.etiqueta} valor={ahora[d.prop] ?? d.base} min={d.min} max={d.max} paso={d.paso} reiniciar={d.base} mostrar={d.mostrar} onChange={(v) => cambiarPropiedad(d.prop, v)} />
+            <button
+              className={`rombo-boton${enCabezal ? ' en' : ks.length ? ' animado' : ''}`}
+              title={enCabezal ? 'Quitar este keyframe' : `Poner un keyframe de ${d.etiqueta.toLowerCase()} en el cabezal`}
+              onClick={() => alternarClave(d.prop)}
+            />
+          </div>
+        );
+      })}
+      <div className="fila-botones">
+        <button className="boton-sec mini" title="Keyframe de zoom y posición en el cabezal" onClick={claveEncuadre}>
+          ◆ Keyframe
+        </button>
+        {animado && (
+          <>
+            <button className="boton-sec mini" title="Keyframe anterior" onClick={() => saltarClave(-1)}>
+              ◀
+            </button>
+            <button className="boton-sec mini" title="Keyframe siguiente" onClick={() => saltarClave(1)}>
+              ▶
+            </button>
+            <button className="boton-sec mini" title="Quita todos los keyframes y deja el encuadre de ahora" onClick={() => quitarClaves()}>
+              Quitar keyframes
+            </button>
+          </>
+        )}
+      </div>
+      <p className="ayuda">
+        {!dentro
+          ? 'Pon el cabezal dentro del clip para poner keyframes.'
+          : animado
+            ? 'Con keyframes, lo que cambies (aquí o arrastrando en el visor) se guarda en el cabezal. Entre uno y otro, el movimiento va suave.'
+            : 'Para animar: pon el cabezal, pulsa ◆, muévete a otro momento y cambia el zoom o la posición. Doble clic en un deslizador lo devuelve a su valor inicial.'}
+      </p>
+    </>
+  );
+}
+
+/** Rampas de velocidad: misma duración, mismo tramo del bruto; solo cambia el ritmo. */
+function Velocidad({ clip }: { clip: Clip }) {
+  const v = clip.velocidad;
+  const intensidad = v ? (Object.entries(INTENSIDADES).find(([, l]) => Math.abs(l - v.lento) < 0.01)?.[0] ?? 'media') : 'media';
+  const ext = v ? extremosRampa(v) : null;
+  const fmt = (x: number) => `×${x.toFixed(x < 1 ? 2 : 1).replace('.', ',')}`;
+  return (
+    <>
+      <h4>Velocidad</h4>
+      <div className="rampas">
+        <button className={`boton-sec mini${!v ? ' activo' : ''}`} onClick={() => ponerVelocidad(null)}>
+          Normal
+        </button>
+        {(Object.keys(RAMPAS) as FormaRampa[]).map((k) => (
+          <button key={k} className={`boton-sec mini${v?.forma === k ? ' activo' : ''}`} title={RAMPAS[k].nombre} onClick={() => ponerVelocidad(k, v?.lento ?? INTENSIDADES.media)}>
+            <CurvaRampa forma={k} /> {RAMPAS[k].nombre}
+          </button>
+        ))}
+      </div>
+      {v && (
+        <>
+          <div className="fila-botones">
+            {Object.entries(INTENSIDADES).map(([n, l]) => (
+              <button key={n} className={`boton-sec mini${intensidad === n ? ' activo' : ''}`} onClick={() => ponerVelocidad(v.forma, l)}>
+                {n[0].toUpperCase() + n.slice(1)}
+              </button>
+            ))}
+          </div>
+          {ext && (
+            <p className="ayuda">
+              Rápido {fmt(ext.rapido)} · lento {fmt(ext.lento)}. El clip dura lo mismo y usa el mismo tramo del bruto.
+              {clip.enlace ? ' Su sonido sigue a velocidad normal: mejor en planos sin voz (b-roll).' : ''}
+            </p>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** Dibujito de la curva de velocidad (alto = rápido). */
+function CurvaRampa({ forma }: { forma: FormaRampa }) {
+  const pts = RAMPAS[forma].forma.map(([x, w]) => `${(x * 22).toFixed(1)},${(11 - w * 9).toFixed(1)}`).join(' ');
+  return (
+    <svg width="22" height="12" viewBox="0 0 22 12" className="curva-rampa">
+      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
   );
 }
