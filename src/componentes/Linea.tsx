@@ -1,11 +1,13 @@
 import { TIPOS_GRAFICO } from './Graficos';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
+import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode } from '../../shared/modelo.mjs';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
+import { LineaTrozos } from './Trozos';
+import './claves.css';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
@@ -410,7 +412,9 @@ export function Linea() {
         <div className="linea-contenido" ref={contenido} style={{ width: CAB + anchoCont }}>
           <div className="fila fila-regla" style={{ height: REGLA }}>
             <div className="cab esquina" />
-            <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla} />
+            <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla}>
+              <LineaTrozos zoom={zoom} />
+            </Regla>
           </div>
           {proyecto.pistas.map((pista) => (
             <div className={`fila fila-${pista.tipo}`} key={pista.id} style={{ height: ALTO[pista.tipo] }}>
@@ -532,6 +536,45 @@ function CabeceraPista({ pista }: { pista: Pista }) {
   );
 }
 
+/** Rombos de los keyframes del clip (todas las propiedades), en su sitio del montaje. Clic: ir ahí. */
+function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
+  const ts = new Set<number>();
+  for (const k of TODAS_CLAVES) for (const cl of c.claves?.[k as 'escala'] || []) ts.add(Math.round(localDeFuente(c, cl.t) * 1000) / 1000);
+  return (
+    <>
+      {[...ts]
+        .filter((t) => t >= 0 && t <= c.dur)
+        .map((t) => (
+          <div
+            key={t}
+            className="rombo-clave"
+            style={{ left: t * zoom - 5 }}
+            title="Keyframe (clic: llevar el cabezal aquí)"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              irA(c.start + t);
+            }}
+          />
+        ))}
+    </>
+  );
+}
+
+/** Línea amarilla del volumen animado sobre la onda (arriba = 0 dB, abajo = silencio). */
+function LineaVolumen({ c, zoom, alto, ancho }: { c: Clip; zoom: number; alto: number; ancho: number }) {
+  const n = Math.max(2, Math.min(200, Math.round(ancho / 4)));
+  const pts = Array.from({ length: n + 1 }, (_, i) => {
+    const local = (c.dur * i) / n;
+    const v = Math.min(1.2, Math.max(0, valorEn(c, 'volumen', c.in + local)));
+    return `${(local * zoom).toFixed(1)},${(4 + (1 - v / 1.2) * (alto - 10)).toFixed(1)}`;
+  }).join(' ');
+  return (
+    <svg className="linea-volumen" width={ancho} height={alto}>
+      <polyline points={pts} fill="none" stroke="#ffd84a" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 const ClipVista = memo(function ClipVista(props: {
   clip: Clip;
   medio?: Medio;
@@ -572,7 +615,10 @@ const ClipVista = memo(function ClipVista(props: {
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
         {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
         {st?.error ? ' · error' : ''}
+        {c.velocidad ? <span className="marca-rampa" title={`Velocidad: ${RAMPAS[c.velocidad.forma]?.nombre}`}> · ⏩ rampa</span> : null}
       </div>
+      {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
+      {c.claves && <RombosClaves c={c} zoom={zoom} />}
       <div className="asa asa-izq" />
       <div className="asa asa-der" />
     </div>
@@ -688,7 +734,7 @@ function etiquetaRegla(t: number, paso: number, fps: number) {
   return paso < 1 && f ? `${base}+${f}` : base;
 }
 
-function Regla({ zoom, fps, ancho, scroll, onPointerDown }: { zoom: number; fps: number; ancho: number; scroll: React.RefObject<HTMLDivElement | null>; onPointerDown: (e: React.PointerEvent) => void }) {
+function Regla({ zoom, fps, ancho, scroll, onPointerDown, children }: { zoom: number; fps: number; ancho: number; scroll: React.RefObject<HTMLDivElement | null>; onPointerDown: (e: React.PointerEvent) => void; children?: React.ReactNode }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const el = scroll.current!;
@@ -733,6 +779,7 @@ function Regla({ zoom, fps, ancho, scroll, onPointerDown }: { zoom: number; fps:
   return (
     <div className="regla" style={{ width: ancho }} onPointerDown={onPointerDown}>
       <canvas ref={ref} className="regla-lienzo" />
+      {children}
     </div>
   );
 }

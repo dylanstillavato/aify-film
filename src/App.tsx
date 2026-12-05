@@ -7,14 +7,16 @@ import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
 import { Icono } from './componentes/Iconos';
 import { Inspector } from './componentes/Inspector';
-import { PanelIA, useIAAutomatica } from './componentes/PanelIA';
+import { useIAAutomatica } from './componentes/PanelIA';
 import { PanelPlantilla } from './componentes/PanelPlantilla';
 import { PanelSonidos } from './componentes/PanelSonidos';
+import { PanelColor } from './componentes/PanelColor';
 import { PanelTexto } from './componentes/PanelTexto';
 import { Linea } from './componentes/Linea';
 import { Ordenar } from './componentes/Ordenar';
 import { Inicio } from './componentes/Inicio';
 import { Visor } from './componentes/Visor';
+import { usePausaTrozos } from './componentes/Trozos';
 import type { Formato } from './tipos';
 
 export function App() {
@@ -35,8 +37,9 @@ export function App() {
     if (tipoSel === 'texto') setDerecha((d) => (d === 'clip' ? 'texto' : d));
     else if (tipoSel) setDerecha((d) => (d === 'texto' ? 'clip' : d));
   }, [tipoSel]);
-  const [izquierda, setIzquierda] = useState<'medios' | 'sonidos' | 'graficos'>('medios');
+  const [izquierda, setIzquierda] = useState<'medios' | 'sonidos' | 'graficos' | 'color'>('medios');
   useIAAutomatica();
+  usePausaTrozos();
   // Lo que hay bajo el cabezal se prepara antes (como mucho una vez cada 300 ms).
   useEffect(() => {
     let espera = 0;
@@ -201,16 +204,16 @@ export function App() {
       </header>
       <main className="centro">
         <div className="columna">
-          <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos'], ['graficos', 'Gráficos']]} />
-          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : <PanelSonidos />}</div>}
+          <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos'], ['graficos', 'Gráficos'], ['color', 'Color']]} />
+          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : izquierda === 'color' ? <PanelColor /> : <PanelSonidos />}</div>}
         </div>
         <Visor />
         <div className="columna">
-          <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['ia', 'IA'], ['plantilla', 'Plantilla']]} />
+          <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['plantilla', 'Plantilla']]} />
           {derecha === 'clip' || (derecha === 'texto' && tipoSel === 'texto') ? (
             <Inspector />
           ) : (
-            <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : derecha === 'ia' ? <PanelIA /> : <PanelPlantilla />}</div>
+            <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : <PanelPlantilla />}</div>
           )}
         </div>
       </main>

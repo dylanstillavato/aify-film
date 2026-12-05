@@ -1,0 +1,281 @@
+// Exportación por trozos: mientras editas, @Film va exportando por detrás el vídeo en trozos de
+// 5 s (solo los que han cambiado) y los guarda en una caché. Al exportar solo hace los que
+// falten, los pega sin recodificar y mezcla el audio entero (un par de segundos).
+//
+// Cada trozo tiene una huella con todo lo que se ve en él (clips de vídeo y texto que lo tocan,
+// estilos, pistas, medios y la versión del motor). Si la huella no cambia, el trozo sirve.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { duracionProyecto, fin } from '../shared/modelo.mjs';
+import { exportarAudio, exportarTrozo, unirTrozos } from './exportar.mjs';
+
+const SEGUNDOS = 5;
+const LIMITE_CACHE = 8 * 1024 ** 3; // 8 GB
+const ESPERA = 6000; // ms sin tocar nada antes de ponerse a exportar por detrás
+
+/** Trozos del montaje en fotogramas exactos: [{ fa, fb, a, b }]. */
+export function ventanas(p) {
+  const fps = p.fps;
+  const nT = Math.max(1, Math.round(Math.max(duracionProyecto(p), 1 / fps) * fps));
+  const N = Math.round(SEGUNDOS * fps);
+  const out = [];
+  for (let f = 0; f < nT; f += N) {
+    const fb = Math.min(nT, f + N);
+    out.push({ fa: f, fb, a: f / fps, b: fb / fps });
+  }
+  return out;
+}
+
+/** El proyecto con solo lo que puede verse en el trozo (y un segundo de margen a cada lado). */
+export function proyectoVentana(p, v) {
+  const audio = new Set(p.pistas.filter((t) => t.tipo === 'audio').map((t) => t.id));
+  return { ...p, clips: p.clips.filter((c) => !audio.has(c.pista) && fin(c) > v.a - 1 && c.start < v.b + 1) };
+}
+
+const mtime = (ruta) => {
+  try {
+    return fs.statSync(ruta).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+
+/** Huella del trozo: si no cambia, el trozo de la caché vale tal cual. */
+export function huella(pv, v, { rapido, firma, banderas }) {
+  const ids = new Set();
+  for (const c of pv.clips) {
+    if (c.medio) ids.add(c.medio);
+    for (const id of String(c.grafico?.datos?.medios || '').split(',').filter(Boolean)) ids.add(id);
+  }
+  const medios = [...ids].sort().map((id) => {
+    const m = pv.medios[id];
+    return m ? [id, m.ruta, m.clave, m.tipo, m.ancho, m.alto, m.fps, m.rot, mtime(m.ruta)] : [id];
+  });
+  // Lo que solo afecta al audio no cuenta (subir la música no rehace el vídeo).
+  const clips = pv.clips.map(({ volumen, fundidoEntra, fundidoSale, enlace, claves, ...c }) => {
+    if (claves) {
+      const { volumen: _v, ...resto } = claves;
+      c.claves = resto;
+    }
+    return c;
+  });
+  const looks = [...new Set(pv.clips.map((c) => c.look).filter(Boolean))].map((l) => [l, mtime(l)]);
+  const datos = JSON.stringify({
+    firma,
+    banderas,
+    rapido: !!rapido,
+    v: [v.fa, v.fb],
+    formato: pv.formato,
+    fps: pv.fps,
+    look: pv.look,
+    estilos: pv.estilos,
+    modoSubtitulos: pv.modoSubtitulos,
+    pistas: pv.pistas.filter((t) => t.tipo !== 'audio').map(({ nombre, bloqueada, ...t }) => t),
+    clips,
+    medios,
+    looks,
+  });
+  return crypto.createHash('sha1').update(datos).digest('hex');
+}
+
+/**
+ * Motor de trozos. `prepararCapas(pv, dir, alProgreso, ventana)` hace las capas de textos y
+ * persona de un trozo (las fotografía la ventana de captura del proceso principal).
+ */
+export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCapas, alEstado }) {
+  fs.mkdirSync(dirCache, { recursive: true });
+  const rutaDe = (h) => path.join(dirCache, `${h}.mp4`);
+  const hay = (h) => fs.existsSync(rutaDe(h));
+
+  let ultimo = null; // { proyecto, rapido }
+  let temporizador = null;
+  let actual = null; // { h, cancelar, promesa }
+  let pausado = false; // reproduciendo
+  let parado = false; // exportación final en marcha o apagado
+  let activo = true;
+
+  const lista = (p, rapido) => {
+    const banderas = banderasDe(p);
+    return ventanas(p).map((v) => ({ v, banderas, h: huella(proyectoVentana(p, v), v, { rapido, firma, banderas }) }));
+  };
+
+  function estado() {
+    if (!ultimo) return;
+    const ls = lista(ultimo.proyecto, ultimo.rapido);
+    const e = {
+      activo,
+      total: Math.max(duracionProyecto(ultimo.proyecto), 1 / ultimo.proyecto.fps),
+      trozos: ls.map(({ v, h }) => ({ a: v.a, b: v.b, listo: hay(h), haciendo: actual?.h === h })),
+    };
+    alEstado?.(e);
+    return e;
+  }
+
+  /** Exporta un trozo a la caché (escribe en .tmp y lo renombra al acabar). */
+  function hacer(p, v, h, { rapido, prioridadBaja, onProgreso, banderas }) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-trozo-'));
+    let tarea = null;
+    let cancelado = false;
+    const promesa = (async () => {
+      try {
+        const pv = proyectoVentana(p, v);
+        const t0 = Date.now();
+        const extras = await prepararCapas(pv, dir, (x) => onProgreso?.(x * 0.5), v, banderas);
+        const t1 = Date.now();
+        if (cancelado) throw new Error('Exportación cancelada');
+        const tmp = path.join(dir, 'trozo.mp4');
+        tarea = exportarTrozo(pv, { ventana: v, salida: tmp, rapido, extras, dirTmp: dir, prioridadBaja, onProgreso: (x) => onProgreso?.(extras ? 0.5 + x * 0.5 : x) });
+        await tarea.promesa;
+        if (process.env.AIFY_FILM_LOG) console.log(`[trozos] ${v.a}-${v.b} s: capas ${((t1 - t0) / 1000).toFixed(1)} s, vídeo ${((Date.now() - t1) / 1000).toFixed(1)} s`);
+        fs.renameSync(tmp, rutaDe(h));
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    })();
+    return {
+      promesa,
+      cancelar: () => {
+        cancelado = true;
+        tarea?.cancelar();
+      },
+    };
+  }
+
+  function limpiarCache() {
+    const fs_ = fs.readdirSync(dirCache).filter((f) => f.endsWith('.mp4')).map((f) => {
+      const r = path.join(dirCache, f);
+      const st = fs.statSync(r);
+      return { r, t: st.mtimeMs, s: st.size };
+    });
+    let total = fs_.reduce((x, f) => x + f.s, 0);
+    for (const f of fs_.sort((a, b) => a.t - b.t)) {
+      if (total <= LIMITE_CACHE) break;
+      fs.rmSync(f.r, { force: true });
+      total -= f.s;
+    }
+  }
+
+  async function bucle() {
+    temporizador = null;
+    if (!activo || parado || pausado || actual || !ultimo) return;
+    const { proyecto, rapido } = ultimo;
+    // Primero los trozos del principio (lo que más se exporta y se revisa).
+    const pendiente = lista(proyecto, rapido).find(({ h }) => !hay(h));
+    if (!pendiente) return;
+    const t = hacer(proyecto, pendiente.v, pendiente.h, { rapido, prioridadBaja: true, banderas: pendiente.banderas });
+    actual = { h: pendiente.h, ...t };
+    estado();
+    try {
+      await t.promesa;
+    } catch (e) {
+      if (!String(e.message).includes('cancelada')) console.error('[trozos]', e.message.slice(0, 400));
+    }
+    actual = null;
+    try {
+      limpiarCache();
+    } catch {}
+    estado();
+    // Siguiente trozo enseguida, si nadie ha tocado nada mientras.
+    if (!temporizador) temporizador = setTimeout(bucle, 300);
+  }
+
+  function programar(ms = ESPERA) {
+    clearTimeout(temporizador);
+    temporizador = setTimeout(bucle, ms);
+  }
+
+  async function pararActual() {
+    if (!actual) return;
+    const a = actual;
+    a.cancelar();
+    await a.promesa.catch(() => {});
+  }
+
+  return {
+    /** El proyecto ha cambiado (autoguardado): se espera a que dejes de tocar y se sigue. */
+    cambio(proyecto) {
+      if (!proyecto?.clips || !proyecto.fps) return;
+      ultimo = { proyecto, rapido: proyecto.formato === '16:9' };
+      estado();
+      // Si el trozo que se está haciendo ya no sirve, se deja.
+      if (actual && !lista(proyecto, ultimo.rapido).some(({ h }) => h === actual.h)) pararActual();
+      programar();
+    },
+    pausar(si) {
+      pausado = !!si;
+      if (pausado) pararActual();
+      else programar(2000);
+    },
+    activar(si) {
+      activo = !!si;
+      if (!activo) pararActual();
+      else programar(1000);
+      estado();
+    },
+    estado,
+    /**
+     * Exportación final: hace los trozos que falten, mezcla el audio y lo pega todo.
+     * Devuelve { promesa, cancelar }. onProgreso(0..1, paso).
+     */
+    exportar(proyecto, { salida, rapido, onProgreso }) {
+      let cancelado = false;
+      let tarea = null;
+      let hijo = null;
+      const promesa = (async () => {
+        parado = true;
+        clearTimeout(temporizador);
+        await pararActual();
+        const ls = lista(proyecto, rapido);
+        const faltan = ls.filter(({ h }) => !hay(h));
+        const total = Math.max(duracionProyecto(proyecto), 1 / proyecto.fps);
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-final-'));
+        try {
+          // Peso de cada parte: los trozos que faltan son casi todo el trabajo.
+          const pesoTrozos = faltan.length ? 0.85 : 0;
+          let hechos = 0;
+          for (const { v, h, banderas } of faltan) {
+            if (cancelado) throw new Error('Exportación cancelada');
+            onProgreso?.((hechos / faltan.length) * pesoTrozos, `Trozo ${hechos + 1} de ${faltan.length} (${ls.length - faltan.length} ya estaban hechos)`);
+            tarea = hacer(proyecto, v, h, { rapido, banderas, onProgreso: (x) => onProgreso?.(((hechos + x) / faltan.length) * pesoTrozos) });
+            await tarea.promesa;
+            tarea = null;
+            hechos++;
+            estado();
+          }
+          if (cancelado) throw new Error('Exportación cancelada');
+          onProgreso?.(pesoTrozos, 'Mezclando el audio');
+          const audio = path.join(dir, 'audio.m4a');
+          await exportarAudio(proyecto, { salida: audio, dirTmp: dir, onProgreso: (x) => onProgreso?.(pesoTrozos + x * (0.95 - pesoTrozos)), alHijo: (h) => (hijo = h) });
+          if (cancelado) throw new Error('Exportación cancelada');
+          onProgreso?.(0.95, 'Uniendo los trozos');
+          const rutas = ls.map(({ h }) => rutaDe(h));
+          const ahora = new Date();
+          for (const r of rutas) fs.utimesSync(r, ahora, ahora);
+          await unirTrozos(rutas, audio, { salida, total, dirTmp: dir, alHijo: (h) => (hijo = h) });
+          onProgreso?.(1);
+          return { reutilizados: ls.length - faltan.length, total: ls.length };
+        } finally {
+          fs.rmSync(dir, { recursive: true, force: true });
+          parado = false;
+          programar();
+        }
+      })();
+      return {
+        promesa,
+        cancelar: () => {
+          cancelado = true;
+          tarea?.cancelar();
+          hijo?.kill('SIGTERM');
+        },
+      };
+    },
+    apagar() {
+      activo = false;
+      clearTimeout(temporizador);
+      actual?.cancelar();
+    },
+  };
+}

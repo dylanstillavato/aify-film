@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
 import { exportar, leerLook } from './exportar.mjs';
+import { crearTrozos } from './trozos.mjs';
+import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { analizar, carasEnTramo, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
@@ -30,6 +32,9 @@ function anotarReciente(ruta) {
 }
 
 app.setName('@Film');
+// Otra carpeta de datos (autoguardado, copias, recientes) para abrir una segunda instancia de
+// pruebas o de exportación sin tocar la de quien está editando.
+if (process.env.AIFY_FILM_DATOS) app.setPath('userData', process.env.AIFY_FILM_DATOS);
 let ventana;
 let servidor;
 let exportActual = null;
@@ -187,7 +192,38 @@ ipcMain.handle('proyecto:abrir', async () => {
 
 // Seguro: si el autoguardado que hay es de OTRO proyecto con cambios sin guardar (p. ej. se
 // pulsa «Nuevo» sin guardar), antes de pisarlo se copia a copias/ (se quedan las 20 últimas).
+// Exportación por trozos por detrás (ver trozos.mjs). La firma cambia con cada versión del motor
+// de exportación o de la vista previa, y entonces los trozos viejos dejan de valer.
+let trozos = null;
+function motorTrozos() {
+  if (trozos) return trozos;
+  const h = crypto.createHash('sha1');
+  for (const f of ['exportar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs']) {
+    try {
+      h.update(fs.readFileSync(path.join(AQUI, f)));
+    } catch {}
+  }
+  try {
+    h.update(fs.readdirSync(path.join(AQUI, '..', 'dist', 'assets')).sort().join(','));
+  } catch {}
+  trozos = crearTrozos({
+    dirCache: path.join(app.getPath('userData'), 'trozos'),
+    firma: h.digest('hex'),
+    banderas: banderasCapas,
+    prepararCapas: (pv, dir, alProgreso, ventana, banderas) => prepararCapas(pv, dir, alProgreso, ventana, banderas),
+    alEstado: (e) => enviar('trozos:estado', e),
+  });
+  return trozos;
+}
+ipcMain.handle('trozos:pausar', async (_e, si) => motorTrozos().pausar(si));
+ipcMain.handle('trozos:activar', async (_e, si) => motorTrozos().activar(si));
+ipcMain.handle('trozos:estado', async () => motorTrozos().estado());
+
 ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
+  try {
+    const e = JSON.parse(json);
+    if (e?.proyecto && !exportActual) motorTrozos().cambio(e.proyecto);
+  } catch {}
   try {
     if (fs.existsSync(AUTOGUARDADO())) {
       const viejo = JSON.parse(fs.readFileSync(AUTOGUARDADO(), 'utf8'));
@@ -221,14 +257,20 @@ ipcMain.handle('exportar:elegirCarpeta', async () => {
 // ── Capas de la exportación que no son ffmpeg puro ────────────────
 // Subtítulos en bloques / detrás de la persona: se fotografía la misma capa de la vista previa
 // (ventana invisible, fondo transparente) y se pasa a ffmpeg como vídeo con transparencia.
-async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa = null) {
+async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa = null, ventana = null) {
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const fps = proyecto.fps;
   const total = Math.max(duracionProyecto(proyecto), 1 / fps);
   // Subtítulos y gráficos (todas las pistas de texto menos la del título).
+  // (los gráficos de cualquier pista de texto, también la de títulos)
   const ids = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel !== 'titulo' && !t.oculta).map((t) => t.id));
-  const subs = proyecto.clips.filter((c) => ids.has(c.pista) && (c.texto || c.grafico));
+  const titulos = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
+  const subs = proyecto.clips.filter((c) => (ids.has(c.pista) && (c.texto || c.grafico)) || (titulos.has(c.pista) && c.grafico));
   if (!subs.length) return null;
+  // Trozo: solo sus fotogramas (el .mov empieza en el primero del trozo).
+  const f0 = ventana ? ventana.fa : 0;
+  const f1 = ventana ? ventana.fb : Math.round(total * fps);
+  const tCaptura = Date.now();
   const win = new BrowserWindow({
     show: false,
     width: W,
@@ -245,6 +287,16 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
     if (process.env.VITE_DEV_URL) await win.loadURL(`${process.env.VITE_DEV_URL}#capa-textos`);
     else await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'), { hash: 'capa-textos' });
     for (let i = 0; i < 50 && !(await win.webContents.executeJavaScript('!!window.__pintar')); i++) await new Promise((r) => setTimeout(r, 100));
+    // Imágenes y vídeos que salen dentro de los efectos (muro, órbita, tarjeta, sello).
+    const urls = {};
+    for (const c of subs) {
+      for (const id of String(c.grafico?.datos?.medios || '').split(',').filter(Boolean)) {
+        const m = proyecto.medios[id];
+        if (!m || urls[id]) continue;
+        urls[id] = servidor.url(m.tipo === 'video' ? await proxy(m, () => {}) : m.ruta);
+      }
+    }
+    await win.webContents.executeJavaScript(`window.__urlsMedios = ${JSON.stringify(urls)}`);
     await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(parte)}, ${JSON.stringify(capa)})`);
     const salida = path.join(dir, `subtitulos${parte === 'negativo' ? '-negativo' : ''}${capa ? `-${capa}` : ''}.mov`);
     const ff = spawn(FFMPEG, ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-', '-c:v', 'qtrle', '-pix_fmt', 'argb', salida], { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -284,8 +336,8 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
     await pintar(0);
     const vacio = Buffer.alloc(W * H * 4);
     const escribir = (b) => new Promise((res) => (ff.stdin.write(b) ? res() : ff.stdin.once('drain', res)));
-    const n = Math.round(total * fps);
-    for (let f = 0; f < n; f++) {
+    const n = f1 - f0;
+    for (let f = f0; f < f1; f++) {
       const t = f / fps;
       const activo = subs.some((c) => t >= c.start && t < c.start + c.dur);
       if (!activo) {
@@ -300,10 +352,11 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
       let bmp = r.b;
       if (r.size.width !== W || r.size.height !== H) bmp = nativeImage.createFromBitmap(bmp, r.size).resize({ width: W, height: H, quality: 'best' }).toBitmap();
       await escribir(bmp.length === vacio.length ? bmp : vacio);
-      if (f % 15 === 0) alProgreso?.(f / n);
+      if (f % 15 === 0) alProgreso?.((f - f0) / n);
     }
     ff.stdin.end();
     await cerrado;
+    if (process.env.AIFY_FILM_LOG) console.log(`[capas] ${path.basename(salida)}: ${n} fotogramas en ${((Date.now() - tCaptura) / 1000).toFixed(1)} s`);
     return salida;
   } finally {
     win.destroy();
@@ -311,11 +364,15 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
 }
 
 /** Siluetas de la persona para los tramos con subtítulos (texto detrás del cuerpo). */
+/** Efectos de Gráficos que van (en parte) detrás de la persona. */
+const efectoPersona = (c) => c.grafico && ['muro', 'orbita'].includes(c.grafico.tipo);
+
 async function siluetasExport(proyecto) {
   const pista = proyecto.pistas.find((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta);
   // Como en la vista previa: solo los bloques con alguna parte detrás de la persona.
   const detras = (c) => !!(c.estilo ?? proyecto.estilos.subtitulo).detras && c.texto && c.diseno && c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
-  const subs = pista ? proyecto.clips.filter((c) => c.pista === pista.id && detras(c)) : [];
+  const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
+  const subs = proyecto.clips.filter((c) => (pista && c.pista === pista.id && detras(c)) || (efectoPersona(c) && !ocultas.has(c.pista)));
   const tramos = tramosArriba(proyecto, rangosDe(subs));
   const siluetas = {};
   for (const tr of tramos) {
@@ -324,6 +381,61 @@ async function siluetasExport(proyecto) {
     if (!(k in siluetas)) siluetas[k] = await siluetaPersona(m, tr.clip.rot ?? 0).catch(() => null);
   }
   return { tramos, siluetas };
+}
+
+/**
+ * Capas fotografiadas de la vista previa (subtítulos, gráficos, negativo, persona y flash) para
+ * exportar. Con `ventana`, solo los fotogramas de ese trozo. null si no hace falta ninguna.
+ */
+/**
+ * Qué capas lleva la exportación. Se decide con el proyecto entero (también en cada trozo: si no,
+ * un trozo sin gráficos sacaría los subtítulos por libass y se verían distintos).
+ */
+function banderasCapas(proyecto) {
+  const sub = proyecto.estilos?.subtitulo || {};
+  const hayGraficos = proyecto.clips.some((c) => c.grafico);
+  // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
+  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c));
+  const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
+  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo));
+  // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
+  const delante = subDetras && proyecto.clips.some((c) => c.delante || c.grafico || c.diseno?.lineas?.some((l) => l.delante));
+  return { capas, subDetras, subNegativo, delante };
+}
+
+async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas = banderasCapas(proyecto)) {
+  const { capas, subDetras, subNegativo, delante } = banderas;
+  if (!capas) return null;
+  const persona = subDetras ? await siluetasExport(proyecto) : null;
+  const neg = subNegativo;
+  const pasos = (neg ? 2 : 1) * (delante ? 2 : 1);
+  let hecho = 0;
+  const captura = async (parte, capa) => {
+    const r = await capturarSubtitulos(proyecto, dir, (x) => alProgreso?.((hecho + x) / pasos), parte, capa, ventana);
+    hecho++;
+    return r;
+  };
+  const lado = delante ? 'detras' : null;
+  if (process.env.AIFY_FILM_LOG) console.log(`[capas] persona lista, ${pasos} pasadas`);
+  const textosMov = await captura(neg ? 'normal' : null, lado);
+  const negativoMov = neg ? await captura('negativo', lado) : null;
+  const textosDelanteMov = delante ? await captura(neg ? 'normal' : null, 'delante') : null;
+  const negativoDelanteMov = delante && neg ? await captura('negativo', 'delante') : null;
+  // Flash en la persona: su silueta en esos tramos (ffmpeg la pinta en blanco).
+  const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
+  const flashes = proyecto.clips.filter((c) => c.grafico?.tipo === 'flashpersona' && !ocultas.has(c.pista));
+  let flash = null;
+  if (flashes.length) {
+    const tramos = tramosArriba(proyecto, rangosDe(flashes));
+    const siluetas = {};
+    for (const tr of tramos) {
+      const m = proyecto.medios[tr.clip.medio];
+      const k = `${m.clave}-r${(((tr.clip.rot ?? 0) % 360) + 360) % 360}`;
+      if (!(k in siluetas)) siluetas[k] = await siluetaPersona(m, tr.clip.rot ?? 0).catch(() => null);
+    }
+    flash = { tramos, siluetas, clips: flashes.map((c) => ({ start: c.start, dur: c.dur })) };
+  }
+  return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash };
 }
 
 ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
@@ -337,34 +449,38 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
   const salidaLimpia = op.limpia
     ? path.join(conBiblioteca ? os.tmpdir() : op.carpeta, `${op.fecha}_${op.pieza}_limpio.mp4`)
     : null;
-  const sub = proyecto.estilos?.subtitulo || {};
-  const hayGraficos = proyecto.clips.some((c) => c.grafico);
-  // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
-  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras);
-  const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
-  const capas = sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo)
-    ? async (dir) => {
-        enviar('exportar:progreso', { pct: 0, paso: 'Preparando los subtítulos' });
-        const persona = subDetras ? await siluetasExport(proyecto) : null;
-        const neg = subNegativo;
-        // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
-        const delante = subDetras && proyecto.clips.some((c) => c.delante || c.grafico || c.diseno?.lineas?.some((l) => l.delante));
-        const pasos = (neg ? 2 : 1) * (delante ? 2 : 1);
-        let hecho = 0;
-        const captura = async (parte, capa) => {
-          const r = await capturarSubtitulos(proyecto, dir, (x) => enviar('exportar:progreso', { pct: ((hecho + x) / pasos) * 0.25, paso: 'Preparando los subtítulos' }), parte, capa);
-          hecho++;
-          return r;
-        };
-        const lado = delante ? 'detras' : null;
-        const textosMov = await captura(neg ? 'normal' : null, lado);
-        const negativoMov = neg ? await captura('negativo', lado) : null;
-        const textosDelanteMov = delante ? await captura(neg ? 'normal' : null, 'delante') : null;
-        const negativoDelanteMov = delante && neg ? await captura('negativo', 'delante') : null;
-        return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov };
+  // El final sale por trozos (los ya hechos por detrás se reutilizan); la copia limpia, aparte.
+  // Si los trozos fallan por algo raro, se exporta entero como antes.
+  const parteFinal = salidaLimpia ? 0.85 : 1;
+  let actual = null;
+  let cancelado = false;
+  const tarea = {
+    promesa: (async () => {
+      actual = motorTrozos().exportar(proyecto, {
+        salida,
+        rapido: !!op.rapido,
+        onProgreso: (pct, paso) => enviar('exportar:progreso', { pct: pct * parteFinal, ...(paso ? { paso } : {}) }),
+      });
+      try {
+        const r = await actual.promesa;
+        console.log(`[trozos] exportado con ${r.reutilizados} de ${r.total} trozos ya hechos`);
+      } catch (e) {
+        if (cancelado || String(e.message).includes('cancelada')) throw e;
+        console.error('[trozos] falló, exportación entera:', e.message.slice(0, 600));
+        const capas = (dir) => prepararCapas(proyecto, dir, (x) => enviar('exportar:progreso', { pct: x * 0.25 * parteFinal, paso: 'Preparando los subtítulos' }));
+        actual = exportar(proyecto, { salida, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: (0.25 + pct * 0.75) * parteFinal, paso: 'Exportando' }) });
+        await actual.promesa;
       }
-    : null;
-  const tarea = exportar(proyecto, { salida, salidaLimpia, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: capas ? 0.25 + pct * 0.75 : pct }) });
+      if (salidaLimpia && !cancelado) {
+        actual = exportar(proyecto, { salida: null, salidaLimpia, onProgreso: (pct) => enviar('exportar:progreso', { pct: parteFinal + pct * (1 - parteFinal), paso: 'Copia limpia' }) });
+        await actual.promesa;
+      }
+    })(),
+    cancelar: () => {
+      cancelado = true;
+      actual?.cancelar();
+    },
+  };
   exportActual = tarea;
   try {
     await tarea.promesa;
@@ -491,12 +607,26 @@ ipcMain.handle('sonidos:listar', async () => {
     const archivos = fs.readdirSync(dir).filter((f) => /\.(mp3|wav|m4a|aac|aif|aiff|ogg|flac)$/i.test(f));
     if (archivos.length) grupos.push({ nombre, archivos: archivos.map((f) => ({ nombre: f.replace(/\.[^.]+$/, ''), ruta: path.join(dir, f), url: servidor.url(path.join(dir, f)) })) });
   };
+  // Orden por uso en el montaje: música, lo que suena en cortes y textos, lo puntual y, al final,
+  // lo tuyo (descargados y generados, lo último arriba). Nombres claros para la librería.
+  leer(path.join(KIT, 'musica'), 'Música');
+  const NOMBRES = {
+    'woosh - transiciones': ['SFX · Transiciones (whoosh)', 1],
+    'clicks - textos': ['SFX · Textos (clicks y pops)', 2],
+    'destellos y notificaciones': ['SFX · Destellos y notificaciones', 3],
+    'fotos - flash y shutter': ['SFX · Fotos (flash y obturador)', 4],
+    glitches: ['SFX · Glitches', 5],
+    varios: ['SFX · Varios (dinero, golpes…)', 6],
+  };
+  const camilo = path.join(KIT, 'sfx/libreria-camilo');
+  const carpetas = fs.existsSync(camilo) ? fs.readdirSync(camilo).filter((d) => fs.statSync(path.join(camilo, d)).isDirectory()) : [];
+  const clave = (d) => d.replace(/^\d+\s*/, '').toLowerCase();
+  carpetas.sort((a, b) => (NOMBRES[clave(a)]?.[1] ?? 50) - (NOMBRES[clave(b)]?.[1] ?? 50) || a.localeCompare(b));
+  for (const d of carpetas) leer(path.join(camilo, d), NOMBRES[clave(d)]?.[0] ?? `SFX · ${d.replace(/^\d+\s*/, '')}`);
+  const propios = grupos.length;
   leer(DESCARGADOS, 'SFX · Descargados');
   leer(GENERADOS, 'SFX · Generados');
-  for (const g of grupos) g.archivos.sort((a, b) => fs.statSync(b.ruta).mtimeMs - fs.statSync(a.ruta).mtimeMs); // descargados y generados: los últimos, arriba
-  const camilo = path.join(KIT, 'sfx/libreria-camilo');
-  if (fs.existsSync(camilo)) for (const d of fs.readdirSync(camilo).sort()) if (fs.statSync(path.join(camilo, d)).isDirectory()) leer(path.join(camilo, d), `SFX · ${d.replace(/^\d+\s*/, '')}`);
-  leer(path.join(KIT, 'musica'), 'Música');
+  for (const g of grupos.slice(propios)) g.archivos.sort((a, b) => fs.statSync(b.ruta).mtimeMs - fs.statSync(a.ruta).mtimeMs); // los últimos, arriba
   return grupos;
 });
 ipcMain.handle('fuentes:url', async (_e, ruta) => (ruta && fs.existsSync(ruta) ? servidor.url(ruta) : null));
@@ -552,6 +682,22 @@ ipcMain.handle('ia:disponible', async () => !!binarioClaude());
 const rutaPlantillas = () =>
   [path.join(BOVEDA, 'resources/film/plantillas.json'), path.join(app.getPath('userData'), 'plantillas.json'), path.join(AQUI, 'plantillas.ejemplo.json')].find((r) => fs.existsSync(r));
 ipcMain.handle('plantillas:listar', async () => JSON.parse(fs.readFileSync(rutaPlantillas(), 'utf8')));
+// Guarda cambios en una plantilla (copia del archivo antes, en userData/copias). Las notas se conservan.
+ipcMain.handle('plantillas:guardar', async (_e, id, cambios) => {
+  const ruta = rutaPlantillas();
+  const d = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+  const pl = d.plantillas.find((x) => x.id === id);
+  if (!pl) throw new Error(`No encuentro la plantilla «${id}»`);
+  const dir = path.join(app.getPath('userData'), 'copias');
+  fs.mkdirSync(dir, { recursive: true });
+  const copia = path.join(dir, `plantillas-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  fs.copyFileSync(ruta, copia);
+  const notas = pl.subtitulos?.notas;
+  Object.assign(pl, cambios);
+  if (notas && pl.subtitulos) pl.subtitulos.notas = notas;
+  fs.writeFileSync(ruta, JSON.stringify(d, null, 2));
+  return { ok: true, copia };
+});
 
 // ── Fase 6: programar en Aify (con tu Claude y el conector de Aify) ─
 /** Desfase de Madrid para una fecha (en invierno +01:00, en verano +02:00). */

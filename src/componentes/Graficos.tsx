@@ -4,6 +4,7 @@
 // que la exportación (que fotografía esta capa) sale igual que la vista previa.
 import type { Clip, Grafico, TipoGrafico } from '../tipos';
 import { Objeto, OBJETOS } from './Objetos';
+import { Efecto, esEfecto } from './Efectos';
 
 const SERIF = '"Hoefler Text", "Baskerville", Georgia, serif';
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -14,7 +15,7 @@ const lim = (x: number) => Math.max(0, Math.min(1, x));
 const suave = (x: number) => 1 - Math.pow(1 - lim(x), 3);
 
 /** Cómo es cada tipo: nombre, duración, datos de ejemplo y altura (0-1) por defecto. */
-type DefGrafico = { nombre: string; dur: number; y: number; datos: Record<string, string>; campos: [string, string][]; antiguo?: boolean; objeto?: boolean };
+type DefGrafico = { nombre: string; dur: number; y: number; datos: Record<string, string>; campos: [string, string][]; antiguo?: boolean; objeto?: boolean; efecto?: boolean };
 // Los objetos dibujados quedan para los vídeos que ya los llevan; el catálogo ahora son emojis.
 const obj = (nombre: string, texto: string): DefGrafico => ({ nombre, dur: 2.5, y: 0.3, datos: { texto }, campos: [['texto', 'Texto debajo (opcional)']], objeto: true, antiguo: true });
 /** Cómo es cada tipo. Los `antiguo` siguen funcionando en los vídeos pero ya no salen en el catálogo. */
@@ -70,6 +71,24 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
       ['texto', 'Comentario'],
       ['likes', 'Me gusta'],
       ['hace', 'Cuándo'],
+    ],
+  },
+  flash: { nombre: 'Flash', dur: 0.35, y: 0.5, datos: {}, campos: [], efecto: true },
+  flashpersona: { nombre: 'Flash en la persona', dur: 0.4, y: 0.5, datos: {}, campos: [], efecto: true },
+  destello: { nombre: 'Destello de luz', dur: 0.9, y: 0.5, datos: {}, campos: [], efecto: true },
+  muro: { nombre: 'Muro detrás de la persona', dur: 3, y: 0.3, datos: { medios: '', tipos: '' }, campos: [], efecto: true },
+  orbita: { nombre: 'Órbita alrededor de la persona', dur: 4, y: 0.42, datos: { medios: '', tipos: '' }, campos: [], efecto: true },
+  tarjeta: { nombre: 'Tarjeta', dur: 2.5, y: 0.3, datos: { medios: '', tipos: '', x: '0' }, campos: [['x', 'Sitio en horizontal (-40 izquierda … 40 derecha)']], efecto: true },
+  sello: { nombre: 'Sello de logo', dur: 2, y: 0.14, datos: { medios: '', tipos: '', x: '25' }, campos: [['x', 'Sitio en horizontal (-40 izquierda … 40 derecha)']], efecto: true },
+  pildora: {
+    nombre: 'Etiqueta con icono',
+    dur: 2.5,
+    y: 0.1,
+    datos: { icono: '🏥', texto: 'hospital.', x: '0' },
+    campos: [
+      ['icono', 'Icono (emoji)'],
+      ['texto', 'Texto'],
+      ['x', 'Sitio en horizontal (-40 izquierda … 40 derecha)'],
     ],
   },
   etiqueta: { nombre: 'Etiqueta con destellos', dur: 2, y: 0.28, datos: { texto: 'ordenando' }, campos: [['texto', 'Texto']], antiguo: true },
@@ -283,16 +302,63 @@ function Titular({ g, local, dur, k }: { g: Grafico; local: number; dur: number;
   );
 }
 
+/**
+ * Etiqueta con icono (calcada de los reels inmobiliarios): aparece un punto oscuro con borde
+ * de color que se estira hasta ser una píldora con el icono y el texto; al salir se recoge.
+ */
+function Pildora({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+  const acento = g.acento || AMARILLO;
+  const alto = 96 * k;
+  const punto = suave(local / 0.16); // 0 → el punto aparece
+  const abre = suave((local - 0.14) / 0.32); // el punto se abre en píldora
+  const cierra = 1 - suave((local - (dur - 0.3)) / 0.22); // se recoge al final
+  const ancho = Math.min(abre, cierra);
+  const vis = Math.min(punto, 1 - lim((local - (dur - 0.08)) / 0.08));
+  const txt = `${g.datos.texto || ''}`;
+  const anchoTexto = (txt.length * 0.56 + 1.6) * 44 * k + alto * 0.5;
+  return (
+    <div
+      style={{
+        height: alto,
+        width: alto + (anchoTexto - alto + 28 * k) * ancho,
+        borderRadius: alto,
+        background: g.fondo || 'rgba(16,16,16,.82)',
+        border: `${4 * k}px solid ${acento}`,
+        boxShadow: `0 0 ${10 * k}px ${acento}55, 0 ${4 * k}px ${16 * k}px rgba(0,0,0,.35)`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10 * k,
+        overflow: 'hidden',
+        opacity: vis,
+        transform: `scale(${0.6 + 0.4 * punto})`,
+        filter: punto < 1 ? `blur(${(1 - punto) * 8 * k}px)` : undefined,
+        fontFamily: g.fuente ? `"${g.fuente}", ${SANS}` : SANS,
+        fontWeight: 700,
+        fontSize: 44 * k,
+        color: g.color || '#fff',
+        whiteSpace: 'nowrap',
+        boxSizing: 'border-box',
+      }}
+    >
+      <span style={{ opacity: ancho, filter: `grayscale(1) sepia(1) saturate(7) hue-rotate(-8deg) brightness(1.15)${ancho < 1 ? ` blur(${(1 - ancho) * 4 * k}px)` : ''}` }}>{g.datos.icono}</span>
+      {txt && <span style={{ opacity: ancho, filter: ancho < 1 ? `blur(${(1 - ancho) * 6 * k}px)` : undefined }}>{txt}</span>}
+    </div>
+  );
+}
+
 /** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px. */
-export function GraficoEnPantalla({ c, local, ancho, tinte }: { c: Clip; local: number; ancho: number; tinte?: string }) {
+export function GraficoEnPantalla({ c, local, ancho, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
   const g = c.grafico!;
+  if (esEfecto(g)) return <Efecto c={c} local={local} ancho={ancho} capa={capa} fijo={fijo} />;
   const k = (ancho / 1080) * (g.escala ?? 1);
   const y = g.y ?? TIPOS_GRAFICO[g.tipo]?.y ?? 0.5;
   const props = { g, local, dur: c.dur, k };
   const cuerpo = OBJETOS.includes(g.tipo) || g.tipo === 'emoji' ? (
     <Objeto {...props} tinte={tinte} />
-  ) : g.tipo === 'cifra' ? <Cifra {...props} /> : g.tipo === 'contador' ? <Contador {...props} /> : g.tipo === 'grafica' ? <Grafica {...props} /> : g.tipo === 'comentario' ? <Comentario {...props} /> : g.tipo === 'etiqueta' ? <Etiqueta {...props} /> : (
+  ) : g.tipo === 'cifra' ? <Cifra {...props} /> : g.tipo === 'contador' ? <Contador {...props} /> : g.tipo === 'grafica' ? <Grafica {...props} /> : g.tipo === 'comentario' ? <Comentario {...props} /> : g.tipo === 'etiqueta' ? <Etiqueta {...props} /> : g.tipo === 'pildora' ? <Pildora {...props} /> : (
     <Titular {...props} />
   );
-  return <div style={{ position: 'absolute', left: '50%', top: `${y * 100}%`, transform: 'translate(-50%, -50%)' }}>{cuerpo}</div>;
+  const x = g.tipo === 'pildora' ? Number(String(g.datos.x || '0').replace(',', '.')) || 0 : 0;
+  return <div style={{ position: 'absolute', left: `${50 + x}%`, top: `${y * 100}%`, transform: 'translate(-50%, -50%)' }}>{cuerpo}</div>;
 }

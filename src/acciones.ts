@@ -1,6 +1,9 @@
 import { TIPOS_GRAFICO } from './componentes/Graficos';
+import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn } from '../shared/modelo.mjs';
 import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import type { PropAnimable, FormaRampa, ColorManual } from './tipos';
+import { COLOR_NEUTRO } from '../shared/modelo.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
 const est = () => almacen.get();
@@ -627,11 +630,11 @@ let sfxCache: { clicks: string[]; marcados: string[]; whoosh: string[] } | null 
 async function sfxBloques() {
   if (sfxCache) return sfxCache;
   const grupos = await window.film2.sonidos().catch(() => []);
-  const de = (g: string, filtro: RegExp) => (grupos.find((x) => x.nombre.includes(g))?.archivos || []).filter((a) => filtro.test(a.nombre)).map((a) => a.ruta);
+  const de = (g: RegExp, filtro: RegExp) => (grupos.find((x) => g.test(x.nombre))?.archivos || []).filter((a) => filtro.test(a.nombre)).map((a) => a.ruta);
   sfxCache = {
-    clicks: de('Clicks', /suave/i),
-    marcados: de('Clicks', /^Click \d/i),
-    whoosh: de('Woosh', /short|swoosh|whoosh/i).filter((r) => !/Largos|Long/i.test(r)),
+    clicks: de(/Textos|Clicks/, /suave/i),
+    marcados: de(/Textos|Clicks/, /^Click \d/i),
+    whoosh: de(/Transiciones|Woosh/, /short|swoosh|whoosh/i).filter((r) => !/Largos|Long/i.test(r)),
   };
   return sfxCache;
 }
@@ -935,6 +938,7 @@ export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
   const { modo, palabras } = pl.subtitulos;
   cambiar((p) => conPlantilla(p, pl, reglasGlobales) as Proyecto);
   pedirProxiesDeColor(proy());
+  ponerMusicaDePlantilla(pl);
   // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
   const p = proy();
   if (p.clips.some((c) => c.pista === pistaDe(p, 'subtitulo')?.id)) generarSubtitulos(modo, palabras || 3);
@@ -1288,13 +1292,19 @@ export function anadirLinea(id: string, idx: number, dir: -1 | 1) {
 
 // ── Motion graphics ─────────────────────────────────────────────
 /** La pista de gráficos (arriba del todo); si no hay, la crea. */
-function pistaGraficos(p: Proyecto): [Proyecto, string] {
-  const ya = p.pistas.find((t) => t.tipo === 'texto' && t.papel === 'grafico');
-  if (ya) return [p, ya.id];
+/**
+ * Pista de gráficos libre entre `ini` y `fin`: la primera que no tenga nada ahí. Si todas están
+ * ocupadas, crea otra («Gráficos 2», «Gráficos 3»…) encima, para que salgan a la vez.
+ */
+function pistaGraficos(p: Proyecto, ini = 0, fin_ = 0): [Proyecto, string] {
+  const graficas = p.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'grafico');
+  const libre = graficas.find((t) => !t.bloqueada && !p.clips.some((c) => c.pista === t.id && c.start < fin_ - 1e-6 && c.start + c.dur > ini + 1e-6));
+  if (libre) return [p, libre.id];
   let n = 1;
   while (p.pistas.some((t) => t.id === `g${n}`)) n++;
   const id = `g${n}`;
-  return [{ ...p, pistas: [{ id, tipo: 'texto', nombre: 'Gráficos', papel: 'grafico', oculta: false, bloqueada: false } as Pista, ...p.pistas] }, id];
+  const nombre = graficas.length ? `Gráficos ${graficas.length + 1}` : 'Gráficos';
+  return [{ ...p, pistas: [{ id, tipo: 'texto', nombre, papel: 'grafico', oculta: false, bloqueada: false } as Pista, ...p.pistas] }, id];
 }
 
 /** Pone un gráfico en el cabezal (o en `t`), en su pista, sin pisar los demás gráficos. */
@@ -1303,9 +1313,9 @@ export function anadirGrafico(tipo: TipoGrafico, t?: number, datos?: Record<stri
   const id = nuevoId('c');
   cambiar(
     (p0) => {
-      const [p, pista] = pistaGraficos(p0);
-      const ini = aFotograma(t ?? reloj.get().t, p.fps);
-      const d = aFotograma(dur ?? def.dur, p.fps);
+      const ini = aFotograma(t ?? reloj.get().t, p0.fps);
+      const d = aFotograma(dur ?? def.dur, p0.fps);
+      const [p, pista] = pistaGraficos(p0, ini, ini + d);
       const clips = sobrescribir(p.clips, pista, ini, ini + d);
       return { ...p, clips: [...clips, { id, medio: '', pista, start: ini, in: 0, dur: d, grafico: { tipo, datos: { ...def.datos, ...(datos || {}) } } }] };
     },
@@ -1419,9 +1429,9 @@ export async function libreriaSfx() {
   const generados = grupos.filter((g) => /Generados|Descargados/.test(g.nombre)).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
   const de = (grupo: RegExp, nombre: RegExp, no?: RegExp) => todos.filter((a) => grupo.test(a.grupo) && nombre.test(a.nombre) && !(no && no.test(a.nombre)));
   const lib: Record<Cat, typeof todos> = {
-    woosh: de(/Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
-    click: de(/Clicks/, /suave/i),
-    marcado: de(/Clicks/, /^Click \d/i),
+    woosh: de(/Transiciones|Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
+    click: de(/Textos|Clicks/, /suave/i),
+    marcado: de(/Textos|Clicks/, /^Click \d/i),
     destello: de(/Destellos/, /Destello/i),
     notificacion: de(/Destellos/, /Notificaci/i),
     glitch: de(/Glitches/, /glitch/i),
@@ -1642,4 +1652,135 @@ export async function sfxDelVideo() {
     return { ...q, clips: [...resto, ...nuevos] };
   });
   return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })), vaciados, parones };
+}
+
+// ── Keyframes y velocidad ─────────────────────────────────────────────
+
+/** Segundo del bruto bajo el cabezal para el clip (si el cabezal está fuera, el borde más cercano). */
+function fuenteBajoCabezal(c: Clip) {
+  const local = Math.min(c.dur, Math.max(0, reloj.get().t - c.start));
+  return fuenteEn(c, local);
+}
+
+/** Cambia zoom/posición de la selección. Si la propiedad está animada, pone o mueve su keyframe en el cabezal. */
+const tipoDe = (prop: PropAnimable) => (prop === 'volumen' ? 'audio' : 'video');
+
+export function cambiarPropiedad(prop: PropAnimable, v: number) {
+  editarSeleccion((c) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteBajoCabezal(c), v) : { [prop]: v }), tipoDe(prop));
+}
+
+/** Rombo del inspector: pone un keyframe en el cabezal con el valor de ahora, o lo quita si ya hay uno ahí. */
+export function alternarClave(prop: PropAnimable) {
+  editarSeleccion((c) => {
+    const f = fuenteBajoCabezal(c);
+    const hay = c.claves?.[prop]?.some((k) => Math.abs(k.t - f) <= 1 / 120);
+    return hay ? quitarClave(c, prop, f) : ponerClave(c, prop, f, valorEn(c, prop, f));
+  }, tipoDe(prop));
+}
+
+/** Keyframe en el cabezal para zoom y posición a la vez (botón «◆ Keyframe»). */
+export function claveEncuadre() {
+  editarSeleccion((c) => {
+    const f = fuenteBajoCabezal(c);
+    let x = c;
+    for (const k of PROPS_ANIMABLES as PropAnimable[]) x = ponerClave(x, k, f, valorEn(c, k, f));
+    return x;
+  });
+}
+
+/** Quita todos los keyframes (de una propiedad o de todas) y deja el valor que se ve en el cabezal. */
+export function quitarClaves(prop?: PropAnimable) {
+  const quitar = (c: Clip, props: PropAnimable[]) => {
+    const f = fuenteBajoCabezal(c);
+    const claves = { ...(c.claves || {}) };
+    const valores: Partial<Clip> = {};
+    for (const k of props) {
+      if (!claves[k]) continue;
+      valores[k] = valorEn(c, k, f);
+      delete claves[k];
+    }
+    return { ...valores, claves: Object.keys(claves).length ? claves : undefined };
+  };
+  if (prop === 'volumen') return editarSeleccion((c) => quitar(c, ['volumen']), 'audio');
+  editarSeleccion((c) => quitar(c, prop ? [prop] : (PROPS_ANIMABLES as PropAnimable[])), 'video');
+}
+
+/** Lleva el cabezal al keyframe anterior (-1) o siguiente (1) del clip seleccionado. */
+export function saltarClave(dir: -1 | 1) {
+  const e = est();
+  const c = e.proyecto.clips.find((x) => e.seleccion.includes(x.id) && x.claves);
+  if (!c) return;
+  const t = reloj.get().t;
+  const ts = TODAS_CLAVES.flatMap((k) => (c.claves?.[k as PropAnimable] || []).map((cl) => c.start + localDeFuente(c, cl.t)))
+    .filter((x) => x >= c.start - 1e-6 && x <= c.start + c.dur + 1e-6)
+    .sort((a, b) => a - b);
+  const sig = dir > 0 ? ts.find((x) => x > t + 1e-3) : [...ts].reverse().find((x) => x < t - 1e-3);
+  if (sig !== undefined) irA(sig);
+}
+
+/** Rampa de velocidad en los clips de vídeo seleccionados (sin cambiar su duración). null = normal. */
+export function ponerVelocidad(forma: FormaRampa | null, lento = 0.3) {
+  editarSeleccion((c) => ({ velocidad: forma ? { forma, lento } : undefined }));
+}
+
+// ── Color manual ──────────────────────────────────────────────────────
+/** Cambia el color manual de los clips de vídeo seleccionados. */
+export function ponerColor(cambios: Partial<ColorManual> | null) {
+  editarSeleccion((c) => ({ color: cambios ? { ...COLOR_NEUTRO, ...(c.color || {}), ...cambios } : undefined }), 'video');
+}
+
+/** Copia el color manual (y el look) del clip a todos los clips de vídeo e imagen del montaje. */
+export function colorATodo(id: string) {
+  const p = proy();
+  const o = p.clips.find((c) => c.id === id);
+  if (!o) return 0;
+  let n = 0;
+  cambiar((q) => ({
+    ...q,
+    clips: q.clips.map((c) => {
+      const m = q.medios[c.medio];
+      if (!m || (m.tipo !== 'video' && m.tipo !== 'imagen') || tipoPista(q, c) !== 'video' || !pistaLibre(q, c)) return c;
+      n++;
+      return { ...c, color: o.color ? { ...o.color } : undefined, ...(m.tipo === 'video' ? { look: o.look } : {}) };
+    }),
+  }));
+  if (o.look) pedirProxiesDeColor(proy());
+  return n;
+}
+
+/** Música de la plantilla: si el montaje aún no tiene música, la pone en su pista como en la plantilla. */
+async function ponerMusicaDePlantilla(pl: Plantilla) {
+  const p0 = proy();
+  const pista = p0.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica');
+  if (!pl.musica || !pista || p0.clips.some((c) => c.pista === pista.id) || !p0.clips.length) return;
+  const [id] = await importar([pl.musica]).catch(() => [] as string[]);
+  if (!id) return;
+  const o = pl.musicaOp || { volumen: 0.2, desde: 0, entra: 0 };
+  cambiar((p) => {
+    const m = p.medios[id];
+    const total = duracionProyecto(p);
+    const start = Math.min(o.entra || 0, Math.max(0, total - 1));
+    const dur = Math.min(total - start, (m?.duracion ?? total) - (o.desde || 0));
+    if (!m || dur <= 0.1 || p.clips.some((c) => c.pista === pista.id)) return p;
+    const clip: Clip = { id: nuevoId('c'), medio: id, pista: pista.id, start, in: o.desde || 0, dur, volumen: o.volumen, fundidoEntra: o.fundidoEntra || undefined, fundidoSale: o.fundidoSale || undefined };
+    return { ...p, clips: [...p.clips, clip] };
+  });
+}
+
+/** Guarda el estilo de este montaje (subtítulos, gancho, look, SFX por momento, ducking y música) en una plantilla. */
+export async function guardarEnPlantilla(id: string) {
+  const p = proy();
+  const pista = p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica');
+  const mus = pista ? p.clips.filter((c) => c.pista === pista.id).sort((a, b) => a.start - b.start)[0] : undefined;
+  const cambios: Partial<Plantilla> = {
+    formato: p.formato,
+    look: p.look ?? null,
+    destinoLinea: p.cliente ?? null,
+    subtitulos: { ...p.estilos.subtitulo, modo: p.modoSubtitulos?.modo || 'palabra', palabras: p.modoSubtitulos?.palabras || 1 } as Plantilla['subtitulos'],
+    hook: p.estilos.titulo,
+    sfxMomentos: p.sfx,
+    ducking: p.ducking !== false,
+    ...(mus ? { musica: p.medios[mus.medio]?.ruta ?? null, musicaOp: { volumen: mus.volumen ?? 1, desde: mus.in, entra: mus.start, fundidoEntra: mus.fundidoEntra ?? null, fundidoSale: mus.fundidoSale ?? null } } : {}),
+  };
+  return window.film2.guardarPlantilla(id, cambios);
 }

@@ -1,0 +1,2 @@
+.calidad-vista { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #a1a1aa; }
+.calidad-vista select { background: #1c1c20; color: #e4e4e7; border: 1px solid #333; border-radius: 6px; padding: 2px 6px; font-size: 12px; }

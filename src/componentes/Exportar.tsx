@@ -25,6 +25,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   const [limpia, setLimpia] = useState(true);
   const [rapido, setRapido] = useState(proyecto.formato === '16:9');
   const [pct, setPct] = useState<number | null>(null);
+  const [paso, setPaso] = useState('');
   const [programar, setProgramar] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ salida: string; biblioteca: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +38,10 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
       const previo = d.find((x) => x.linea === proyecto.cliente);
       setDestino(previo || d[0] || null);
     });
-    return window.film.alProgresoExport(({ pct }) => setPct(pct));
+    return window.film.alProgresoExport(({ pct, paso }) => {
+      setPct(pct);
+      if (paso) setPaso(paso);
+    });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const empezar = async () => {
@@ -115,6 +119,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
             <span>{Math.round(pct * 100)}%</span>
           </div>
         )}
+        {pct !== null && paso && <p className="ayuda">{paso}</p>}
         {error && <pre className="error">{error}</pre>}
         {resultado && (
           <div className="hecho">

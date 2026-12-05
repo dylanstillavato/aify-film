@@ -53,7 +53,26 @@ export interface Clip {
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
+  claves?: Partial<Record<PropAnimable, Clave[]>>; // keyframes, con t = segundo del BRUTO
+  velocidad?: { forma: FormaRampa; lento: number }; // rampa de velocidad (misma duración y mismo tramo del bruto)
+  color?: ColorManual; // corrección de color a mano (encima del look)
 }
+
+export interface ColorManual {
+  exposicion: number; // pasos (EV), 0 = igual
+  contraste: number; // 1 = igual
+  saturacion: number; // 1 = igual, 0 = blanco y negro
+  temperatura: number; // -1 frío … +1 cálido
+  tinte: number; // -1 verde … +1 magenta
+}
+
+export type PropAnimable = 'escala' | 'x' | 'y' | 'volumen';
+export interface Clave {
+  t: number; // segundo del bruto
+  v: number;
+  curva?: 'suave' | 'lineal'; // cómo se llega a este keyframe desde el anterior
+}
+export type FormaRampa = 'rampa' | 'frenada' | 'arranque' | 'pulso';
 
 /** Una línea de un bloque: sus `n` palabras siguientes y cómo se ven. */
 /** Sombra o resplandor exterior de un texto (si no, el de siempre). */
@@ -76,6 +95,7 @@ export interface LineaDiseno {
   unaAUna?: boolean; // palabra a palabra: cada palabra sustituye a la anterior en esa línea
   tam?: 'pequeno' | 'mediano' | 'grande' | 'enorme' | 'mega'; // tamaño elegido a mano (si no, el del tipo de línea)
   tono?: 'azul' | 'naranja'; // negativo: el color que debe salir (el de diferencia se calcula con el fondo)
+  liquido?: boolean; // relleno de cristal irisado que se mueve (texto líquido)
 }
 export interface Diseno {
   y: number; // arriba del bloque, en fracción del alto
@@ -123,6 +143,9 @@ export interface Plantilla {
   musica: string | null;
   sfx?: string;
   reglasIA: string[];
+  musicaOp?: { volumen: number; desde: number; entra: number; fundidoEntra?: number | null; fundidoSale?: number | null }; // cómo va la música
+  sfxMomentos?: Proyecto['sfx']; // qué suena en cada momento (SFX del vídeo)
+  ducking?: boolean;
 }
 
 export interface Palabra {
@@ -185,6 +208,7 @@ declare global {
       proponer(prompt: string): Promise<any>;
       iaDisponible(): Promise<boolean>;
       plantillas(): Promise<{ global: string[]; plantillas: Plantilla[] }>;
+      guardarPlantilla(id: string, cambios: Partial<Plantilla>): Promise<{ ok: boolean; copia: string }>;
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
       programar(op: any): Promise<{ ok: boolean; post_id?: string; resumen?: string; error?: string | null }>;
       alProgresoAify(fn: (d: { paso: string }) => void): () => void;
@@ -223,8 +247,12 @@ declare global {
       cancelarExportacion(): Promise<boolean>;
       mostrarEnFinder(ruta: string): Promise<void>;
       alProgresoMedio(fn: (d: { id: string } & EstadoMedio) => void): () => void;
-      alProgresoExport(fn: (d: { pct: number }) => void): () => void;
+      alProgresoExport(fn: (d: { pct: number; paso?: string }) => void): () => void;
       alMenu(fn: (id: string) => void): () => void;
+      alTrozos(fn: (d: { activo: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] }) => void): () => void;
+      trozosEstado(): Promise<{ activo: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] } | undefined>;
+      trozosPausar(si: boolean): Promise<void>;
+      trozosActivar(si: boolean): Promise<void>;
     };
   }
 }
@@ -232,6 +260,8 @@ declare global {
 export type TipoGrafico =
   | 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular' // los primeros (ya no salen en el catálogo)
   | 'emoji'
+  | 'flash' | 'flashpersona' | 'destello' | 'muro' | 'orbita' | 'tarjeta' | 'sello' // efectos de un clic
+  | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
 export interface Grafico {

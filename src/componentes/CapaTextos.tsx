@@ -1,4 +1,5 @@
 import { GraficoEnPantalla } from './Graficos';
+import { efectoPersona } from './Efectos';
 import { emojiNegativo } from './Objetos';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
@@ -108,18 +109,24 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   useFuentes([est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[]);
   const escala = ancho / 1080;
   const alto = (ancho * FORMATOS[proyecto.formato].h) / FORMATOS[proyecto.formato].w;
-  const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!solo || (solo === 'titulos') === (p.papel === 'titulo')));
+  // Los gráficos van siempre con los subtítulos (aunque estén en la pista de títulos): así se
+  // exportan, que la capa fotografiada es la de subtítulos.
+  const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!solo || solo === 'subtitulos' || p.papel === 'titulo'));
   const cuerpo = (p: (typeof pistas)[number], c: Clip) => {
     const e = p.papel === 'titulo' ? est.titulo : (c.estilo ?? est.subtitulo);
     const local = t - c.start;
+    if (solo && (p.papel === 'titulo') !== (solo === 'titulos') && !(solo === 'subtitulos' && c.grafico)) return null;
+    if (solo === 'titulos' && c.grafico) return null;
     // Gráficos: siempre por delante de la persona y nunca en la capa del negativo.
     if (c.grafico) {
       // Gráficos: siempre delante de la persona. Los emojis en negativo van solo en la capa del
       // negativo (teñidos como los subtítulos); el resto, nunca en ella.
       const neg = emojiNegativo(c.grafico);
+      // Efectos con la persona (muro, órbita): cada uno decide qué parte va detrás y cuál delante.
+      if (efectoPersona(c.grafico)) return parte === 'negativo' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} capa={capa} fijo={tFijo !== undefined} />;
       if (capa === 'detras' || (parte === 'negativo') !== neg && parte !== undefined) return null;
       const color = parte === 'negativo' ? (typeof tinte === 'string' ? tinte : tinte ? c.grafico.acento || '#1E78FF' : '#FFFFFF') : undefined;
-      return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} />;
+      return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} fijo={tFijo !== undefined} />;
     }
     if (p.papel !== 'titulo' && e.bloques) {
       if (c.diseno) return <Bloque c={c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;

@@ -1,7 +1,7 @@
 // Arrastrar en el visor: mueve el texto, la imagen o el vídeo que tengas debajo del ratón
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
 import { useEffect, useRef } from 'react';
-import { fin, FORMATOS } from '../../shared/modelo.mjs';
+import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave } from '../../shared/modelo.mjs';
 import { ajustar, almacen, palabrasSel, cambiarSinPaso, marcarPaso, reloj } from '../estado';
 import type { Clip } from '../tipos';
 
@@ -59,7 +59,9 @@ function ResaltePalabras({ caja }: { caja: React.RefObject<HTMLDivElement | null
         .map((i) => document.querySelector<HTMLElement>(`.lienzo [data-clip="${clip}"] [data-palabra="${i}"]`))
         .filter(Boolean)
         .map((s) => s!.getBoundingClientRect());
-      const html = cajas.map((b) => `<div style="left:${b.left - base.left - 3}px;top:${b.top - base.top - 2}px;width:${b.width + 6}px;height:${b.height + 4}px"></div>`).join('');
+      // El lienzo puede ir escalado (vista previa a media o baja calidad): de píxeles de pantalla a los suyos.
+      const k = caja.current!.offsetWidth ? caja.current!.offsetWidth / base.width : 1;
+      const html = cajas.map((b) => `<div style="left:${(b.left - base.left) * k - 3}px;top:${(b.top - base.top) * k - 2}px;width:${b.width * k + 6}px;height:${b.height * k + 4}px"></div>`).join('');
       if (el.innerHTML !== html) el.innerHTML = html;
     };
     requestAnimationFrame(paso);
@@ -150,8 +152,11 @@ export function MoverEnVisor() {
         const c0 = e.proyecto.clips.find((c) => c.id === id) as Clip;
         const r = caja.current!.getBoundingClientRect();
         const { w, h } = FORMATOS[e.proyecto.formato];
-        const x0 = c0.x ?? 0;
-        const y0 = c0.y ?? 0;
+        // Con keyframes: se parte de la posición que se ve ahora y se guarda en el cabezal.
+        const animado = !!(c0.claves?.x?.length || c0.claves?.y?.length);
+        const ahora = animado ? encuadreEn(c0, t - c0.start) : c0;
+        const x0 = ahora.x ?? 0;
+        const y0 = ahora.y ?? 0;
         let movido = false;
         try {
             (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
@@ -171,7 +176,15 @@ export function MoverEnVisor() {
           }
           const sx = Math.round(x * w) / w;
           const sy = Math.round(y * h) / h;
-          cambiarSinPaso((p) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, x: sx, y: sy } : c)) }));
+          cambiarSinPaso((p) => ({
+            ...p,
+            clips: p.clips.map((c) => {
+              if (c.id !== id) return c;
+              if (!animado) return { ...c, x: sx, y: sy };
+              const f = fuenteEn(c, Math.min(c.dur, Math.max(0, t - c.start)));
+              return ponerClave(ponerClave(c, 'x', f, sx), 'y', f, sy);
+            }),
+          }));
         };
         const soltar = () => {
           window.removeEventListener('pointermove', mover);

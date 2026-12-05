@@ -7,6 +7,7 @@ import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import type { Clip, TipoGrafico } from '../tipos';
 import { GraficoEnPantalla, TIPOS_GRAFICO } from './Graficos';
 import { acentoObjeto, PALETAS_DIFUSO } from './Objetos';
+import { EfectosGraficos } from './ElegirMedios';
 
 const ANCHO = 120;
 
@@ -14,6 +15,8 @@ const PALETA_POR_EMOJI = Object.keys(PALETAS_DIFUSO);
 
 /** Catálogo de emojis (los del iPhone; con «Un color» salen en silueta). */
 const EMOJIS: [string, string][] = [
+  ['🇪🇸', 'España'], ['🇲🇦', 'Marruecos'], ['🌍', 'mundo'], ['🌎', 'mundo (América)'], ['🌏', 'mundo (Asia)'], ['✈️', 'avión'],
+  ['👍', 'pulgar arriba'], ['👎', 'pulgar abajo'], ['👌', 'perfecto'], ['👏', 'aplausos'], ['🙌', 'manos arriba'], ['💪', 'fuerza'],
   ['🔍', 'lupa'], ['💻', 'portátil'], ['📱', 'móvil'], ['🏠', 'casa'], ['🔑', 'llave'], ['💡', 'bombilla'],
   ['⏰', 'reloj'], ['💰', 'dinero'], ['💶', 'billete'], ['📍', 'ubicación'], ['✅', 'hecho'], ['❌', 'no'],
   ['📈', 'sube'], ['📉', 'baja'], ['❤️', 'corazón'], ['🔥', 'fuego'], ['🚀', 'cohete'], ['⭐', 'estrella'],
@@ -22,9 +25,14 @@ const EMOJIS: [string, string][] = [
   ['🤯', 'alucinar'], ['😱', 'sorpresa'], ['🤔', 'pensar'], ['👇', 'abajo'], ['👉', 'derecha'], ['⚠️', 'atención'],
 ];
 
+const PILDORAS: [string, string][] = [
+  ['🏥', 'hospital.'], ['🎓', 'escuelas.'], ['🏖️', 'playa.'], ['🚇', 'metro.'], ['🛒', 'súper.'], ['🌳', 'parque.'],
+  ['🏋️', 'gimnasio.'], ['⛳', 'golf.'], ['✈️', 'aeropuerto.'], ['🏊', 'piscina.'], ['🚗', 'garaje.'], ['☀️', 'terraza.'],
+];
+
 function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, string> }) {
   const def = TIPOS_GRAFICO[tipo];
-  const [t, setT] = useState(0);
+  const [t, setT] = useState(def.dur * 0.6);
   useEffect(() => {
     let vivo = true;
     const t0 = performance.now();
@@ -33,7 +41,12 @@ function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, st
       if (!vivo) return;
       requestAnimationFrame(paso);
       // Quietas mientras reproduces (que no le quiten fluidez a la vista previa) y a 30 fps.
-      if (reloj.get().reproduciendo || ahora - ultimo < 33) return;
+      if (reloj.get().reproduciendo) {
+        // Quieta en un fotograma con el gráfico entero (no en el hueco entre vueltas).
+        setT(def.dur * 0.6);
+        return;
+      }
+      if (ahora - ultimo < 33) return;
       ultimo = ahora;
       setT(((ahora - t0) / 1000) % (def.dur + 0.6));
     };
@@ -70,6 +83,8 @@ export function PanelGraficos() {
         {ia.pensando ? 'Tu Claude está mirando…' : 'Gráficos con IA'}
       </button>
       {aviso && <p className="ayuda">{aviso}</p>}
+      <EfectosGraficos />
+      <h4>Emojis</h4>
       <p className="ayuda">Pulsa uno para ponerlo en el cabezal. Luego lo editas en la pestaña Texto y lo arrastras en el visor.</p>
       <div className="segmentado">
         {(['', 'si', 'neg', 'difuso'] as const).map((u) => (
@@ -86,6 +101,15 @@ export function PanelGraficos() {
         ))}
       </div>
       <p className="ayuda">Cualquier otro: ponlo y cambia el emoji en la pestaña Texto.</p>
+      <h4>Etiquetas con icono</h4>
+      <p className="ayuda">Un punto que se abre en píldora (como en los reels inmobiliarios). Pon varias seguidas y muévelas a izquierda o derecha en la pestaña Texto.</p>
+      <div className="rejilla-graficos">
+        {PILDORAS.map(([icono, texto]) => (
+          <button key={texto} className="tarjeta-grafico" onClick={() => anadirGrafico('pildora', undefined, { icono, texto, x: '0' })} title={`Poner «${texto}» en el cabezal`}>
+            <Muestra tipo="pildora" datos={{ icono, texto, x: '0' }} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

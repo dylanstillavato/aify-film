@@ -1,7 +1,8 @@
 // La persona por delante de los subtítulos: se dibuja encima del texto el vídeo que se ve,
 // recortado con su silueta (Vision de macOS, en caché por medio y giro). No reconoce a nadie.
+import { efectoPersona, intensidadFlash } from './Efectos';
 import { useEffect, useRef } from 'react';
-import { fin } from '../../shared/modelo.mjs';
+import { fin, encuadreEn, colorNeutro } from '../../shared/modelo.mjs';
 import { almacen, reloj } from '../estado';
 import type { Clip, Proyecto } from '../tipos';
 
@@ -142,8 +143,10 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       const sub = p.pistas.find((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta);
       // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
       // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
-      const hayTexto = sub && p.clips.some((x) => x.pista === sub.id && t >= x.start && t < fin(x) && detrasDeLaPersona(p, x));
-      const c = hayTexto ? clipArriba(p, t) : null;
+      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && ((sub && x.pista === sub.id && detrasDeLaPersona(p, x)) || (efectoPersona(x.grafico) && !p.pistas.find((q) => q.id === x.pista)?.oculta)));
+      const c0 = hayTexto ? clipArriba(p, t) : null;
+      // Con keyframes, el encuadre de este instante.
+      const c = c0 ? encuadreEn(c0, t - c0.start) : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? ([...(capas.current.get(c.pista)?.querySelectorAll('video') || [])] as HTMLVideoElement[]).find((x) => x.style.opacity === '1' && x.readyState >= 2) : null;
       // Resolución de pantalla, como mucho 1,5x (es la capa que más cuesta pintar).
@@ -171,12 +174,16 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
         return;
       }
       // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
-      const clave = `${c.id}|${v.currentTime}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}`;
+      const clave = `${c.id}|${JSON.stringify(c.color ?? '')}|${v.currentTime}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}`;
       if (clave === ultimo) return;
       ultimo = clave;
       // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:
       // así los dos van a la vez y no se ve la persona doble cuando se mueve.
       gf.clearRect(0, 0, W, H);
+      // Con el mismo color manual que el vídeo de debajo.
+      const filtro = colorNeutro(c.color) ? 'none' : `url(#color-${c.id})`;
+      gf.filter = filtro;
+      g.filter = filtro;
       conColocacion(gf, W, H, c, v.videoWidth, v.videoHeight, (dw, dh) => gf.drawImage(v, -dw / 2, -dh / 2, dw, dh));
       g.clearRect(0, 0, W, H);
       pintarPersona(g, W, H, c, v, v.videoWidth, v.videoHeight, s, v.currentTime);
@@ -193,4 +200,54 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       <canvas ref={lienzo} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 41, pointerEvents: 'none' }} />
     </>
   );
+}
+
+/** Flash en la persona: la silueta de quien sale, en blanco, con la intensidad del fogonazo. */
+export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; z: number }) {
+  const lienzo = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let vivo = true;
+    let pintado = false;
+    const paso = () => {
+      if (!vivo) return;
+      requestAnimationFrame(paso);
+      const cv = lienzo.current;
+      if (!cv) return;
+      const p = almacen.get().proyecto;
+      const t = reloj.get().t;
+      const ocultas = new Set(p.pistas.filter((x) => x.oculta).map((x) => x.id));
+      let a = 0;
+      for (const x of p.clips) if (x.grafico?.tipo === 'flashpersona' && !ocultas.has(x.pista)) a = Math.max(a, intensidadFlash(t - x.start, x.dur));
+      const c0 = a > 0.01 ? clipArriba(p, t) : null;
+      const c = c0 ? encuadreEn(c0, t - c0.start) : null;
+      const s = c ? silueta(p, c) : null;
+      const v = c ? ([...(capas.current.get(c.pista)?.querySelectorAll('video') || [])] as HTMLVideoElement[]).find((x) => x.style.opacity === '1' && x.readyState >= 2) : null;
+      const g = cv.getContext('2d')!;
+      if (!c || !s || !v) {
+        if (pintado) g.clearRect(0, 0, cv.width, cv.height);
+        pintado = false;
+        return;
+      }
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const W = Math.round(cv.clientWidth * dpr);
+      const H = Math.round(cv.clientHeight * dpr);
+      if (cv.width !== W || cv.height !== H) {
+        cv.width = W;
+        cv.height = H;
+      }
+      g.clearRect(0, 0, W, H);
+      pintarPersona(g, W, H, c, v, v.videoWidth, v.videoHeight, s, v.currentTime);
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over';
+      cv.style.opacity = String(Math.min(1, a));
+      pintado = true;
+    };
+    requestAnimationFrame(paso);
+    return () => {
+      vivo = false;
+    };
+  }, [capas]);
+  return <canvas ref={lienzo} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: z, pointerEvents: 'none' }} />;
 }
