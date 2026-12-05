@@ -2,7 +2,7 @@ import { TIPOS_GRAFICO } from './Graficos';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode } from '../../shared/modelo.mjs';
-import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -81,6 +81,11 @@ export function Linea() {
   const [fantasma, setFantasma] = useState<{ pista: string; t: number; dur: number } | null>(null);
   const [avisoLinea, setAvisoLinea] = useState<string | null>(null);
   const soloVoz = proyecto.pistas.some((t) => t.tipo === 'video' && t.id !== 'v1' && t.oculta);
+  const vozMejorada = useMemo(() => {
+    const voz = new Set(proyecto.pistas.filter((t) => t.tipo === 'audio' && t.papel === 'voz').map((t) => t.id));
+    const ids = new Set(proyecto.clips.filter((c) => voz.has(c.pista) && c.medio).map((c) => c.medio));
+    return ids.size > 0 && [...ids].every((id) => proyecto.medios[id]?.vozLimpia);
+  }, [proyecto.pistas, proyecto.clips, proyecto.medios]);
   const [menu, setMenu] = useState<{ x: number; y: number; pista: string } | null>(null);
   const cerrarMenu = useCallback(() => setMenu(null), []);
   // Recuadro de selección (arrastrar en una zona vacía de la línea de tiempo)
@@ -387,6 +392,40 @@ export function Linea() {
             }}
           >
             SFX del vídeo
+          </button>
+          <button
+            className="boton-texto"
+            title="Mide cada clip de la pista de voz y le ajusta el volumen para que todo el vídeo suene al mismo nivel (al exportar sale a −14 LUFS, como piden Instagram y TikTok)"
+            onClick={async () => {
+              setAvisoLinea('Midiendo el volumen de cada clip…');
+              const r = await igualarVolumen((hecho, total) => setAvisoLinea(`Midiendo el volumen de cada clip… ${hecho}/${total}`));
+              setAvisoLinea(r.ok ? `${r.clips} clips de voz igualados (había ${String(r.diferencia).replace('.', ',')} dB de diferencia). ⌘Z para deshacer.` : r.motivo || null);
+              setTimeout(() => setAvisoLinea(null), 7000);
+            }}
+          >
+            Igualar volumen
+          </button>
+          <button
+            className={`boton-texto${vozMejorada ? ' activo' : ''}`}
+            title={
+              vozMejorada
+                ? 'La voz está limpia con IA. Pulsa para volver a la voz original'
+                : 'Quita ruido, viento y eco de la voz con IA (DeepFilterNet) en todo el vídeo. El bruto no se toca: la voz limpia va aparte'
+            }
+            onClick={async () => {
+              setAvisoLinea('Limpiando la voz con IA…');
+              const r = await mejorarVoz((hecho, total) => setAvisoLinea(`Limpiando la voz con IA… ${hecho + 1}/${total} (un minuto de vídeo tarda unos segundos)`));
+              setAvisoLinea(
+                !r.ok
+                  ? r.motivo || null
+                  : 'quitada' in r && r.quitada
+                    ? 'Vuelve la voz original. ⌘Z para deshacer.'
+                    : `Voz limpia en ${r.n} ${r.n === 1 ? 'clip' : 'clips'}${'ia' in r && r.ia === false ? ' (sin DeepFilterNet en este Mac: filtro de ruido básico)' : ''}. ⌘Z para deshacer.`,
+              );
+              setTimeout(() => setAvisoLinea(null), 7000);
+            }}
+          >
+            Mejorar voz con IA
           </button>
           <button
             className={`boton-texto${soloVoz ? ' activo' : ''}`}

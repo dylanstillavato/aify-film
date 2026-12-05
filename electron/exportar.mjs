@@ -180,7 +180,9 @@ export function construirGrafo(proyecto, op = {}) {
     if (m.tipo === 'imagen') {
       entradas.push(['-loop', '1', '-framerate', String(fps), '-t', n(c.dur), '-i', m.ruta]);
     } else {
-      entradas.push(['-ss', n(c.in), '-t', n(c.dur), '-i', m.ruta]);
+      // Audio: la voz limpia con IA si la hay (mismo tiempo que el bruto).
+      const fuente = m.vozLimpia && fs.existsSync(m.vozLimpia) ? m.vozLimpia : m.ruta;
+      entradas.push(['-ss', n(c.in), '-t', n(c.dur), '-i', fuente]);
     }
     return idx;
   };

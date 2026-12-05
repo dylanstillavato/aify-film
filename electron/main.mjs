@@ -10,6 +10,9 @@ import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
 import { exportar, leerLook } from './exportar.mjs';
 import { crearTrozos } from './trozos.mjs';
+import * as higgsfield from './higgsfield.mjs';
+import * as byteplus from './byteplus.mjs';
+import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { analizar, carasEnTramo, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, tiraBroll } from './medios.mjs';
@@ -135,6 +138,7 @@ function destinos() {
 
 async function prepararMedio(id, medio) {
   const avisar = (cambios) => enviar('medio:progreso', { id, ...cambios });
+  if (medio.vozLimpia && fs.existsSync(medio.vozLimpia)) avisar({ urlVoz: servidor.url(medio.vozLimpia) });
   try {
     if (medio.tipo === 'video') {
       const t = tira(medio).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } }));
@@ -685,6 +689,43 @@ ipcMain.handle('ia:proponer', async (_e, prompt) => {
   propuestaEnCurso?.kill('SIGTERM'); // solo vale la última (el montaje ha cambiado)
   return proponer(prompt, { alHijo: (h) => (propuestaEnCurso = h) });
 });
+// ── Audio de la voz: igualar volumen y limpiar con IA ──
+ipcMain.handle('audio:sonoridad', async (_e, ruta, desde, dur) => sonoridad(ruta, desde, dur).catch(() => null));
+ipcMain.handle('audio:hayIA', async () => !!deepFilter());
+ipcMain.handle('audio:limpiar', async (_e, medio, rutaProyecto) => {
+  try {
+    const r = await limpiarVoz(medio, rutaProyecto);
+    return { ...r, url: servidor.url(r.ruta) };
+  } catch (e) {
+    return { error: String(e.message || e).slice(0, 300) };
+  }
+});
+
+// ── Vídeo con IA: BytePlus (pagas lo que usas, con tu clave) o Higgsfield (créditos de tu plan) ──
+let genActual = null;
+ipcMain.handle('gen:estado', async () => ({
+  ...(await higgsfield.estado()),
+  modelos: higgsfield.MODELOS.map(({ extra, ...m }) => m),
+  byteplus: { clave: !!byteplus.clave(), modelos: byteplus.MODELOS },
+}));
+ipcMain.handle('gen:clave', async (_e, k) => byteplus.guardarClave(k));
+ipcMain.handle('gen:coste', async (_e, op) => (op.proveedor === 'byteplus' ? byteplus.coste(op) : higgsfield.coste(op).catch(() => null)));
+ipcMain.handle('gen:generar', async (_e, op, rutaProyecto) => {
+  // Junto al proyecto (carpeta ia/) o, sin guardar, en Películas/@Film/IA.
+  const dir = rutaProyecto ? path.join(path.dirname(rutaProyecto), 'ia') : path.join(app.getPath('videos'), '@Film', 'IA');
+  genActual = (op.proveedor === 'byteplus' ? byteplus : higgsfield).generar(op, dir);
+  try {
+    return { ruta: await genActual.promesa };
+  } catch (e) {
+    return { error: String(e.message) };
+  } finally {
+    genActual = null;
+  }
+});
+ipcMain.handle('gen:cancelar', async () => genActual?.cancelar());
+ipcMain.handle('gen:cuenta', async (_e, proveedor) =>
+  shell.openExternal(proveedor === 'byteplus' ? 'https://ai.byteplus.com/ark/region:ap-southeast-1/apikey' : 'https://higgsfield.ai/pricing'),
+);
 ipcMain.handle('ia:disponible', async () => !!binarioClaude());
 
 // ── Fase 5: plantillas ────────────────────────────────────────────

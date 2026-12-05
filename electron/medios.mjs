@@ -126,21 +126,46 @@ function ffmpegConProgreso(args, duracion, onProgreso) {
  */
 export async function proxy(medio, onProgreso) {
   const salida = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
-  if (fs.existsSync(salida)) return salida;
+  if (fs.existsSync(salida)) {
+    if (await proxyValido(salida)) return salida;
+    // Un proxy roto (escrito a medias o por dos procesos a la vez) deja el clip en negro: se rehace.
+    fs.rmSync(salida, { force: true });
+  }
   return enCola(1, medio.clave, () => hacerProxy(medio, salida, onProgreso));
 }
+/** ¿Se puede descodificar? Un mp4 roto no tiene formato de píxel o falla al leer el primer fotograma. */
+async function proxyValido(ruta) {
+  try {
+    const out = await ejecutar(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=pix_fmt', '-of', 'csv=p=0', ruta]);
+    if (!String(out).trim() || String(out).includes('unknown')) return false;
+    await ejecutar(FFMPEG, ['-v', 'error', '-xerror', '-i', ruta, '-frames:v', '1', '-f', 'null', '-']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function hacerProxy(medio, salida, onProgreso) {
   if (fs.existsSync(salida)) return salida;
-  const tmp = `${salida}.tmp.mp4`;
+  // Temporal propio de este proceso: dos @Film abiertos no escriben a la vez en el mismo archivo.
+  const tmp = `${salida}.${process.pid}-${Date.now()}.tmp.mp4`;
   const escala = medio.ancho >= medio.alto ? 'scale=-2:720' : 'scale=720:-2';
   const g = String(Math.max(1, Math.round(medio.fps / 2)));
   const comun = ['-i', medio.ruta, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${escala},format=yuv420p`, '-g', g];
   const audio = ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', tmp];
+  const porSoftware = () => ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-threads', '2', ...audio], medio.duracion, onProgreso);
+  let hardware = true;
   try {
     // Descodifica y codifica con el hardware del Mac: casi sin CPU.
     await ffmpegConProgreso(['-hwaccel', 'videotoolbox', ...comun, '-c:v', 'h264_videotoolbox', '-b:v', '5M', ...audio], medio.duracion, onProgreso);
   } catch {
-    await ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-threads', '2', ...audio], medio.duracion, onProgreso);
+    hardware = false;
+    await porSoftware();
+  }
+  if (hardware && !(await proxyValido(tmp))) await porSoftware();
+  if (!(await proxyValido(tmp))) {
+    fs.rmSync(tmp, { force: true });
+    throw new Error('La vista previa de este clip ha salido rota. Vuelve a importarlo.');
   }
   fs.renameSync(tmp, salida);
   return salida;
