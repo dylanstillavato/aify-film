@@ -129,7 +129,6 @@ export function Visor() {
           )}
           {proyecto.clips.some((c) => c.grafico?.tipo === 'flashpersona') && <FlashPersona capas={capas} z={subDetras ? 41 : 39} />}
           <MoverEnVisor />
-          <VistaMedio />
           {zonaSegura && proyecto.formato === '9:16' && (
             <div className="zona-segura" style={{ zIndex: 50 }}>
               <div style={{ top: 0, left: 0, right: 0, height: `${(z.arriba / h) * 100}%` }} />
@@ -139,6 +138,8 @@ export function Visor() {
           )}
           {!proyecto.clips.length && <div className="lienzo-vacio">Importa brutos y arrástralos a la línea de tiempo</div>}
         </div>
+        {/* Fuera del lienzo: con la vista «Baja» el lienzo va ampliado y la ampliaría con él. */}
+        <VistaMedio />
       </div>
       <div className="visor-controles">
         <span className="tc">{timecode(t, proyecto.fps)}</span>

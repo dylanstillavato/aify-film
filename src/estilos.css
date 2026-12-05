@@ -312,6 +312,7 @@ input[type='range'] {
   background: #0a0a0b;
 }
 .visor-caja {
+  position: relative;
   flex: 1;
   display: grid;
   place-items: center;
