@@ -7,7 +7,7 @@ import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
 import { Icono } from './componentes/Iconos';
 import { Inspector } from './componentes/Inspector';
-import { PanelIA, useIAAutomatica } from './componentes/PanelIA';
+import { useIAAutomatica } from './componentes/PanelIA';
 import { PanelPlantilla } from './componentes/PanelPlantilla';
 import { PanelSonidos } from './componentes/PanelSonidos';
 import { PanelTexto } from './componentes/PanelTexto';
@@ -206,11 +206,11 @@ export function App() {
         </div>
         <Visor />
         <div className="columna">
-          <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['ia', 'IA'], ['plantilla', 'Plantilla']]} />
+          <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['plantilla', 'Plantilla']]} />
           {derecha === 'clip' || (derecha === 'texto' && tipoSel === 'texto') ? (
             <Inspector />
           ) : (
-            <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : derecha === 'ia' ? <PanelIA /> : <PanelPlantilla />}</div>
+            <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : <PanelPlantilla />}</div>
           )}
         </div>
       </main>

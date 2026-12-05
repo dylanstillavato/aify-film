@@ -3,6 +3,7 @@ import { palabrasDelMontaje } from '../../shared/modelo.mjs';
 import { quitarMuletillas, quitarSilencios, quitarTramos, rangoDePalabras, transcribirMontaje } from '../acciones';
 import { irA, reloj, reproducir, useEstado, useProgresoTexto, useTextos } from '../estado';
 import type { Palabra } from '../tipos';
+import { GenerarSubtitulos } from './PanelIA';
 
 export function PanelTexto() {
   const proyecto = useEstado((e) => e.proyecto);
@@ -97,6 +98,8 @@ export function PanelTexto() {
         </label>
       </div>
       {aviso && <div className="aviso">{aviso}</div>}
+      <GenerarSubtitulos />
+      <h4>Transcripción</h4>
       <p className="ayuda">Clic en una palabra para ir a ella; mayúsculas + clic para elegir un trozo y ⌫ para quitarlo del vídeo (cierra el hueco en todas las pistas).</p>
       <div
         className="texto-montaje"
