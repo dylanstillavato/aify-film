@@ -6,9 +6,11 @@ import { cambiar, reloj, useIa } from '../estado';
 import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import type { Clip, TipoGrafico } from '../tipos';
 import { GraficoEnPantalla, TIPOS_GRAFICO } from './Graficos';
-import { acentoObjeto } from './Objetos';
+import { acentoObjeto, PALETAS_DIFUSO } from './Objetos';
 
 const ANCHO = 120;
+
+const PALETA_POR_EMOJI = Object.keys(PALETAS_DIFUSO);
 
 /** Catálogo de emojis (los del iPhone; con «Un color» salen en silueta). */
 const EMOJIS: [string, string][] = [
@@ -50,7 +52,7 @@ function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, st
 }
 
 export function PanelGraficos() {
-  const [unicolor, setUnicolor] = useState<'' | 'si' | 'neg'>('');
+  const [unicolor, setUnicolor] = useState<'' | 'si' | 'neg' | 'difuso'>('');
   const ia = useIa();
   const [aviso, setAviso] = useState<string | null>(null);
   return (
@@ -70,16 +72,16 @@ export function PanelGraficos() {
       {aviso && <p className="ayuda">{aviso}</p>}
       <p className="ayuda">Pulsa uno para ponerlo en el cabezal. Luego lo editas en la pestaña Texto y lo arrastras en el visor.</p>
       <div className="segmentado">
-        {(['', 'si', 'neg'] as const).map((u) => (
-          <button key={u} className={unicolor === u ? 'activo' : ''} onClick={() => setUnicolor(u)} title={u === 'neg' ? 'La silueta enseña el vídeo en negativo, teñido (como los subtítulos en negativo)' : undefined}>
-            {u === 'neg' ? 'Negativo' : u ? 'Un color' : 'Como en el iPhone'}
+        {(['', 'si', 'neg', 'difuso'] as const).map((u) => (
+          <button key={u} className={unicolor === u ? 'activo' : ''} onClick={() => setUnicolor(u)} title={u === 'neg' ? 'La silueta enseña el vídeo en negativo, teñido (como los subtítulos en negativo)' : u === 'difuso' ? 'Azulejo con degradado y el icono desenfocado, como una luz' : undefined}>
+            {u === 'difuso' ? 'Difuminado' : u === 'neg' ? 'Negativo' : u ? 'Un color' : 'iPhone'}
           </button>
         ))}
       </div>
       <div className="rejilla-graficos emojis">
         {EMOJIS.map(([e, n]) => (
-          <button key={e} className="tarjeta-grafico" onClick={() => anadirGrafico('emoji', undefined, { emoji: e, texto: '', unicolor })} title={`Poner ${n} en el cabezal`}>
-            <Muestra tipo="emoji" datos={{ emoji: e, texto: '', unicolor }} />
+          <button key={e} className="tarjeta-grafico" onClick={() => anadirGrafico('emoji', undefined, { emoji: e, texto: '', unicolor, paleta: PALETA_POR_EMOJI[EMOJIS.findIndex((x) => x[0] === e) % PALETA_POR_EMOJI.length] })} title={`Poner ${n} en el cabezal`}>
+            <Muestra tipo="emoji" datos={{ emoji: e, texto: '', unicolor, paleta: PALETA_POR_EMOJI[EMOJIS.findIndex((x) => x[0] === e) % PALETA_POR_EMOJI.length] }} />
           </button>
         ))}
       </div>
@@ -132,12 +134,32 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
 
       {g.tipo === 'emoji' && (
         <div className="segmentado">
-          {(['', 'si', 'neg'] as const).map((u) => (
+          {(['', 'si', 'neg', 'difuso'] as const).map((u) => (
             <button key={u} className={(g.datos.unicolor || '') === u ? 'activo' : ''} onClick={() => editar({ datos: { unicolor: u } })}>
-              {u === 'neg' ? 'Negativo' : u ? 'Un color' : 'Como en el iPhone'}
+              {u === 'difuso' ? 'Difuminado' : u === 'neg' ? 'Negativo' : u ? 'Un color' : 'iPhone'}
             </button>
           ))}
         </div>
+      )}
+      {g.tipo === 'emoji' && g.datos.unicolor === 'difuso' && (
+        <div className="paletas-difuso">
+          {Object.entries(PALETAS_DIFUSO).map(([k, p]) => (
+            <button
+              key={k}
+              title={p.nombre}
+              className={(g.datos.paleta || 'aurora') === k ? 'activo' : ''}
+              style={{ background: `radial-gradient(circle at 50% 55%, ${p.icono} 0 18%, transparent 46%), linear-gradient(${p.arriba}, ${p.abajo})` }}
+              onClick={() => editar({ datos: { paleta: k }, acento: undefined, fondo: undefined })}
+            />
+          ))}
+        </div>
+      )}
+      {g.tipo === 'emoji' && g.datos.unicolor === 'difuso' && (
+        <label className="campo">
+          <span>Desenfoque</span>
+          <input type="range" min={0} max={1} step={0.01} value={Number(g.datos.desenfoque ?? 0.5)} onChange={(e) => editar({ datos: { desenfoque: e.target.value } })} />
+          <span className="valor">{Math.round(Number(g.datos.desenfoque ?? 0.5) * 100)}</span>
+        </label>
       )}
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
@@ -163,13 +185,13 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
       <Colores valor={g.color} defecto={textoOscuro ? '#0F0F0F' : '#FFFFFF'} poner={(color) => editar({ color })} />
       {conAcento && (
         <>
-          <span className="etiqueta-mini">{g.tipo === 'emoji' ? (g.datos.unicolor === 'neg' ? 'Tinte del negativo' : g.datos.unicolor === 'si' ? 'Color del emoji' : 'Destello al entrar') : esObjeto ? 'Color del objeto' : g.tipo === 'titular' ? 'Palabra destacada' : g.tipo === 'grafica' ? 'Último punto' : 'Destellos'}</span>
+          <span className="etiqueta-mini">{g.tipo === 'emoji' ? (g.datos.unicolor === 'difuso' ? 'Color del icono' : g.datos.unicolor === 'neg' ? 'Tinte del negativo' : g.datos.unicolor === 'si' ? 'Color del emoji' : 'Destello al entrar') : esObjeto ? 'Color del objeto' : g.tipo === 'titular' ? 'Palabra destacada' : g.tipo === 'grafica' ? 'Último punto' : 'Destellos'}</span>
           <Colores valor={g.acento} defecto={g.tipo === 'emoji' ? (g.datos.unicolor === 'neg' ? '#1E78FF' : g.datos.unicolor === 'si' ? '#FFFFFF' : '#F2E14C') : esObjeto ? acentoObjeto(g.tipo) : g.tipo === 'etiqueta' ? '#FFFFFF' : '#F2E14C'} poner={(acento) => editar({ acento })} />
         </>
       )}
       {conFondo && (
         <>
-          <span className="etiqueta-mini">{esObjeto ? 'Fondo del texto' : 'Fondo'}</span>
+          <span className="etiqueta-mini">{g.datos.unicolor === 'difuso' ? 'Color del azulejo' : esObjeto ? 'Fondo del texto' : 'Fondo'}</span>
           <Colores valor={g.fondo} defecto={g.tipo === 'grafica' ? '#1F2BD9' : esObjeto ? '#0F0F0F' : '#FFFFFF'} poner={(fondo) => editar({ fondo })} />
         </>
       )}
