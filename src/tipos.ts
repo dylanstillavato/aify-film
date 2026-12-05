@@ -40,6 +40,8 @@ export interface Clip {
   in: number;
   dur: number;
   volumen?: number;
+  fundidoEntra?: number; // s: el audio sube desde 0 al empezar el clip
+  fundidoSale?: number; // s: el audio baja a 0 al acabar el clip
   escala?: number;
   x?: number;
   y?: number;

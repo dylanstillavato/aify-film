@@ -118,6 +118,16 @@ export function Inspector() {
             <h4>Sonido</h4>
             <Deslizador etiqueta="Volumen" valor={clip.volumen ?? 1} min={0} max={2} paso={0.01} reiniciar={1} mostrar={(v) => `${db(v)} dB`} onChange={(v) => ed({ volumen: v })} />
             {(clip.volumen ?? 1) > 1 && <p className="ayuda">Por encima de 0 dB se oye al exportar; la vista previa llega hasta 0 dB.</p>}
+            <Deslizador etiqueta="Entrada" valor={clip.fundidoEntra ?? 0} min={0} max={Math.min(5, clip.dur)} paso={0.01} reiniciar={0} mostrar={(v) => (v ? `${v.toFixed(2)} s` : 'en seco')} onChange={(v) => ed({ fundidoEntra: v || undefined })} />
+            <Deslizador etiqueta="Salida" valor={clip.fundidoSale ?? 0} min={0} max={Math.min(5, clip.dur)} paso={0.01} reiniciar={0} mostrar={(v) => (v ? `${v.toFixed(2)} s` : 'en seco')} onChange={(v) => ed({ fundidoSale: v || undefined })} />
+            <div className="fila-botones">
+              {[0.1, 0.5, 1, 2].map((s) => (
+                <button key={s} className="boton-sec mini" title={`Fundido de ${s} s al entrar y al salir`} onClick={() => ed({ fundidoEntra: s, fundidoSale: s })}>
+                  {String(s).replace('.', ',')} s
+                </button>
+              ))}
+            </div>
+            <p className="ayuda">También con los tiradores de las esquinas de arriba del clip en la línea de tiempo.</p>
           </>
         )}
         {clip.enlace && (

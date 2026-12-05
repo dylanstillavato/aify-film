@@ -298,10 +298,15 @@ export function construirGrafo(proyecto, op = {}) {
       const et = `a${k++}`;
       filtros.push(
         `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
-          `volume=${n(c.volumen ?? 1)},adelay=${ms}:all=1[${et}]`,
+          `volume=${n(c.volumen ?? 1)}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
       (porPapel[pista.papel] || porPapel.sfx).push(et);
     }
+  }
+  function fundidos(c) {
+    const fe = Math.min(c.fundidoEntra || 0, c.dur);
+    const fs = Math.min(c.fundidoSale || 0, c.dur);
+    return (fe > 0.005 ? `,afade=t=in:st=0:d=${n(fe)}` : '') + (fs > 0.005 ? `,afade=t=out:st=${n(Math.max(0, c.dur - fs))}:d=${n(fs)}` : '');
   }
   const mezclar = (lista, nombre) => {
     if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
