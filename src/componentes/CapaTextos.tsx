@@ -193,11 +193,17 @@ export function CapasNegativo({ ancho, proyectoFijo, tFijo, lado, z = 40 }: { an
       <CapaTextos ancho={ancho} solo="subtitulos" parte="negativo" tinte={tinte} capa={lado} proyectoFijo={proyectoFijo} tFijo={tFijo} />
     </div>
   );
-  // Reproduciendo en el visor: el texto en su tinte liso (las 4 mezclas a pantalla completa
-  // bajan la vista previa a ~15 fps en un Mac con gráfica integrada). Parado, al moverte por la
-  // línea de tiempo y en la exportación, el negativo completo.
+  // Reproduciendo en el visor: negativo en 2 mezclas en vez de 4 (vídeo invertido × tinte), que
+  // se parece mucho y pesa la mitad. Parado, al moverte por la línea de tiempo y en la
+  // exportación, el negativo completo.
   const reproduciendo = useSyncExternalStore(tFijo === undefined ? reloj.suscribir : sinReloj, () => tFijo === undefined && reloj.get().reproduciendo);
-  if (reproduciendo) return capa('normal', true);
+  if (reproduciendo)
+    return (
+      <>
+        {capa('difference', false)}
+        {capa('multiply', true)}
+      </>
+    );
   // Igual que la exportación: invertido → gris → × tinte → trama del tinte al 55 %.
   return (
     <>
