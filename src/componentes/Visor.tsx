@@ -8,6 +8,7 @@ import { CapaPersona } from './CapaPersona';
 import { MoverEnVisor } from './MoverEnVisor';
 import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
+import './visor.css';
 
 export function Visor() {
   const proyecto = useEstado((e) => e.proyecto);
@@ -19,6 +20,9 @@ export function Visor() {
   const { w, h } = FORMATOS[proyecto.formato];
   const total = duracionProyecto(proyecto);
   const [anchoLienzo, setAnchoLienzo] = useState(0);
+  // Calidad de la vista previa: el lienzo se pinta más pequeño y se amplía (las capas de negativo,
+  // persona y textos cuestan según los píxeles). No toca la exportación.
+  const [calidad, setCalidad] = useState(() => Number(localStorage.getItem('film.vista.calidad')) || 1);
 
   // Bucle del reloj + motor
   useEffect(() => {
@@ -62,16 +66,17 @@ export function Visor() {
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const r = el.getBoundingClientRect();
-      const esc = Math.min((r.width - 24) / w, (r.height - 24) / h);
+      const esc = Math.min((r.width - 24) / w, (r.height - 24) / h) * calidad;
       if (lienzo.current) {
         lienzo.current.style.width = `${Math.floor(w * esc)}px`;
         lienzo.current.style.height = `${Math.floor(h * esc)}px`;
+        lienzo.current.style.transform = calidad < 1 ? `scale(${1 / calidad})` : '';
       }
       setAnchoLienzo(Math.floor(w * esc));
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [w, h]);
+  }, [w, h, calidad]);
 
   const pistasV = pistasVideoAbajoArriba(proyecto);
   const z = ZONA_SEGURA_REEL;
@@ -148,6 +153,21 @@ export function Visor() {
           </button>
         </div>
         <span className="tc tenue">{timecode(total, proyecto.fps)}</span>
+        <label className="calidad-vista" title="Resolución de la vista previa: más baja = más fluida en montajes con muchas capas. No cambia la exportación.">
+          Vista
+          <select
+            value={calidad}
+            onChange={(e) => {
+              const q = Number(e.target.value);
+              localStorage.setItem('film.vista.calidad', String(q));
+              setCalidad(q);
+            }}
+          >
+            <option value={1}>Completa</option>
+            <option value={0.5}>Media</option>
+            <option value={0.33}>Baja</option>
+          </select>
+        </label>
         {proyecto.formato === '9:16' && (
           <label className="interruptor" title="Zona segura de Instagram">
             <input type="checkbox" checked={zonaSegura} onChange={(e) => ajustar({ zonaSegura: e.target.checked })} /> Zona segura
