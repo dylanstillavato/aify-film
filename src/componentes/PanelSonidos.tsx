@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { colocarRuta, configSfx, configSfxDeFabrica, guardarConfigSfxPredeterminada, libreriaSfx, MOMENTOS_SFX, ponerConfigSfx, sfxDelVideo, sonidosElegibles, type MomentoSfx } from '../acciones';
+import { colocarRuta, configSfx, configSfxDeFabrica, guardarConfigSfxPredeterminada, libreriaSfx, MOMENTOS_SFX, paronMusica, ponerConfigSfx, ponerParonMusica, sfxDelVideo, sonidosElegibles, type MomentoSfx } from '../acciones';
 import './sonidos.css';
 import { irA, useEstado } from '../estado';
 import { almacen, reloj } from '../estado';
@@ -70,7 +70,7 @@ export function PanelSonidos() {
           const r = await sfxDelVideo();
           setPoniendo(false);
           setHechos(r.ok ? r.puestos : []);
-          setAvisoSfx(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo» (se rehace entera cada vez; ⌘Z para deshacer).${r.vaciados ? ` Los ${r.vaciados} de «SFX textos» se han quitado para no duplicar.` : ''}` : r.motivo);
+          setAvisoSfx(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo» (se rehace entera cada vez; ⌘Z para deshacer).${r.vaciados ? ` Los ${r.vaciados} de «SFX textos» se han quitado para no duplicar.` : ''}${r.parones ? ` ${r.parones} parones de música.` : ''}` : r.motivo);
         }}
       >
         {poniendo ? 'Poniendo sonidos…' : 'SFX del vídeo'}
@@ -364,6 +364,9 @@ function ConfigSfx() {
           </div>
         );
       })}
+      <label className="paron-musica" title="Antes de cada palabra enorme o mega, y de las cifras de dinero, la música se calla 0,3 s y vuelve con el golpe (como mucho una vez cada 6 s). Corta la música en la línea de tiempo; ⌘Z lo deshace.">
+        <input type="checkbox" checked={paronMusica()} onChange={(e) => ponerParonMusica(e.target.checked)} /> Parón de música antes de los golpes
+      </label>
       <div className="fila-botones">
         <button
           className="boton-enlace"

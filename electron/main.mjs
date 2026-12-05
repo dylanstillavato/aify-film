@@ -193,6 +193,9 @@ ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
       const viejo = JSON.parse(fs.readFileSync(AUTOGUARDADO(), 'utf8'));
       const nuevo = JSON.parse(json);
       const otro = (viejo.ruta || viejo.proyecto?.nombre) !== (nuevo.ruta || nuevo.proyecto?.nombre);
+      // Un proyecto vacío nunca pisa a otro sin guardar que tiene clips (pasó el 2026-12-05 al
+      // recargar: entró un «Sin título» vacío y se llevó el montaje). Se guarda cuando tenga algo.
+      if (otro && !viejo.guardado && viejo.proyecto?.clips?.length && !nuevo.proyecto?.clips?.length) return true;
       if (otro && !viejo.guardado && viejo.proyecto?.clips?.length) {
         const dir = path.join(app.getPath('userData'), 'copias');
         fs.mkdirSync(dir, { recursive: true });

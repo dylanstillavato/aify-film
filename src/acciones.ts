@@ -1475,15 +1475,24 @@ export function configSfx(p = proy()): Record<MomentoSfx, ConfigMomento> {
   } catch {
     /* sin predeterminada */
   }
-  const de = (p as Proyecto & { sfx?: Partial<Record<MomentoSfx, ConfigMomento>> }).sfx || guardada;
+  const propio = (p as Proyecto & { sfx?: Partial<Record<MomentoSfx, ConfigMomento>> }).sfx;
+  // El proyecto manda si tiene algún momento propio; si no, la predeterminada guardada.
+  const de = propio && MOMENTOS_SFX.some((m) => propio[m.id]) ? propio : guardada;
   return Object.fromEntries(MOMENTOS_SFX.map((m) => { const g = (de[m.id] || {}) as Partial<ConfigMomento>; return [m.id, { on: g.on ?? m.on, sonidos: g.sonidos ?? [], ajuste: Number.isFinite(g.ajuste) ? g.ajuste! : 0, cada: Math.max(1, Math.round(g.cada ?? 1)) }]; })) as Record<MomentoSfx, ConfigMomento>;
 }
 export function ponerConfigSfx(id: MomentoSfx, cambios: Partial<ConfigMomento>) {
   const actual = configSfx();
-  cambiar((p) => ({ ...p, sfx: { ...actual, [id]: { ...actual[id], ...cambios } } }) as Proyecto);
+  cambiar((p) => ({ ...p, sfx: { ...(p.sfx || {}), ...actual, [id]: { ...actual[id], ...cambios } } }) as Proyecto);
 }
 export function guardarConfigSfxPredeterminada() {
   localStorage.setItem(CLAVE_CONFIG, JSON.stringify(configSfx()));
+}
+/** Parón de música: antes de los golpes fuertes la música se corta un instante y vuelve con el golpe. */
+export function paronMusica(p = proy()) {
+  return !!(p as Proyecto & { sfx?: { paron?: { on: boolean } } }).sfx?.paron?.on;
+}
+export function ponerParonMusica(on: boolean) {
+  cambiar((p) => ({ ...p, sfx: { ...(p.sfx || {}), paron: { on, sonidos: [], ajuste: 0 } } }) as Proyecto);
 }
 export function configSfxDeFabrica() {
   cambiar((p) => ({ ...p, sfx: undefined }) as Proyecto);
@@ -1509,7 +1518,7 @@ export async function sfxDelVideo() {
   const visibles = p.clips.filter((c) => c.medio && p.pistas.find((t) => t.id === c.pista && t.tipo === 'video' && !t.oculta));
   const tapado = (t: number) => visibles.some((c) => c.pista !== v1?.id && c.start <= t + 0.02 && fin(c) > t + 0.02);
   const finVideo = Math.max(0, ...visibles.map((c) => fin(c)));
-  const ev: { t: number; cat: Cat; que: string; mom: MomentoSfx }[] = [];
+  const ev: { t: number; cat: Cat; que: string; mom: MomentoSfx; fuerte?: boolean }[] = [];
   for (const c of p.clips) {
     const pista = p.pistas.find((t) => t.id === c.pista);
     if (!pista || pista.oculta) continue;
@@ -1542,7 +1551,8 @@ export async function sfxDelVideo() {
         ev.push({ t: c.start, cat: 'caja', que: `dinero «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: 'dinero' });
         continue;
       }
-      ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `${clave ? 'clave' : 'texto'} «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: clave ? 'claves' : 'textos' });
+      const fuerte = c.diseno.lineas.some((l) => l.tam === 'mega' || l.tam === 'enorme');
+      ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `${clave ? 'clave' : 'texto'} «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: clave ? 'claves' : 'textos', fuerte });
     }
   }
   // Sonidos de cada momento: los que has elegido, o los de su carpeta.
@@ -1587,6 +1597,10 @@ export async function sfxDelVideo() {
   // Si aquí se encargan los textos, la pista «SFX textos» de los bloques se vacía (para no duplicar).
   const quitaTextos = cfg.textos.on || cfg.claves.on;
   let vaciados = 0;
+  // Golpes fuertes para el parón: palabras clave enormes o mega, y el dinero.
+  const paron = paronMusica(p);
+  const golpes = lista.filter((e) => e.fuerte || e.mom === 'dinero').map((e) => e.t);
+  let parones = 0;
   cambiar((q) => {
     let pista = q.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX vídeo');
     if (!pista) {
@@ -1605,7 +1619,27 @@ export async function sfxDelVideo() {
     }
     nuevos.sort((a, b) => a.start - b.start);
     for (let i = 0; i < nuevos.length - 1; i++) if (fin(nuevos[i]) > nuevos[i + 1].start) nuevos[i].dur = Math.max(0.05, nuevos[i + 1].start - nuevos[i].start);
-    return { ...q, clips: [...q.clips.filter((c) => c.pista !== pista!.id && c.pista !== textos?.id), ...nuevos] };
+    let resto = q.clips.filter((c) => c.pista !== pista!.id && c.pista !== textos?.id);
+    // Parón: la música se calla 0,3 s justo antes de los golpes fuertes (como mucho uno cada 6 s).
+    if (paron) {
+      const musica = new Set(q.pistas.filter((t) => t.papel === 'musica').map((t) => t.id));
+      let ultimo = -99;
+      for (const t of golpes) {
+        if (t - ultimo < 6 || t < 0.5) continue;
+        ultimo = t;
+        const a = aFotograma(t - 0.3, q.fps);
+        const b = aFotograma(t, q.fps);
+        resto = resto.flatMap((c) => {
+          if (!musica.has(c.pista) || c.start >= b || fin(c) <= a) return [c];
+          const partes: Clip[] = [];
+          if (a - c.start > 0.05) partes.push({ ...c, dur: a - c.start, fundidoSale: 0.04 });
+          if (fin(c) - b > 0.05) partes.push({ ...c, id: nuevoId('c'), start: b, in: c.in + (b - c.start), dur: fin(c) - b, fundidoEntra: 0.01 });
+          parones++;
+          return partes;
+        });
+      }
+    }
+    return { ...q, clips: [...resto, ...nuevos] };
   });
-  return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })), vaciados };
+  return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })), vaciados, parones };
 }
