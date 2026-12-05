@@ -30,7 +30,7 @@ const PILDORAS: [string, string][] = [
 
 function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, string> }) {
   const def = TIPOS_GRAFICO[tipo];
-  const [t, setT] = useState(0);
+  const [t, setT] = useState(def.dur * 0.6);
   useEffect(() => {
     let vivo = true;
     const t0 = performance.now();
@@ -39,7 +39,12 @@ function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, st
       if (!vivo) return;
       requestAnimationFrame(paso);
       // Quietas mientras reproduces (que no le quiten fluidez a la vista previa) y a 30 fps.
-      if (reloj.get().reproduciendo || ahora - ultimo < 33) return;
+      if (reloj.get().reproduciendo) {
+        // Quieta en un fotograma con el gráfico entero (no en el hueco entre vueltas).
+        setT(def.dur * 0.6);
+        return;
+      }
+      if (ahora - ultimo < 33) return;
       ultimo = ahora;
       setT(((ahora - t0) / 1000) % (def.dur + 0.6));
     };

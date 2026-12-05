@@ -59,7 +59,9 @@ function ResaltePalabras({ caja }: { caja: React.RefObject<HTMLDivElement | null
         .map((i) => document.querySelector<HTMLElement>(`.lienzo [data-clip="${clip}"] [data-palabra="${i}"]`))
         .filter(Boolean)
         .map((s) => s!.getBoundingClientRect());
-      const html = cajas.map((b) => `<div style="left:${b.left - base.left - 3}px;top:${b.top - base.top - 2}px;width:${b.width + 6}px;height:${b.height + 4}px"></div>`).join('');
+      // El lienzo puede ir escalado (vista previa a media o baja calidad): de píxeles de pantalla a los suyos.
+      const k = caja.current!.offsetWidth ? caja.current!.offsetWidth / base.width : 1;
+      const html = cajas.map((b) => `<div style="left:${(b.left - base.left) * k - 3}px;top:${(b.top - base.top) * k - 2}px;width:${b.width * k + 6}px;height:${b.height * k + 4}px"></div>`).join('');
       if (el.innerHTML !== html) el.innerHTML = html;
     };
     requestAnimationFrame(paso);
