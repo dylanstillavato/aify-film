@@ -62,6 +62,7 @@ export function normalizarProyecto(p) {
   out.pistas = [...faltan, ...out.pistas];
   const orden = { texto: 0, video: 1, audio: 2 };
   out.pistas = [...out.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]);
+  out.clips = repararEnlaces(out.clips || []);
   return out;
 }
 
@@ -132,10 +133,48 @@ export function partir(c, t) {
 
 /** Clips enlazados (vídeo + su audio) con el mismo `enlace`. */
 export function enlazados(clips, ids) {
-  const enlaces = new Set(clips.filter((c) => ids.has(c.id) && c.enlace).map((c) => c.enlace));
+  // Solo el vídeo y el audio que van a la vez: los trozos de un clip cortado ya no se arrastran
+  // entre sí aunque arrastren el mismo enlace de antes (cortes de silencios, muletillas…).
+  const elegidos = clips.filter((c) => ids.has(c.id) && c.enlace);
   const out = new Set(ids);
-  for (const c of clips) if (c.enlace && enlaces.has(c.enlace)) out.add(c.id);
+  for (const c of clips) {
+    if (!c.enlace || out.has(c.id)) continue;
+    if (elegidos.some((e) => e.enlace === c.enlace && e.pista !== c.pista && c.start < e.start + e.dur - 1e-3 && e.start < c.start + c.dur - 1e-3)) out.add(c.id);
+  }
   return out;
+}
+
+/**
+ * Repara los enlaces: cada pareja vídeo + audio que va a la vez se queda con su propio enlace.
+ * Los trozos de un clip cortado que compartían enlace reciben uno nuevo cada uno.
+ */
+export function repararEnlaces(clips) {
+  const porEnlace = new Map();
+  for (const c of clips) if (c.enlace) (porEnlace.get(c.enlace) || porEnlace.set(c.enlace, []).get(c.enlace)).push(c);
+  const nuevo = new Map(); // id → enlace
+  for (const [enlace, grupo] of porEnlace) {
+    if (grupo.length <= 2 && new Set(grupo.map((c) => c.pista)).size === grupo.length) continue;
+    const pendientes = [...grupo].sort((a, b) => a.start - b.start);
+    let primero = true;
+    while (pendientes.length) {
+      const c = pendientes.shift();
+      const pareja = pendientes.filter((o) => o.pista !== c.pista && o.start < c.start + c.dur - 1e-3 && c.start < o.start + o.dur - 1e-3);
+      const id = primero ? enlace : nuevoId('e');
+      primero = false;
+      if (!pareja.length) {
+        nuevo.set(c.id, undefined); // trozo suelto: sin enlace
+        continue;
+      }
+      // Su pareja: la que más se solapa.
+      const solape = (o) => Math.min(c.start + c.dur, o.start + o.dur) - Math.max(c.start, o.start);
+      const o = pareja.sort((a, b) => solape(b) - solape(a))[0];
+      pendientes.splice(pendientes.indexOf(o), 1);
+      nuevo.set(c.id, id);
+      nuevo.set(o.id, id);
+    }
+  }
+  if (!nuevo.size) return clips;
+  return clips.map((c) => (nuevo.has(c.id) ? { ...c, enlace: nuevo.get(c.id) } : c));
 }
 
 /** Ruta legible de tiempo: 00:01:02:15 (hh:mm:ss:ff). */
@@ -230,3 +269,316 @@ export function tiemposDePalabras(clip) {
 
 /** Escala del «pop» de entrada en el fotograma n desde que aparece el texto (3 fotogramas). */
 export const POP = [1.16, 1.07, 1.02];
+
+/** El proyecto con una plantilla aplicada (formato, estilos, color, reglas para la IA y destino). */
+export function conPlantilla(p, pl, reglasGlobales = []) {
+  const { modo, palabras, notas: _n, ...sub } = pl.subtitulos;
+  return {
+    ...p,
+    plantilla: pl.id,
+    formato: pl.formato,
+    cliente: pl.destinoLinea,
+    reglasIA: [...reglasGlobales, ...(pl.reglasIA || [])],
+    look: pl.look,
+    modoSubtitulos: { modo, palabras: palabras || 3 },
+    estilos: { subtitulo: sub, titulo: pl.hook },
+    clips: p.clips.map((c) => (p.medios[c.medio]?.tipo === 'video' ? { ...c, look: pl.look || undefined } : c)),
+  };
+}
+
+/**
+ * Pone los medios uno detrás de otro en V1 (los vídeos con su audio enlazado en la pista de voz;
+ * el audio suelto, en la de música). `medios` = [[id, medio], …] en el orden del montaje.
+ */
+export function montarEnOrden(p, medios) {
+  const v1 = p.pistas.find((t) => t.tipo === 'video' && t.id === 'v1') || p.pistas.filter((t) => t.tipo === 'video').pop();
+  const voz = p.pistas.find((t) => t.papel === 'voz');
+  const musica = p.pistas.find((t) => t.papel === 'musica');
+  const primero = medios.find(([, m]) => m.tipo === 'video')?.[1];
+  const fps = primero ? [24, 25, 30, 50, 60].reduce((a, b) => (Math.abs(b - primero.fps) < Math.abs(a - primero.fps) ? b : a)) : p.fps;
+  let t = 0;
+  let tAudio = 0;
+  const clips = [];
+  for (const [id, m] of medios) {
+    if (m.tipo === 'audio') {
+      clips.push({ id: nuevoId('c'), medio: id, pista: musica.id, start: tAudio, in: 0, dur: m.duracion, volumen: 1, escala: 1, x: 0, y: 0 });
+      tAudio += m.duracion;
+      continue;
+    }
+    const dur = Math.max(1 / fps, Math.floor(m.duracion * fps + 1e-6) / fps); // nunca más allá del final del bruto
+    const c = { id: nuevoId('c'), medio: id, pista: v1.id, start: t, in: 0, dur, volumen: 1, escala: 1, x: 0, y: 0 };
+    if (m.tipo === 'video' && p.look) c.look = p.look;
+    clips.push(c);
+    if (m.tipo === 'video' && m.audio && voz) {
+      c.enlace = nuevoId('e');
+      clips.push({ ...c, id: nuevoId('c'), pista: voz.id, look: undefined });
+    }
+    t = aFotograma(t + dur, fps);
+  }
+  return { ...p, fps, medios: { ...p.medios, ...Object.fromEntries(medios) }, clips: [...p.clips, ...clips] };
+}
+
+/** Ancho y alto del clip tal como se ve: si está girado 90° o 270°, se intercambian. */
+export function dimsGiradas(m, c) {
+  const r = (((c?.rot ?? 0) % 360) + 360) % 360;
+  return r === 90 || r === 270 ? { ancho: m.alto, alto: m.ancho } : { ancho: m.ancho, alto: m.alto };
+}
+
+/** Filtros de ffmpeg para el giro (en el sentido de las agujas) y los volteos de un clip. */
+export function filtrosGiro(c) {
+  const r = (((c?.rot ?? 0) % 360) + 360) % 360;
+  const f = [];
+  if (r === 90) f.push('transpose=clock');
+  else if (r === 270) f.push('transpose=cclock');
+  else if (r === 180) f.push('hflip', 'vflip');
+  if (c?.espejoH) f.push('hflip');
+  if (c?.espejoV) f.push('vflip');
+  return f;
+}
+
+/**
+ * B-roll arriba, clips hablados abajo.
+ * Los clips de vídeo de V1 que `esHablado(clip)` marca se quedan en V1 (con su audio en A1),
+ * pegados uno tras otro en el mismo orden. Los demás (b-roll) suben a V2, cada uno en el
+ * sitio de la historia donde estaba (encima del clip hablado que venía después), uno tras
+ * otro sin pisarse. El sonido ambiente del b-roll se quita de A1 (⌘Z lo devuelve).
+ */
+export function separarBroll(p, esHablado) {
+  const v1 = p.pistas.find((t) => t.id === 'v1') || p.pistas.filter((t) => t.tipo === 'video').pop();
+  const v2 = p.pistas.find((t) => t.tipo === 'video' && t.id !== v1.id);
+  if (!v1 || !v2) return { p, hablados: 0, broll: 0 };
+  const base = p.clips.filter((c) => c.pista === v1.id).sort((a, b) => a.start - b.start);
+  const hablados = base.filter((c) => esHablado(c));
+  const broll = base.filter((c) => !esHablado(c));
+  if (!hablados.length || !broll.length) return { p, hablados: hablados.length, broll: broll.length };
+  const enlaceDe = new Map(base.filter((c) => c.enlace).map((c) => [c.id, c.enlace]));
+  const enlacesBroll = new Set(broll.map((c) => enlaceDe.get(c.id)).filter(Boolean));
+  const enlacesHabla = new Set(hablados.map((c) => enlaceDe.get(c.id)).filter(Boolean));
+  const moverIds = new Set(base.map((c) => c.id));
+  const nuevo = new Map(); // id → start nuevo (para los hablados y su audio)
+  // 1. Hablados pegados en V1, en su orden.
+  let t = base[0].start;
+  for (const c of hablados) {
+    nuevo.set(c.id, t);
+    t = aFotograma(t + c.dur, p.fps);
+  }
+  // 2. Cada b-roll, al principio del siguiente hablado (o al final), en V2 sin pisarse.
+  const yaEnV2 = p.clips.filter((c) => c.pista === v2.id).map((c) => [c.start, c.start + c.dur]);
+  const libre = (a, d) => yaEnV2.every(([s, e]) => a + d <= s + 1e-6 || a >= e - 1e-6);
+  const v2Nuevos = [];
+  let cursor = 0;
+  for (const c of broll) {
+    const sig = hablados.find((h) => h.start > c.start);
+    let a = Math.max(cursor, sig ? nuevo.get(sig.id) : t);
+    while (!libre(a, c.dur)) a = aFotograma(a + 1 / p.fps, p.fps);
+    v2Nuevos.push({ ...c, pista: v2.id, start: a, enlace: undefined });
+    yaEnV2.push([a, a + c.dur]);
+    cursor = aFotograma(a + c.dur, p.fps);
+  }
+  // 3. El audio enlazado de los hablados sigue a su vídeo; el del b-roll se va.
+  const vozDe = new Map(hablados.filter((c) => c.enlace).map((c) => [c.enlace, nuevo.get(c.id)]));
+  const clips = [];
+  for (const c of p.clips) {
+    if (moverIds.has(c.id)) {
+      if (nuevo.has(c.id)) clips.push({ ...c, start: nuevo.get(c.id) });
+      continue;
+    }
+    if (c.enlace && c.pista !== v1.id && enlacesBroll.has(c.enlace) && !enlacesHabla.has(c.enlace)) continue;
+    if (c.enlace && vozDe.has(c.enlace) && p.pistas.find((x) => x.id === c.pista)?.tipo === 'audio') {
+      clips.push({ ...c, start: vozDe.get(c.enlace) });
+      continue;
+    }
+    clips.push(c);
+  }
+  return { p: { ...p, clips: [...clips, ...v2Nuevos] }, hablados: hablados.length, broll: broll.length };
+}
+
+/** ¿Sale alguien en cámara? Cara en 3 de 5 fotogramas y de un tamaño que no sea público de fondo. */
+export function hayPersona(r) {
+  return !!r && r.conCara >= Math.ceil(r.fotos * 0.6) && r.area >= 0.005;
+}
+
+/** ¿Se habla en este tramo? Por las palabras si están, si no por la forma de onda (picos cada 10 ms, 0-255). */
+export function hayVoz(c, { palabras, picos, frase } = {}) {
+  // Palabras de verdad: fuera [MÚSICA], [Motor], (risas)…
+  const reales = (txt) => txt.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').split(/\s+/).filter((w) => /[a-záéíóúñü]{2,}/i.test(w)).length;
+  if (palabras) return reales(palabras.filter((w) => w.e > c.in && w.s < c.in + c.dur).map((w) => w.t).join(' ')) >= 3;
+  if (frase !== undefined && frase !== null) return reales(frase) >= 3;
+  if (!picos?.length) return false;
+  // Voz: nivel alto que sube y baja (sílabas). Ambiente: plano o casi silencio.
+  const tramo = picos.slice(Math.floor(c.in * 100), Math.ceil((c.in + c.dur) * 100));
+  if (tramo.length < 50) return false;
+  const v = [];
+  for (let i = 0; i + 10 <= tramo.length; i += 10) v.push(Math.max(...tramo.slice(i, i + 10)));
+  const o = [...v].sort((a, b) => a - b);
+  const q = (x) => o[Math.floor(x * (o.length - 1))];
+  return q(0.6) > 95 && q(0.9) - q(0.2) > 45;
+}
+
+/**
+ * Pista nueva. Vídeo: encima de `junto` (o encima de todas las de vídeo). Audio: debajo de
+ * `junto` (o al final). Devuelve { p, id }.
+ * @param {any} p
+ * @param {'video'|'audio'} tipo
+ * @param {string|null} [junto]
+ */
+export function nuevaPista(p, tipo, junto = null) {
+  const mismas = p.pistas.filter((t) => t.tipo === tipo);
+  const letra = tipo === 'video' ? 'v' : 'a';
+  let n = mismas.length + 1;
+  while (p.pistas.some((t) => t.id === `${letra}${n}`)) n++;
+  const id = `${letra}${n}`;
+  const pista = tipo === 'video'
+    ? { id, tipo, nombre: `V${n} Vídeo`, oculta: false, bloqueada: false }
+    : { id, tipo, nombre: `A${n} Audio`, muda: false, bloqueada: false };
+  const pistas = [...p.pistas];
+  const ref = junto ? pistas.findIndex((t) => t.id === junto) : -1;
+  if (tipo === 'video') {
+    const i = ref >= 0 ? ref : pistas.findIndex((t) => t.tipo === 'video');
+    pistas.splice(i < 0 ? pistas.length : i, 0, pista);
+  } else {
+    const ultima = pistas.map((t) => t.tipo).lastIndexOf('audio');
+    const i = ref >= 0 ? ref + 1 : ultima + 1;
+    pistas.splice(i, 0, pista);
+  }
+  return { p: { ...p, pistas }, id };
+}
+
+/** ¿Hay algún clip en la pista entre a y b? */
+export function ocupada(p, pistaId, a, b) {
+  return p.clips.some((c) => c.pista === pistaId && c.start < b - 1e-3 && a < c.start + c.dur - 1e-3);
+}
+
+/**
+ * Tramos del montaje con el clip de vídeo que se ve arriba del todo en cada momento
+ * (para recortar a la persona de lo que de verdad se ve). Solo dentro de [desde, hasta).
+ * Devuelve [{ clip, a, b }].
+ */
+export function tramosArriba(p, rangos) {
+  const pistas = p.pistas.filter((t) => t.tipo === 'video' && !t.oculta); // de arriba abajo
+  const clips = p.clips.filter((c) => p.medios[c.medio]?.tipo === 'video' && pistas.some((t) => t.id === c.pista));
+  const out = [];
+  for (const [a0, b0] of rangos) {
+    const cortes = new Set([a0, b0]);
+    for (const c of clips) for (const x of [c.start, c.start + c.dur]) if (x > a0 && x < b0) cortes.add(x);
+    const ts = [...cortes].sort((x, y) => x - y);
+    for (let i = 0; i + 1 < ts.length; i++) {
+      const m = (ts[i] + ts[i + 1]) / 2;
+      let arriba = null;
+      for (const t of pistas) {
+        arriba = clips.find((c) => c.pista === t.id && m >= c.start && m < c.start + c.dur);
+        if (arriba) break;
+      }
+      if (!arriba) continue;
+      const ult = out[out.length - 1];
+      if (ult && ult.clip.id === arriba.id && Math.abs(ult.b - ts[i]) < 1e-6) ult.b = ts[i + 1];
+      else out.push({ clip: arriba, a: ts[i], b: ts[i + 1] });
+    }
+  }
+  return out;
+}
+
+/** Rangos [a, b) unidos de una lista de clips. */
+export function rangosDe(clips) {
+  return unirRangos(clips.map((c) => [c.start, c.start + c.dur]));
+}
+
+const VACIAS = new Set('el la los las un una unos unas de del al a en y o que es por para con se lo le su sus mi tu te me nos esto esta este eso esa ese pero como más muy ya hay son está tiene no sí'.split(' '));
+const PALETA = ['#FF7A1A', '#2F5BE0', '#FFE21A', '#7B2FF7', '#22C55E'];
+
+/**
+ * Propuesta sin IA para un clip, como las referencias: todo lo que se dice a cámara sale en
+ * bloques seguidos de 1 a 5 palabras (la más fuerte, enorme y a color); lo que se dice sobre
+ * un b-roll (w.broll), palabra a palabra pequeño. `ws` = palabras del clip.
+ * Devuelve segmentos [{ tipo, desde, hasta, diseno? }] con índices sobre `ws`.
+ */
+export function planAutomatico(ws, semilla = 0, op = {}) {
+  const limpia = (t) => t.replace(/[^\p{L}\p{N}'’.,€%$-]/gu, '').replace(/[.,]$/, '');
+  if (!ws.length) return [];
+  // Frases: cortes en pausas, puntuación, cambio a/desde b-roll o 4 palabras.
+  const frases = [];
+  let f = [0];
+  for (let i = 1; i < ws.length; i++) {
+    const prev = ws[i - 1];
+    const corte = ws[i].s - (prev.e ?? prev.s) > 0.3 || /[.,;:?!…]$/.test(prev.t) || !!ws[i].broll !== !!prev.broll || f.length >= 4;
+    if (corte) {
+      frases.push(f);
+      f = [i];
+    } else f.push(i);
+  }
+  frases.push(f);
+  // Solo claves: una frase clave cada ~3 s (con número o palabra larga), una palabra por línea
+  // y a lo grande; el resto, palabra a palabra.
+  if (op.soloClaves) {
+    const segs = [];
+    let ultima = -Infinity;
+    for (const fr of frases) {
+      const desde = fr[0];
+      const hasta = fr[fr.length - 1];
+      const fuerte = fr.some((i) => /\d/.test(ws[i].t)) || fr.some((i) => limpia(ws[i].t).length >= 6 && !VACIAS.has(limpia(ws[i].t).toLowerCase()));
+      const t0 = ws[desde].s;
+      if (!ws[desde].broll && fuerte && fr.length <= 4 && t0 - ultima >= 3) {
+        ultima = t0;
+        const fin = Math.min(hasta, desde + 2); // como mucho 3 palabras enormes
+        const lineas = Array.from({ length: fin - desde + 1 }, () => ({ n: 1, tipo: 'clave', color: op.color || '#3DF0F5', tam: 'mega', peso: 700, delante: true }));
+        segs.push({ tipo: 'bloque', desde, hasta: fin, diseno: { y: fin - desde >= 2 ? 0.16 : 0.26, alinear: 'centro', lineas } });
+        if (fin < hasta) segs.push({ tipo: 'palabras', desde: fin + 1, hasta });
+      } else segs.push({ tipo: 'palabras', desde, hasta });
+    }
+    return segs;
+  }
+  const paleta = op.negativo ? ['#E0A060', '#0050C8'] : PALETA;
+  const alturas = [0.1, 0.15, 0.08, 0.13, 0.36];
+  const segs = [];
+  let nb = semilla;
+  for (const fr of frases) {
+    const desde = fr[0];
+    const hasta = fr[fr.length - 1];
+    if (ws[desde].broll) {
+      segs.push({ tipo: 'palabras', desde, hasta });
+      continue;
+    }
+    // La clave: un número; si no, la palabra con más letras que no sea de unión (la última si empatan).
+    let k = fr.find((i) => /\d/.test(ws[i].t));
+    if (k === undefined) {
+      let mejor = -1;
+      for (const i of fr) {
+        const l = limpia(ws[i].t);
+        const v = VACIAS.has(l.toLowerCase()) ? 0 : l.length;
+        if (v >= mejor) {
+          mejor = v;
+          k = i;
+        }
+      }
+    }
+    const antes = k - desde;
+    const despues = hasta - k;
+    const lineas = [];
+    if (antes >= 3) lineas.push({ n: antes - 1, tipo: 'pequena' }, { n: 1, tipo: 'grande' });
+    else if (antes > 0) lineas.push({ n: antes, tipo: 'pequena' });
+    const numero = /\d/.test(ws[k].t);
+    const color = op.negativo ? paleta[nb % paleta.length] : numero ? '#FFE21A' : paleta[nb % paleta.length];
+    const variantes = op.variado !== false ? { serif: !numero && nb % 4 === 1, mayus: !numero && nb % 5 === 3 } : {};
+    lineas.push({ n: 1, tipo: 'clave', color, ...variantes, ...(op.negativo ? { negativo: true, tono: nb % 2 ? 'naranja' : 'azul' } : { brillo: numero }) });
+    if (despues > 0) lineas.push({ n: despues, tipo: 'pequena' });
+    segs.push({ tipo: 'bloque', desde, hasta, diseno: { y: alturas[nb % alturas.length], alinear: nb % 2 ? 'izquierda' : 'centro', lineas } });
+    nb++;
+  }
+  return segs;
+}
+
+/** Comprueba un plan de la IA: segmentos en orden que cubren todas las palabras una vez. */
+export function planValido(plan, n) {
+  if (!Array.isArray(plan) || !plan.length) return false;
+  let sig = 0;
+  for (const s of plan) {
+    if (!s || s.desde !== sig || !(s.hasta >= s.desde) || s.hasta >= n) return false;
+    if (s.tipo === 'bloque') {
+      const ls = s.diseno?.lineas;
+      if (!Array.isArray(ls) || !ls.length) return false;
+      if (ls.reduce((a, l) => a + (l.n | 0), 0) !== s.hasta - s.desde + 1) return false;
+    } else if (s.tipo !== 'palabras') return false;
+    sig = s.hasta + 1;
+  }
+  return sig === n;
+}

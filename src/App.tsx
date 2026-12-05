@@ -1,6 +1,7 @@
+import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { abrir, ajustarZoomATodo, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion } from './acciones';
+import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
 import { ajustar, almacen, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
@@ -11,6 +12,8 @@ import { PanelPlantilla } from './componentes/PanelPlantilla';
 import { PanelSonidos } from './componentes/PanelSonidos';
 import { PanelTexto } from './componentes/PanelTexto';
 import { Linea } from './componentes/Linea';
+import { Ordenar } from './componentes/Ordenar';
+import { Inicio } from './componentes/Inicio';
 import { Visor } from './componentes/Visor';
 import type { Formato } from './tipos';
 
@@ -18,32 +21,45 @@ export function App() {
   const proyecto = useEstado((e) => e.proyecto);
   const guardado = useEstado((e) => e.guardado);
   const ruta = useEstado((e) => e.ruta);
+  const pantalla = useEstado((e) => e.pantalla);
   const [exportar, setExportar] = useState(false);
   const [altoLinea, setAltoLinea] = useState(360);
   const exportarRef = useRef(setExportar);
   const [derecha, setDerecha] = useState<'clip' | 'texto' | 'ia' | 'plantilla'>('clip');
-  const [izquierda, setIzquierda] = useState<'medios' | 'sonidos'>('medios');
-  useIAAutomatica();
-
-  // Recuperar el último trabajo al abrir
+  // Un texto seleccionado se edita en «Texto»; un vídeo, imagen o audio en «Clip».
+  const tipoSel = useEstado((e) => {
+    const c = e.proyecto.clips.find((x) => x.id === e.seleccion[0]);
+    return c ? e.proyecto.pistas.find((t) => t.id === c.pista)?.tipo ?? null : null;
+  });
   useEffect(() => {
-    window.film.recuperar().then((json) => {
-      if (json) {
-        try {
-          const datos = JSON.parse(json);
-          cargarProyecto(JSON.stringify(datos.proyecto), datos.ruta ?? null);
-          if (!datos.guardado) ajustar({ guardado: false });
-        } catch {
-          /* autoguardado roto: se empieza de cero */
-        }
-      }
+    if (tipoSel === 'texto') setDerecha((d) => (d === 'clip' ? 'texto' : d));
+    else if (tipoSel) setDerecha((d) => (d === 'texto' ? 'clip' : d));
+  }, [tipoSel]);
+  const [izquierda, setIzquierda] = useState<'medios' | 'sonidos' | 'graficos'>('medios');
+  useIAAutomatica();
+  // Lo que hay bajo el cabezal se prepara antes (como mucho una vez cada 300 ms).
+  useEffect(() => {
+    let espera = 0;
+    const quitar = reloj.suscribir(() => {
+      if (espera) return;
+      espera = window.setTimeout(() => {
+        espera = 0;
+        priorizarCabezal();
+      }, 300);
     });
+    return () => {
+      quitar();
+    };
   }, []);
+  const [ordenar, setOrdenar] = useState<{ ruta: string; nombre: string; volumen: boolean } | null | false>(false);
+  const [usb, setUsb] = useState<{ ruta: string; nombre: string } | null>(null);
+  useEffect(() => window.film2.alUsb((d) => setUsb(d)), []);
 
   // Autoguardado (cada cambio, con 1,5 s de margen)
   useEffect(() => {
     const id = setTimeout(() => {
       const e = almacen.get();
+      if (e.pantalla !== 'editor') return; // en el inicio no se pisa el autoguardado
       window.film.autoguardar(JSON.stringify({ proyecto: e.proyecto, ruta: e.ruta, guardado: e.guardado }));
     }, 1500);
     return () => clearTimeout(id);
@@ -59,6 +75,13 @@ export function App() {
         else if (id === 'guardarComo') guardar(true);
         else if (id === 'importar') window.film.elegirMedios().then(importar);
         else if (id === 'exportar') exportarRef.current(true);
+        else if (id === 'seleccionarTodo') {
+          // En un campo de texto, su texto; en el editor, todos los clips.
+          const el = document.activeElement as HTMLElement | null;
+          if (el && el.matches('input:not([type=range]):not([type=checkbox]), textarea, [contenteditable]')) document.execCommand('selectAll');
+          else if (almacen.get().pantalla === 'editor') seleccionarTodo();
+        } else if (id === 'rotarIzq') rotarSeleccion(-90);
+        else if (id === 'rotarDer') rotarSeleccion(90);
       }),
     [],
   );
@@ -68,7 +91,7 @@ export function App() {
     const tecla = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       if (el.closest('input, select, textarea') && !(el as HTMLInputElement).type?.match(/range|checkbox/)) return;
-      if (almacen.get().exportando) return;
+      if (almacen.get().exportando || almacen.get().pantalla !== 'editor') return;
       const cmd = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       const fps = almacen.get().proyecto.fps;
@@ -77,10 +100,17 @@ export function App() {
       else if (cmd && k === 'z' && e.shiftKey) rehacer();
       else if (cmd && k === 'z') deshacer();
       else if (cmd && k === 'b') cortarEnCabezal();
+      else if (cmd && k === 'j') unirSubtitulos();
+      else if (cmd && k === 'a') seleccionarTodo();
+      else if (cmd && e.altKey && k === 'arrowleft') rotarSeleccion(-90);
+      else if (cmd && e.altKey && k === 'arrowright') rotarSeleccion(90);
+      else if (cmd && e.altKey && (k === 'c' || e.code === 'KeyC')) copiarAjustes();
+      else if (cmd && e.altKey && (k === 'v' || e.code === 'KeyV')) pegarAjustes();
       else if (cmd) hecho = false;
       else if (k === 'b') ajustar({ herramienta: 'cuchilla' });
       else if (k === 'a') ajustar({ herramienta: 'seleccion' });
       else if (k === 'n') ajustar({ iman: !almacen.get().iman });
+      else if (k === 't' && !cmd) anadirSubtitulo();
       else if (k === 'backspace' || k === 'delete') borrarSeleccion(e.shiftKey);
       else if (k === 'arrowleft') pasoFotograma(e.shiftKey ? -fps : -1);
       else if (k === 'arrowright') pasoFotograma(e.shiftKey ? fps : 1);
@@ -110,12 +140,41 @@ export function App() {
     window.addEventListener('pointerup', () => window.removeEventListener('pointermove', mm), { once: true });
   };
 
+  const avisoUsb = usb && ordenar === false && (
+    <div className="aviso-usb" role="status">
+      <div>
+        <b>Se ha conectado «{usb.nombre}»</b>
+        <div className="tenue mini">¿Separo sus vídeos en proyectos?</div>
+      </div>
+      <button className="boton-sec" onClick={() => setUsb(null)}>
+        Ahora no
+      </button>
+      <button
+        className="boton"
+        onClick={() => {
+          setOrdenar({ ...usb, volumen: true });
+          setUsb(null);
+        }}
+      >
+        Ordenar vídeos
+      </button>
+    </div>
+  );
+  if (pantalla === 'inicio')
+    return (
+      <>
+        <Inicio ordenar={() => setOrdenar(null)} />
+        {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
+        {avisoUsb}
+      </>
+    );
+
   return (
     <div className="app" style={{ gridTemplateRows: `44px 1fr 6px ${altoLinea}px` }}>
       <header className="barra">
-        <div className="marca">
+        <button className="marca marca-boton" onClick={irAInicio} title="Volver a tus proyectos">
           <span className="arroba">@</span>Film
-        </div>
+        </button>
         <input className="nombre-proyecto" value={proyecto.nombre} onChange={(e) => cambiar((p) => ({ ...p, nombre: e.target.value }))} />
         <span className="tenue estado-guardado">{guardado ? (ruta ? 'Guardado' : '') : 'Sin guardar'}</span>
         <div className="formatos">
@@ -133,19 +192,22 @@ export function App() {
             <Icono n="rehacer" />
           </button>
         </div>
+        <button className="boton-sec" onClick={() => setOrdenar(null)} title="Separar una carpeta o un USB de brutos en vídeos">
+          Ordenar vídeos
+        </button>
         <button className="boton" onClick={() => setExportar(true)}>
           <Icono n="exportar" t={14} /> Exportar
         </button>
       </header>
       <main className="centro">
         <div className="columna">
-          <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos']]} />
-          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll"><PanelSonidos /></div>}
+          <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos'], ['graficos', 'Gráficos']]} />
+          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : <PanelSonidos />}</div>}
         </div>
         <Visor />
         <div className="columna">
           <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['ia', 'IA'], ['plantilla', 'Plantilla']]} />
-          {derecha === 'clip' ? (
+          {derecha === 'clip' || (derecha === 'texto' && tipoSel === 'texto') ? (
             <Inspector />
           ) : (
             <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : derecha === 'ia' ? <PanelIA /> : <PanelPlantilla />}</div>
@@ -155,6 +217,8 @@ export function App() {
       <div className="separador" onPointerDown={arrastrarSeparador} />
       <Linea />
       {exportar && <Exportar cerrar={() => setExportar(false)} />}
+      {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
+      {avisoUsb}
     </div>
   );
 }

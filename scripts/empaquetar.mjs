@@ -43,7 +43,7 @@ for (const arch of arquitecturas) {
         '!node_modules/ffprobe-static/bin/{win32,linux}/**',
         `!node_modules/ffprobe-static/bin/darwin/${otra}/**`,
       ],
-      asarUnpack: ['node_modules/ffmpeg-static/**', 'node_modules/ffprobe-static/**'],
+      asarUnpack: ['node_modules/ffmpeg-static/**', 'node_modules/ffprobe-static/**', 'electron/caras/caras', 'electron/persona/persona'],
       mac: {
         category: 'public.app-category.video',
         icon: 'build/icon.png',

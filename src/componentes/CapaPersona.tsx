@@ -1,0 +1,196 @@
+// La persona por delante de los subtítulos: se dibuja encima del texto el vídeo que se ve,
+// recortado con su silueta (Vision de macOS, en caché por medio y giro). No reconoce a nadie.
+import { useEffect, useRef } from 'react';
+import { fin } from '../../shared/modelo.mjs';
+import { almacen, reloj } from '../estado';
+import type { Clip, Proyecto } from '../tipos';
+
+export type Silueta = { data: Uint8Array; w: number; h: number; fps: number; n: number };
+const siluetas = new Map<string, Silueta | 'cargando' | 'no'>();
+const avisos = new Set<() => void>();
+
+/** Silueta del medio con ese giro, o null si aún no está (la pide y avisa al llegar). */
+export function silueta(p: Proyecto, c: Clip): Silueta | null {
+  const m = p.medios[c.medio];
+  if (!m || m.tipo !== 'video') return null;
+  const rot = ((((c.rot ?? 0) % 360) + 360) % 360);
+  const k = `${m.clave}-r${rot}`;
+  const s = siluetas.get(k);
+  if (s && s !== 'cargando' && s !== 'no') return s;
+  if (!s) {
+    siluetas.set(k, 'cargando');
+    window.film2
+      .silueta(m, rot)
+      .then(async (r) => {
+        if (!r) return siluetas.set(k, 'no');
+        const data = new Uint8Array(await (await fetch(r.url)).arrayBuffer());
+        siluetas.set(k, { data, w: r.w, h: r.h, fps: r.fps, n: r.n });
+        avisos.forEach((f) => f());
+      })
+      .catch(() => siluetas.set(k, 'no'));
+  }
+  return null;
+}
+
+/** El clip de vídeo que se ve arriba del todo en t. */
+export function clipArriba(p: Proyecto, t: number) {
+  for (const pista of p.pistas) {
+    if (pista.tipo !== 'video' || pista.oculta) continue;
+    const c = p.clips.find((x) => x.pista === pista.id && t >= x.start && t < fin(x) && p.medios[x.medio]?.tipo === 'video');
+    if (c) return c;
+  }
+  return null;
+}
+
+const lienzosMascara = [new WeakMap<Silueta, { cv: HTMLCanvasElement; img: ImageData; ultimo: number }>(), new WeakMap<Silueta, { cv: HTMLCanvasElement; img: ImageData; ultimo: number }>()];
+function mascara(s: Silueta, i: number, hueco = 0) {
+  let x = lienzosMascara[hueco].get(s);
+  if (!x) {
+    const cv = document.createElement('canvas');
+    cv.width = s.w;
+    cv.height = s.h;
+    const img = cv.getContext('2d')!.createImageData(s.w, s.h);
+    for (let j = 0; j < img.data.length; j += 4) img.data[j] = img.data[j + 1] = img.data[j + 2] = 255;
+    x = { cv, img, ultimo: -1 };
+    lienzosMascara[hueco].set(s, x);
+  }
+  if (x.ultimo !== i) {
+    const off = i * s.w * s.h;
+    const d = x.img.data;
+    for (let j = 0, q = 3; j < s.w * s.h; j++, q += 4) d[q] = s.data[off + j];
+    x.cv.getContext('2d')!.putImageData(x.img, 0, 0);
+    x.ultimo = i;
+  }
+  return x.cv;
+}
+
+/**
+ * Dibuja en `g` (W×H) la fuente (vídeo o imagen, en la orientación del archivo) recortada con
+ * la silueta, colocada como el visor coloca el clip (cubrir, giro, escala, posición).
+ */
+/** Aplica en `g` la colocación del clip (cubrir, giro, espejo, escala, posición) y llama a `dibujar(dw, dh)`. */
+export function conColocacion(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, vw: number, vh: number, dibujar: (dw: number, dh: number) => void) {
+  const r = ((((c.rot ?? 0) % 360) + 360) % 360);
+  const lado = r === 90 || r === 270;
+  const bw = lado ? H : W;
+  const bh = lado ? W : H;
+  const k = Math.max(bw / vw, bh / vh);
+  g.save();
+  g.translate(W / 2 + (c.x ?? 0) * W, H / 2 + (c.y ?? 0) * H);
+  g.rotate((r * Math.PI) / 180);
+  g.scale((c.espejoH ? -1 : 1) * (c.escala ?? 1), (c.espejoV ? -1 : 1) * (c.escala ?? 1));
+  dibujar(vw * k, vh * k);
+  g.restore();
+}
+
+export function pintarPersona(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, fuente: CanvasImageSource, vw: number, vh: number, s: Silueta, tFuente: number) {
+  const r = ((((c.rot ?? 0) % 360) + 360) % 360);
+  const lado = r === 90 || r === 270;
+  const bw = lado ? H : W;
+  const bh = lado ? W : H;
+  const k = Math.max(bw / vw, bh / vh);
+  const dw = vw * k;
+  const dh = vh * k;
+  // La máscara va a 15 fps: entre dos máscaras se mezclan (si no, el borde va a saltos y deja fantasma).
+  const pos = Math.max(0, Math.min(s.n - 1, tFuente * s.fps));
+  const i0 = Math.floor(pos);
+  const i1 = Math.min(s.n - 1, i0 + 1);
+  const f = pos - i0;
+  g.save();
+  g.translate(W / 2 + (c.x ?? 0) * W, H / 2 + (c.y ?? 0) * H);
+  g.rotate((r * Math.PI) / 180);
+  g.scale((c.espejoH ? -1 : 1) * (c.escala ?? 1), (c.espejoV ? -1 : 1) * (c.escala ?? 1));
+  g.beginPath();
+  g.rect(-bw / 2, -bh / 2, bw, bh);
+  g.clip();
+  g.imageSmoothingQuality = 'medium';
+  g.globalAlpha = i1 === i0 ? 1 : 1 - f;
+  g.drawImage(mascara(s, i0, 0), -dw / 2, -dh / 2, dw, dh);
+  if (i1 !== i0 && f > 0.01) {
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = f;
+    g.drawImage(mascara(s, i1, 1), -dw / 2, -dh / 2, dw, dh);
+  }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-in';
+  g.drawImage(fuente, -dw / 2, -dh / 2, dw, dh);
+  g.restore();
+  g.globalCompositeOperation = 'source-over';
+}
+
+/** ¿Este subtítulo tiene alguna parte detrás de la persona? (Lo mismo decide la exportación.) */
+export function detrasDeLaPersona(p: { estilos: { subtitulo: { detras?: boolean } } }, c: { texto?: string; delante?: boolean; estilo?: { detras?: boolean }; diseno?: { lineas: { delante?: boolean }[] } }) {
+  if (!(c.estilo ?? p.estilos.subtitulo).detras || !c.texto || !c.diseno) return false;
+  return c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
+}
+
+/** En el visor: la persona del clip de arriba, por delante de los subtítulos. */
+export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>> }) {
+  const lienzo = useRef<HTMLCanvasElement>(null);
+  const fondo = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let vivo = true;
+    let pintado = false;
+    let ultimo = '';
+    const paso = () => {
+      if (!vivo) return;
+      requestAnimationFrame(paso);
+      const cv = lienzo.current;
+      if (!cv) return;
+      const p = almacen.get().proyecto;
+      const t = reloj.get().t;
+      const sub = p.pistas.find((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta);
+      // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
+      // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
+      const hayTexto = sub && p.clips.some((x) => x.pista === sub.id && t >= x.start && t < fin(x) && detrasDeLaPersona(p, x));
+      const c = hayTexto ? clipArriba(p, t) : null;
+      const s = c ? silueta(p, c) : null;
+      const v = c ? ([...(capas.current.get(c.pista)?.querySelectorAll('video') || [])] as HTMLVideoElement[]).find((x) => x.style.opacity === '1' && x.readyState >= 2) : null;
+      // Resolución de pantalla, como mucho 1,5x (es la capa que más cuesta pintar).
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      const W = Math.round(cv.clientWidth * dpr);
+      const H = Math.round(cv.clientHeight * dpr);
+      if (cv.width !== W || cv.height !== H) {
+        cv.width = W;
+        cv.height = H;
+      }
+      const g = cv.getContext('2d')!;
+      const fc = fondo.current!;
+      if (fc.width !== W || fc.height !== H) {
+        fc.width = W;
+        fc.height = H;
+      }
+      const gf = fc.getContext('2d')!;
+      if (!c || !s || !v) {
+        if (pintado) {
+          g.clearRect(0, 0, W, H);
+          gf.clearRect(0, 0, W, H);
+        }
+        pintado = false;
+        ultimo = '';
+        return;
+      }
+      // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
+      const clave = `${c.id}|${v.currentTime}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}`;
+      if (clave === ultimo) return;
+      ultimo = clave;
+      // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:
+      // así los dos van a la vez y no se ve la persona doble cuando se mueve.
+      gf.clearRect(0, 0, W, H);
+      conColocacion(gf, W, H, c, v.videoWidth, v.videoHeight, (dw, dh) => gf.drawImage(v, -dw / 2, -dh / 2, dw, dh));
+      g.clearRect(0, 0, W, H);
+      pintarPersona(g, W, H, c, v, v.videoWidth, v.videoHeight, s, v.currentTime);
+      pintado = true;
+    };
+    requestAnimationFrame(paso);
+    return () => {
+      vivo = false;
+    };
+  }, [capas]);
+  return (
+    <>
+      <canvas ref={fondo} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 39, pointerEvents: 'none' }} />
+      <canvas ref={lienzo} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 41, pointerEvents: 'none' }} />
+    </>
+  );
+}

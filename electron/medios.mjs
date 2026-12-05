@@ -22,11 +22,53 @@ export function clave(ruta) {
 
 function ejecutar(bin, args) {
   return new Promise((res, rej) => {
-    execFile(bin, args, { maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const h = execFile(bin, args, { maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) rej(new Error(`${bin}: ${String(stderr).slice(-800) || err.message}`));
       else res(stdout);
     });
+    bajarPrioridad(h);
   });
+}
+
+/** ffmpeg en segundo plano a prioridad baja: la app y el resto del Mac siguen fluidos. */
+function bajarPrioridad(h) {
+  try {
+    if (h.pid) os.setPriority(h.pid, 15);
+  } catch {}
+}
+
+// ── Cola de trabajos pesados ─────────────────────────────────────
+// Antes cada bruto lanzaba su ffmpeg a la vez (64 brutos = decenas de ffmpeg y el Mac
+// sin aire). Ahora hay como mucho TURNOS trabajos a la vez y van por prioridad:
+// 0 = miniaturas y ondas (se ven enseguida), 1 = proxies en el orden del montaje,
+// 2 = proxies con color. `priorizar(clave)` adelanta lo que está bajo el cabezal.
+const TURNOS = Math.max(1, Math.min(2, Math.floor(os.cpus().length / 4)));
+const cola = [];
+let activos = 0;
+let orden = 0;
+export function enCola(prioridad, claveMedio, fn) {
+  return new Promise((res, rej) => {
+    cola.push({ prioridad, clave: claveMedio, n: orden++, fn, res, rej });
+    siguiente();
+  });
+}
+function siguiente() {
+  while (activos < TURNOS && cola.length) {
+    cola.sort((a, b) => a.prioridad - b.prioridad || a.n - b.n);
+    const t = cola.shift();
+    activos++;
+    Promise.resolve()
+      .then(t.fn)
+      .then(t.res, t.rej)
+      .finally(() => {
+        activos--;
+        siguiente();
+      });
+  }
+}
+/** Pasa delante los trabajos de un medio (el que está bajo el cabezal). */
+export function priorizar(claveMedio) {
+  for (const t of cola) if (t.clave === claveMedio) t.prioridad = -1;
 }
 
 /** Analiza un archivo y devuelve el medio (sin id). */
@@ -66,6 +108,7 @@ export async function analizar(ruta) {
 function ffmpegConProgreso(args, duracion, onProgreso) {
   return new Promise((res, rej) => {
     const p = spawn(FFMPEG, ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', ...args]);
+    bajarPrioridad(p);
     let err = '';
     p.stdout.on('data', (b) => {
       const m = String(b).match(/out_time_us=(\d+)/g);
@@ -84,15 +127,20 @@ function ffmpegConProgreso(args, duracion, onProgreso) {
 export async function proxy(medio, onProgreso) {
   const salida = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
   if (fs.existsSync(salida)) return salida;
+  return enCola(1, medio.clave, () => hacerProxy(medio, salida, onProgreso));
+}
+async function hacerProxy(medio, salida, onProgreso) {
+  if (fs.existsSync(salida)) return salida;
   const tmp = `${salida}.tmp.mp4`;
   const escala = medio.ancho >= medio.alto ? 'scale=-2:720' : 'scale=720:-2';
   const g = String(Math.max(1, Math.round(medio.fps / 2)));
   const comun = ['-i', medio.ruta, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${escala},format=yuv420p`, '-g', g];
   const audio = ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', tmp];
   try {
-    await ffmpegConProgreso([...comun, '-c:v', 'h264_videotoolbox', '-b:v', '5M', ...audio], medio.duracion, onProgreso);
+    // Descodifica y codifica con el hardware del Mac: casi sin CPU.
+    await ffmpegConProgreso(['-hwaccel', 'videotoolbox', ...comun, '-c:v', 'h264_videotoolbox', '-b:v', '5M', ...audio], medio.duracion, onProgreso);
   } catch {
-    await ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', ...audio], medio.duracion, onProgreso);
+    await ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-threads', '2', ...audio], medio.duracion, onProgreso);
   }
   fs.renameSync(tmp, salida);
   return salida;
@@ -102,8 +150,13 @@ export async function proxy(medio, onProgreso) {
 export async function onda(medio) {
   const salida = path.join(CACHE, 'ondas', `${medio.clave}.json`);
   if (fs.existsSync(salida)) return JSON.parse(fs.readFileSync(salida, 'utf8'));
+  return enCola(0, medio.clave, () => hacerOnda(medio, salida));
+}
+async function hacerOnda(medio, salida) {
   const crudo = await new Promise((res, rej) => {
-    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    // -vn: no descodificar la imagen, solo el sonido.
+    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-vn', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    bajarPrioridad(p);
     const trozos = [];
     p.stdout.on('data', (b) => trozos.push(b));
     p.stderr.on('data', () => {});
@@ -133,6 +186,9 @@ export async function tira(medio) {
   const ruta = path.join(CACHE, 'tiras', `${medio.clave}.jpg`);
   const meta = `${ruta}.json`;
   if (fs.existsSync(meta)) return JSON.parse(fs.readFileSync(meta, 'utf8'));
+  return enCola(0, medio.clave, () => hacerTira(medio, ruta, meta));
+}
+async function hacerTira(medio, ruta, meta) {
   const anchoT = 128;
   const altoT = Math.max(2, Math.round((anchoT * medio.alto) / medio.ancho / 2) * 2);
   let info;
@@ -161,7 +217,11 @@ export async function proxyConLook(medio, cadenaLook, onProgreso) {
   const h = crypto.createHash('sha1').update(cadenaLook).digest('hex').slice(0, 10);
   const salida = path.join(CACHE, 'proxies', `${medio.clave}-${h}.mp4`);
   if (fs.existsSync(salida)) return salida;
-  const base = await proxy(medio);
+  const base = await proxy(medio); // fuera de la cola del color: si no, se esperarían mutuamente
+  return enCola(2, medio.clave, () => hacerProxyLook(medio, base, salida, cadenaLook, onProgreso));
+}
+async function hacerProxyLook(medio, base, salida, cadenaLook, onProgreso) {
+  if (fs.existsSync(salida)) return salida;
   const tmp = `${salida}.tmp.mp4`;
   const comun = ['-i', base, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${cadenaLook},format=yuv420p`, '-g', String(Math.max(1, Math.round(medio.fps / 2))), '-c:a', 'copy', '-movflags', '+faststart'];
   try {
@@ -171,4 +231,107 @@ export async function proxyConLook(medio, cadenaLook, onProgreso) {
   }
   fs.renameSync(tmp, salida);
   return salida;
+}
+
+// ── Persona en cámara ────────────────────────────────────────────
+// Para separar los clips hablados del b-roll no basta el sonido (en un evento hay voces
+// de fondo en todo): miramos si sale alguien en plano. Detector de caras de macOS
+// (electron/caras, Vision): solo dice si hay una cara y su tamaño, no quién es.
+const CARAS = (() => {
+  const r = path.join(path.dirname(new URL(import.meta.url).pathname), 'caras', 'caras');
+  return r.replace(`app.asar${'/'}`, 'app.asar.unpacked/');
+})();
+fs.mkdirSync(path.join(CACHE, 'caras'), { recursive: true });
+
+/**
+ * Para un tramo [desde, desde+dur] del medio: cuántos de 5 fotogramas tienen una cara y
+ * el tamaño mediano de la mayor (fracción del fotograma). En caché por medio y tramo.
+ */
+export async function carasEnTramo(medio, desde, dur) {
+  const k = `${medio.clave}-${desde.toFixed(2)}-${dur.toFixed(2)}`;
+  const f = path.join(CACHE, 'caras', `${k}.json`);
+  if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (!fs.existsSync(CARAS) || medio.tipo !== 'video') return null;
+  return enCola(0, medio.clave, async () => {
+    const fuente = fs.existsSync(path.join(CACHE, 'proxies', `${medio.clave}.mp4`)) ? path.join(CACHE, 'proxies', `${medio.clave}.mp4`) : medio.ruta;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'caras-'));
+    try {
+      const imgs = [];
+      for (const [i, x] of [0.1, 0.3, 0.5, 0.7, 0.9].entries()) {
+        const img = path.join(tmp, `${i}.jpg`);
+        await ejecutar(FFMPEG, ['-hide_banner', '-y', '-ss', (desde + dur * x).toFixed(3), '-i', fuente, '-frames:v', '1', '-vf', 'scale=-2:480', '-q:v', '4', img]).catch(() => {});
+        if (fs.existsSync(img)) imgs.push(img);
+      }
+      if (!imgs.length) return null;
+      const out = String(await ejecutar(CARAS, imgs));
+      const r = out.trim().split('\n').map((l) => JSON.parse(l));
+      const areas = r.map((x) => x.area).sort((a, b) => a - b);
+      const res = { fotos: r.length, conCara: r.filter((x) => x.n > 0).length, area: areas[Math.floor(areas.length / 2)], max: areas[areas.length - 1] };
+      fs.writeFileSync(f, JSON.stringify(res));
+      return res;
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+}
+
+// ── Silueta de la persona (texto detrás del cuerpo) ──────────────
+// electron/persona (Vision de macOS): separa a la persona del fondo, sin reconocer a nadie.
+// Se guarda por medio y giro: fotogramas en gris de 8 bits a 15 fps, lado mayor 256 px.
+const PERSONA = (() => {
+  const r = path.join(path.dirname(new URL(import.meta.url).pathname), 'persona', 'persona');
+  return r.replace(`app.asar${'/'}`, 'app.asar.unpacked/');
+})();
+fs.mkdirSync(path.join(CACHE, 'personas'), { recursive: true });
+const enCursoPersona = new Map();
+
+/** { ruta, w, h, fps, n } de la silueta del medio con ese giro, o null si no se puede. */
+export function siluetaPersona(medio, rot = 0) {
+  const r = (((rot % 360) + 360) % 360);
+  const base = path.join(CACHE, 'personas', `${medio.clave}-r${r}`);
+  if (fs.existsSync(`${base}.json`)) return Promise.resolve({ ruta: `${base}.raw`, ...JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) });
+  if (!fs.existsSync(PERSONA) || medio.tipo !== 'video') return Promise.resolve(null);
+  if (enCursoPersona.has(base)) return enCursoPersona.get(base);
+  const p = (async () => {
+    const fuente = await proxy(medio).catch(() => null);
+    if (!fuente || !fs.existsSync(fuente)) return null;
+    return enCola(1, medio.clave, async () => {
+      const out = String(await ejecutar(PERSONA, [fuente, `${base}.raw.tmp`, String(r), '15', '256']));
+      const meta = JSON.parse(out.trim().split('\n').pop());
+      fs.renameSync(`${base}.raw.tmp`, `${base}.raw`);
+      fs.writeFileSync(`${base}.json`, JSON.stringify(meta));
+      return { ruta: `${base}.raw`, ...meta };
+    });
+  })().finally(() => enCursoPersona.delete(base));
+  enCursoPersona.set(base, p);
+  return p;
+}
+
+/** Un fotograma del medio (del proxy si lo hay) en t, JPG de 720 px de alto, en caché. */
+/** Tira de 3 fotogramas (principio, mitad y final) del medio, girada como se ve, para que Claude la mire. */
+export async function tiraBroll(medio, rot = 0) {
+  const r = ((rot % 360) + 360) % 360;
+  const f = path.join(CACHE, 'tiras-broll', `${medio.clave}-r${r}-v2.jpg`);
+  if (fs.existsSync(f)) return f;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const prox = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+  const fuente = medio.tipo === 'imagen' ? medio.ruta : fs.existsSync(prox) ? prox : medio.ruta;
+  const giro = r === 90 ? ',transpose=1' : r === 180 ? ',transpose=1,transpose=1' : r === 270 ? ',transpose=2' : '';
+  const d = medio.duracion || 1;
+  const puntos = medio.tipo === 'imagen' || d < 2 ? [d / 2] : [0.1, 0.37, 0.63, 0.9].map((x) => x * d);
+  const entradas = puntos.flatMap((t) => (medio.tipo === 'imagen' ? ['-i', fuente] : ['-ss', t.toFixed(2), '-i', fuente]));
+  const filtro = puntos.map((_, i) => `[${i}:v]scale=-2:320${giro},scale=-2:320,setsar=1[f${i}]`).join(';') + (puntos.length > 1 ? `;${puntos.map((_, i) => `[f${i}]`).join('')}hstack=${puntos.length}` : '');
+  await ejecutar(FFMPEG, ['-hide_banner', '-nostdin', '-y', ...entradas, '-filter_complex', filtro, '-frames:v', '1', '-q:v', '6', f]).catch(() => {});
+  return fs.existsSync(f) ? f : null;
+}
+
+export async function fotograma(medio, t) {
+  const f = path.join(CACHE, 'fotogramas', `${medio.clave}-${t.toFixed(2)}.jpg`);
+  if (fs.existsSync(f)) return f;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const prox = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+  const fuente = fs.existsSync(prox) ? prox : medio.ruta;
+  if (medio.tipo === 'imagen') return medio.ruta;
+  await ejecutar(FFMPEG, ['-hide_banner', '-y', '-ss', t.toFixed(3), '-i', fuente, '-frames:v', '1', '-vf', 'scale=-2:720', '-q:v', '3', f]);
+  return fs.existsSync(f) ? f : null;
 }

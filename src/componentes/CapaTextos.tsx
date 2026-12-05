@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { fin, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
-import { useEstado, useReloj } from '../estado';
+import { GraficoEnPantalla } from './Graficos';
+import { emojiNegativo } from './Objetos';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
+import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
+import { Bloque, FiltrosMovimiento, PalabraSuelta } from './Bloques';
 
 const cargadas = new Set<string>();
 
@@ -37,6 +40,8 @@ export function estiloCss(e: EstiloTexto, escala: number): React.CSSProperties {
     fontFamily: `"${e.fuente}", -apple-system, sans-serif`,
     fontSize: e.tamano * escala,
     fontWeight: e.negrita === false ? 400 : 700,
+    fontStyle: e.cursiva ? 'italic' : 'normal',
+    letterSpacing: e.espaciado ? `${e.espaciado}em` : undefined,
     color: e.color,
     textTransform: e.mayusculas ? 'uppercase' : 'none',
     textShadow: sombras.join(',') || undefined,
@@ -52,7 +57,7 @@ export function TextoConDestacadas({ texto, e }: { texto: string; e: EstiloTexto
     <>
       {partes.map((p, i) =>
         p.startsWith('*') && p.endsWith('*') ? (
-          <span key={i} style={{ color: e.colorDestacado || e.color, fontSize: '1.12em' }}>
+          <span key={i} style={{ color: e.colorDestacado || e.color, fontSize: `${e.escalaDestacado ?? 1.12}em` }}>
             {p.slice(1, -1)}
           </span>
         ) : (
@@ -66,7 +71,7 @@ export function TextoConDestacadas({ texto, e }: { texto: string; e: EstiloTexto
 function Destacable({ t, e, apagada }: { t: string; e: EstiloTexto; apagada: boolean }) {
   const dest = t.startsWith('*') && t.endsWith('*') && t.length > 2;
   const limpio = t.replace(/\*/g, '');
-  return <span style={{ opacity: apagada ? 0.32 : 1, ...(dest ? { color: e.colorDestacado || e.color, fontSize: '1.12em' } : null) }}>{limpio}</span>;
+  return <span style={{ opacity: apagada ? 0.32 : 1, ...(dest ? { color: e.colorDestacado || e.color, fontSize: `${e.escalaDestacado ?? 1.12}em` } : null) }}>{limpio}</span>;
 }
 
 /** Karaoke: lo ya dicho a color, lo que falta al 32 %. */
@@ -84,34 +89,79 @@ function Karaoke({ c, e, local }: { c: Clip; e: EstiloTexto; local: number }) {
   );
 }
 
-/** Subtítulos y títulos activos en el cabezal, encima del vídeo. `ancho` = ancho del lienzo en px. */
-export function CapaTextos({ ancho }: { ancho: number }) {
-  const proyecto = useEstado((e) => e.proyecto);
-  const { t } = useReloj();
+/**
+ * Subtítulos y títulos activos en el cabezal, encima del vídeo. `ancho` = ancho del lienzo en px.
+ * `solo`: 'subtitulos' o 'titulos' (con el texto detrás de la persona van en capas distintas).
+ * `parte`: con palabras en negativo, 'normal' pinta el resto y 'negativo' solo esas (esa capa
+ * se mezcla con el vídeo en modo diferencia).
+ * `proyectoFijo`/`tFijo`: para pintar fuera del visor (miniaturas, exportación).
+ * Cada texto lleva `data-clip` y se desplaza con su x/y (arrastrándolo en el visor).
+ */
+const sinReloj = () => () => {};
+
+export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFijo }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number }) {
+  const delEstado = useEstado((e) => e.proyecto);
+  const proyecto = proyectoFijo || delEstado;
+  // Con tiempo fijo (miniaturas, exportación) no sigue al reloj: no se repinta al reproducir.
+  const t = useSyncExternalStore(tFijo === undefined ? reloj.suscribir : sinReloj, () => tFijo ?? reloj.get().t);
   const est = proyecto.estilos;
-  useFuentes([est.subtitulo, est.titulo]);
+  useFuentes([est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[]);
   const escala = ancho / 1080;
-  const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta);
+  const alto = (ancho * FORMATOS[proyecto.formato].h) / FORMATOS[proyecto.formato].w;
+  const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!solo || (solo === 'titulos') === (p.papel === 'titulo')));
+  const cuerpo = (p: (typeof pistas)[number], c: Clip) => {
+    const e = p.papel === 'titulo' ? est.titulo : (c.estilo ?? est.subtitulo);
+    const local = t - c.start;
+    // Gráficos: siempre por delante de la persona y nunca en la capa del negativo.
+    if (c.grafico) {
+      // Gráficos: siempre delante de la persona. Los emojis en negativo van solo en la capa del
+      // negativo (teñidos como los subtítulos); el resto, nunca en ella.
+      const neg = emojiNegativo(c.grafico);
+      if (capa === 'detras' || (parte === 'negativo') !== neg && parte !== undefined) return null;
+      const color = parte === 'negativo' ? (typeof tinte === 'string' ? tinte : tinte ? c.grafico.acento || '#1E78FF' : '#FFFFFF') : undefined;
+      return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} />;
+    }
+    if (p.papel !== 'titulo' && e.bloques) {
+      if (c.diseno) return <Bloque c={c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;
+      if (capa && (capa === 'delante') !== !!c.delante) return null;
+      return parte === 'negativo' ? null : <PalabraSuelta c={c} e={e} local={local} escala={escala} />;
+    }
+    if (parte === 'negativo') return null;
+    if (capa && (capa === 'delante') !== !!c.delante) return null;
+    const n = Math.floor(local * proyecto.fps + 1e-6);
+    const pop = e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1;
+    const texto = e.animacion?.includes('karaoke') ? <Karaoke c={c} e={e} local={local} /> : <TextoConDestacadas texto={c.texto!} e={e} />;
+    if (e.caja?.franja)
+      return (
+        <div className="texto-en-pantalla franja" style={{ top: `${e.posicionY * 100}%`, width: '100%', background: rgba(e.caja.color, e.caja.opacidad), padding: `${0.31 * e.tamano * escala}px ${((1 - (e.ancho ?? 0.84)) / 2) * 100}%`, ...estiloCss(e, escala), transform: 'translate(-50%, -50%)' }}>
+          <span style={{ display: 'inline-block', transform: `scale(${pop})` }}>{texto}</span>
+        </div>
+      );
+    return (
+      <div className="texto-en-pantalla" style={{ top: `${e.posicionY * 100}%`, width: `${(e.ancho ?? 0.84) * 100}%`, ...estiloCss(e, escala), transform: `translate(-50%, -50%) scale(${pop})` }}>
+        <span
+          style={
+            e.caja
+              ? ({ background: rgba(e.caja.color, e.caja.opacidad), padding: `${0.12}em ${0.38}em`, borderRadius: '0.16em', WebkitBoxDecorationBreak: 'clone', boxDecorationBreak: 'clone' } as React.CSSProperties)
+              : undefined
+          }
+        >
+          {texto}
+        </span>
+      </div>
+    );
+  };
   return (
     <div className="capa-textos">
+      <FiltrosMovimiento />
       {pistas.map((p) => {
-        const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && x.texto);
+        const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && (x.texto || x.grafico));
         if (!c) return null;
-        const e = p.papel === 'titulo' ? est.titulo : est.subtitulo;
-        const local = t - c.start;
-        const n = Math.floor(local * proyecto.fps + 1e-6);
-        const pop = e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1;
+        const el = cuerpo(p, c);
+        if (!el) return null;
         return (
-          <div key={p.id} className="texto-en-pantalla" style={{ top: `${e.posicionY * 100}%`, width: `${(e.ancho ?? 0.84) * 100}%`, ...estiloCss(e, escala), transform: `translate(-50%, -50%) scale(${pop})` }}>
-            <span
-              style={
-                e.caja
-                  ? { background: rgba(e.caja.color, e.caja.opacidad), padding: `${0.12}em ${0.38}em`, borderRadius: '0.16em', WebkitBoxDecorationBreak: 'clone', boxDecorationBreak: 'clone' } as React.CSSProperties
-                  : undefined
-              }
-            >
-              {e.animacion?.includes('karaoke') ? <Karaoke c={c} e={e} local={local} /> : <TextoConDestacadas texto={c.texto!} e={e} />}
-            </span>
+          <div key={p.id} data-clip={c.id} style={{ position: 'absolute', inset: 0, transform: c.x || c.y ? `translate(${(c.x ?? 0) * ancho}px, ${(c.y ?? 0) * alto}px)` : undefined }}>
+            {el}
           </div>
         );
       })}
@@ -130,4 +180,31 @@ export function useAncho<T extends HTMLElement>() {
     return () => ro.disconnect();
   }, []);
   return [ref, w] as const;
+}
+
+/**
+ * Palabras en negativo: 1) en blanco con modo diferencia (enseña el vídeo invertido),
+ * 2) en su tinte con modo color (azul o naranja, con la luz del negativo) y 3) el tinte en
+ * modo trama al 45 % para que no se apague sobre fondos claros. La exportación hace lo mismo.
+ */
+export function CapasNegativo({ ancho, proyectoFijo, tFijo, lado, z = 40 }: { ancho: number; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number; lado?: 'detras' | 'delante'; z?: number }) {
+  const capa = (modo: React.CSSProperties['mixBlendMode'], tinte: boolean | string, opacidad = 1) => (
+    <div style={{ position: 'absolute', inset: 0, zIndex: z, pointerEvents: 'none', mixBlendMode: modo, opacity: opacidad }}>
+      <CapaTextos ancho={ancho} solo="subtitulos" parte="negativo" tinte={tinte} capa={lado} proyectoFijo={proyectoFijo} tFijo={tFijo} />
+    </div>
+  );
+  // Reproduciendo en el visor: el texto en su tinte liso (las 4 mezclas a pantalla completa
+  // bajan la vista previa a ~15 fps en un Mac con gráfica integrada). Parado, al moverte por la
+  // línea de tiempo y en la exportación, el negativo completo.
+  const reproduciendo = useSyncExternalStore(tFijo === undefined ? reloj.suscribir : sinReloj, () => tFijo === undefined && reloj.get().reproduciendo);
+  if (reproduciendo) return capa('normal', true);
+  // Igual que la exportación: invertido → gris → × tinte → trama del tinte al 55 %.
+  return (
+    <>
+      {capa('difference', false)}
+      {capa('saturation', '#808080')}
+      {capa('multiply', true)}
+      {capa('screen', true, 0.55)}
+    </>
+  );
 }

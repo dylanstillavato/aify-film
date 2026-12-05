@@ -17,7 +17,7 @@ export interface Medio {
 export interface Pista {
   id: string;
   tipo: 'video' | 'audio' | 'texto';
-  papel?: 'voz' | 'musica' | 'sfx' | 'subtitulo' | 'titulo';
+  papel?: 'voz' | 'musica' | 'sfx' | 'subtitulo' | 'titulo' | 'grafico';
   nombre: string;
   oculta?: boolean;
   muda?: boolean;
@@ -25,6 +25,14 @@ export interface Pista {
 }
 
 export interface Clip {
+  grafico?: Grafico; // motion graphic (pista de gráficos)
+  anim?: AnimTexto;
+  efecto?: EfectoTexto; // palabra suelta: sombra o resplandor // cómo entra y cómo sale (si no, la de siempre)
+  estilo?: EstiloTexto; // plantilla propia de este tramo de subtítulos (si no, la del proyecto)
+  delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
+  finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
+  desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
+  origen?: 'broll-ia' | 'graficos-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
   id: string;
   medio: string;
   pista: string;
@@ -39,6 +47,38 @@ export interface Clip {
   look?: string;
   texto?: string;
   tiempos?: number[];
+  rot?: number; // 0, 90, 180 o 270 (sentido de las agujas)
+  espejoH?: boolean;
+  espejoV?: boolean;
+  diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
+}
+
+/** Una línea de un bloque: sus `n` palabras siguientes y cómo se ven. */
+/** Sombra o resplandor exterior de un texto (si no, el de siempre). */
+export type EfectoTexto = { tipo: 'ninguno' | 'sombra' | 'resplandor'; color?: string; fuerza?: number };
+
+export interface LineaDiseno {
+  efecto?: EfectoTexto;
+  n: number;
+  tipo: 'pequena' | 'grande' | 'clave';
+  color?: string;
+  color2?: string; // degradado
+  serif?: boolean; // serif en cursiva (la «ibérico» de la referencia)
+  mayus?: boolean;
+  brillo?: boolean;
+  negativo?: boolean; // invierte lo que hay detrás (modo diferencia), sin trazo ni sombra
+  fuente?: string; // familia de la fuente (si no, la del tipo de línea)
+  cursiva?: boolean; // si no se dice, la serif va en cursiva
+  delante?: boolean; // por encima de la silueta de la persona (si no, detrás)
+  peso?: number; // grosor elegido a mano (200 fina … 900 black)
+  unaAUna?: boolean; // palabra a palabra: cada palabra sustituye a la anterior en esa línea
+  tam?: 'pequeno' | 'mediano' | 'grande' | 'enorme' | 'mega'; // tamaño elegido a mano (si no, el del tipo de línea)
+  tono?: 'azul' | 'naranja'; // negativo: el color que debe salir (el de diferencia se calcula con el fondo)
+}
+export interface Diseno {
+  y: number; // arriba del bloque, en fracción del alto
+  alinear?: 'centro' | 'izquierda';
+  lineas: LineaDiseno[];
 }
 
 export interface EstiloTexto {
@@ -49,7 +89,7 @@ export interface EstiloTexto {
   colorDestacado: string | null;
   mayusculas: boolean;
   posicionY: number;
-  caja: { color: string; opacidad: number } | null;
+  caja: { color: string; opacidad: number; franja?: boolean } | null; // franja = a todo el ancho (estilo Snapchat)
   contorno: { color: string; grosor: number } | null;
   sombra: boolean;
   brillo: boolean;
@@ -57,6 +97,17 @@ export interface EstiloTexto {
   duracion?: number;
   negrita?: boolean;
   animacion?: 'ninguna' | 'pop' | 'karaoke' | 'pop-karaoke';
+  cursiva?: boolean;
+  espaciado?: number; // entre letras, en em (-0.03 = más juntas)
+  escalaDestacado?: number; // tamaño de las *destacadas* (1.12 por defecto)
+  sinBroll?: boolean; // subtítulos: no ponerlos mientras se ve un b-roll (V2)
+  bloques?: boolean; // estilo inmobiliaria: frases clave en bloque grande, el resto palabra a palabra pequeño
+  detras?: boolean; // los subtítulos van detrás de la persona (recorte con Vision)
+  sonidos?: boolean; // whoosh al entrar y salir cada bloque
+  negativo?: boolean; // las palabras grandes en negativo del vídeo
+  variado?: boolean; // bloques con variantes: serif en cursiva, mayúsculas (inmobiliaria 1)
+  soloClaves?: boolean; // casi todo palabra a palabra; solo algunas frases clave enormes (en colorDestacado)
+  suelta?: { fuente?: string; peso?: number; escala?: number; y?: number }; // forma de la palabra suelta
 }
 
 export interface Plantilla {
@@ -118,11 +169,14 @@ declare global {
       textoDisponible(): Promise<boolean>;
       textoCache(m: Medio): Promise<Palabra[] | null>;
       transcribir(m: Medio): Promise<Palabra[]>;
+      rellenarTexto(m: Medio, desde: number, hasta: number): Promise<Palabra[]>;
+      brollIA(datos: { candidatos: { id: string; medio: Medio; rot: number }[]; frases: string; duracion: number; formato: string }): Promise<{ planos?: Record<string, string>; brolls?: { plano: string; en: number; dur: number; desde?: number; por?: string }[] }>;
       alProgresoTexto(fn: (d: { clave: string; pct: number }) => void): () => void;
       looks(): Promise<{ nombre: string; ruta: string }[]>;
       elegirLook(): Promise<string | null>;
       proxyLook(id: string, m: Medio, look: string): Promise<boolean>;
       sonidos(): Promise<{ nombre: string; archivos: { nombre: string; ruta: string; url: string }[] }[]>;
+      guardarSonido(nombre: string, datos: ArrayBuffer): Promise<{ ruta: string; url: string }>;
       urlFuente(ruta: string | null): Promise<string | null>;
       proponer(prompt: string): Promise<any>;
       iaDisponible(): Promise<boolean>;
@@ -130,6 +184,25 @@ declare global {
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
       programar(op: any): Promise<{ ok: boolean; post_id?: string; resumen?: string; error?: string | null }>;
       alProgresoAify(fn: (d: { paso: string }) => void): () => void;
+      ordenarElegir(): Promise<string | null>;
+      ordenarBuscar(carpeta: string, op: { dias: number | null; nuevos: boolean }): Promise<{ brutos: { ruta: string; tam: number; mtime: number }[]; yaOrdenados: number }>;
+      ordenarAnalizar(brutos: any[], op: { frases: boolean }): Promise<any[]>;
+      ordenarAgrupar(fichas: any[]): Promise<{ videos: any[]; descartes: any[]; ids: Record<string, string> }>;
+      ordenarCopiar(videos: any[]): Promise<{ dir: string; rutas: string[]; proyecto: string }[]>;
+      ordenarCancelar(): Promise<void>;
+      alProgresoOrden(fn: (d: { fase: string; hecho?: number; total?: number; bytes?: boolean }) => void): () => void;
+      alUsb(fn: (d: { nombre: string; ruta: string }) => void): () => void;
+      leerProyecto(ruta: string): Promise<string>;
+      priorizar(clave: string): Promise<void>;
+      silueta(medio: Medio, rot: number): Promise<{ url: string; w: number; h: number; fps: number; n: number } | null>;
+      fotograma(medio: Medio, t: number): Promise<string | null>;
+      caras(lista: { medio: Medio; in: number; dur: number }[]): Promise<({ fotos: number; conCara: number; area: number; max: number } | null)[]>;
+      alProgresoCaras(fn: (d: { hecho: number; total: number }) => void): () => void;
+      frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;
+      proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;
+      alMini(fn: (d: { ruta: string; url: string }) => void): () => void;
+      hayAutoguardado(): Promise<{ nombre: string; ruta: string | null; guardado: boolean } | null>;
+      abrirEnFinder(ruta: string): Promise<string>;
     };
     film: {
       elegirMedios(): Promise<string[]>;
@@ -151,3 +224,24 @@ declare global {
     };
   }
 }
+
+export type TipoGrafico =
+  | 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular' // los primeros (ya no salen en el catálogo)
+  | 'emoji'
+  | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
+/** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
+export interface Grafico {
+  tipo: TipoGrafico;
+  datos: Record<string, string>;
+  escala?: number;
+  y?: number;
+  fuente?: string; // si no, la suya (serif o palo seco)
+  color?: string; // color del texto
+  acento?: string; // punto final de la gráfica, palabra destacada del titular, destellos
+  fondo?: string; // tarjeta de la gráfica o del comentario
+}
+
+export type Entrada = 'desliza' | 'fundido' | 'pop' | 'sube' | 'baja' | 'zoom' | 'golpe';
+export type Salida = 'lados' | 'fundido' | 'sube' | 'baja' | 'encoge' | 'zoom' | 'corte';
+/** Animación de un subtítulo: cada palabra entra cuando se dice; el bloque sale al final. */
+export type AnimTexto = { entra?: Entrada; sale?: Salida; tEntra?: number; tSale?: number };

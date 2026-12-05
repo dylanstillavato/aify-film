@@ -8,6 +8,7 @@ import type { EstadoMedio, Palabra, Proyecto } from './tipos';
 export type Herramienta = 'seleccion' | 'cuchilla';
 
 export interface Estado {
+  pantalla: 'inicio' | 'editor';
   proyecto: Proyecto;
   seleccion: string[];
   herramienta: Herramienta;
@@ -45,6 +46,7 @@ export const almacen = crearAlmacen<Estado>({
   ruta: null,
   guardado: true,
   exportando: false,
+  pantalla: 'inicio',
 });
 
 export function useEstado<S>(sel: (e: Estado) => S): S {
@@ -64,6 +66,16 @@ export function cambiar(fn: (p: Proyecto) => Proyecto, extra: Partial<Estado> = 
   if (pasado.length > 300) pasado.shift();
   futuro = [];
   almacen.set((e) => ({ ...e, ...extra, proyecto: despues, guardado: false }));
+}
+
+/** Para arrastres: un paso de deshacer al empezar y luego cambios sin paso. */
+export function marcarPaso() {
+  pasado.push(almacen.get().proyecto);
+  if (pasado.length > 300) pasado.shift();
+  futuro = [];
+}
+export function cambiarSinPaso(fn: (p: Proyecto) => Proyecto) {
+  almacen.set((e) => ({ ...e, proyecto: fn(e.proyecto), guardado: false }));
 }
 
 export function ajustar(extra: Partial<Estado>) {
@@ -104,11 +116,16 @@ export function irA(t: number) {
   reloj.set((r) => ({ ...r, t: Math.max(0, t) }));
 }
 export function reproducir(si?: boolean) {
+  if (vistaMedio.get()) vistaMedio.set(null); // al reproducir, se vuelve al montaje
   reloj.set((r) => ({ ...r, reproduciendo: si ?? !r.reproduciendo }));
 }
 
 // ── Transcripciones (por clave de medio) y su progreso ────────────
 export const textos = crearAlmacen<Record<string, Palabra[]>>({});
+/** Medio que se está mirando en el visor (clic en Medios); null = el montaje. */
+export const vistaMedio = crearAlmacen<string | null>(null);
+/** Palabras seleccionadas de un bloque (en el visor o en su mini línea): se mueven juntas. */
+export const palabrasSel = crearAlmacen<{ clip: string; idx: number[] }>({ clip: '', idx: [] });
 export const progresoTexto = crearAlmacen<Record<string, number>>({});
 export function useTextos() {
   return useSyncExternalStore(textos.suscribir, textos.get);
@@ -130,7 +147,7 @@ export const ia = crearAlmacen<{ propuestas: Propuestas | null; pensando: boolea
   propuestas: null,
   pensando: false,
   error: null,
-  auto: true,
+  auto: false, // la IA automática gasta: se enciende en el panel de IA
   firma: '',
 });
 export function useIa() {

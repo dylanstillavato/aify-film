@@ -1,0 +1,114 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  borrarSeleccion,
+  copiarAjustes,
+  cortarEnCabezal,
+  desenlazar,
+  hayAjustesCopiados,
+  pegarAjustes,
+  restablecerEncuadre,
+  rotarSeleccion,
+  seleccionarMismoBruto,
+  seleccionarTodo,
+  silenciarSeleccion,
+  voltearSeleccion,
+  editarSeleccion,
+  moverCapa,
+  unirSubtitulos,
+  insertarJunto,
+} from '../acciones';
+import { almacen } from '../estado';
+
+type Item = { t: string; atajo?: string; fn: () => void; off?: boolean } | '-';
+
+/** Menú del clic derecho (o control + clic) sobre los clips de la línea de tiempo. */
+export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista: string; cerrar: () => void }) {
+  const caja = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ x, y });
+  const e = almacen.get();
+  const p = e.proyecto;
+  const sel = p.clips.filter((c) => e.seleccion.includes(c.id));
+  const hayVideo = sel.some((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'video');
+  const hayAudio = sel.some((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'audio');
+  const n = sel.length;
+  const nTexto = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'texto').length;
+
+  useLayoutEffect(() => {
+    const r = caja.current!.getBoundingClientRect();
+    setPos({ x: Math.min(x, window.innerWidth - r.width - 8), y: Math.min(y, window.innerHeight - r.height - 8) });
+  }, [x, y]);
+  useEffect(() => {
+    const fuera = (ev: Event) => !caja.current?.contains(ev.target as Node) && cerrar();
+    const tecla = (ev: KeyboardEvent) => ev.key === 'Escape' && cerrar();
+    window.addEventListener('pointerdown', fuera, true);
+    window.addEventListener('keydown', tecla);
+    window.addEventListener('blur', cerrar);
+    return () => {
+      window.removeEventListener('pointerdown', fuera, true);
+      window.removeEventListener('keydown', tecla);
+      window.removeEventListener('blur', cerrar);
+    };
+  }, [cerrar]);
+
+  const items: Item[] = [
+    ...(hayVideo
+      ? ([
+          { t: 'Rotar a la izquierda', atajo: '⌥⌘←', fn: () => rotarSeleccion(-90) },
+          { t: 'Rotar a la derecha', atajo: '⌥⌘→', fn: () => rotarSeleccion(90) },
+          { t: 'Voltear en horizontal', fn: () => voltearSeleccion('H') },
+          { t: 'Voltear en vertical', fn: () => voltearSeleccion('V') },
+          { t: 'Llenar el lienzo (zoom 100 %)', fn: () => editarSeleccion({ escala: 1, x: 0, y: 0 }) },
+          { t: 'Restablecer encuadre y giro', fn: restablecerEncuadre },
+          '-',
+          { t: 'Traer adelante (capa de arriba)', fn: () => moverCapa(-1) },
+          { t: 'Enviar atrás (capa de abajo)', fn: () => moverCapa(1) },
+          '-',
+        ] as Item[])
+      : []),
+    ...(nTexto >= 2 ? ([{ t: `Unir ${nTexto} subtítulos en uno`, atajo: '⌘J', fn: unirSubtitulos }, '-'] as Item[]) : []),
+    ...(nTexto === 1 && n === 1
+      ? ([
+          { t: 'Añadir subtítulo antes', fn: () => insertarJunto(sel[0].id, -1) },
+          { t: 'Añadir subtítulo después', fn: () => insertarJunto(sel[0].id, 1) },
+          '-',
+        ] as Item[])
+      : []),
+    { t: 'Copiar ajustes', atajo: '⌥⌘C', fn: copiarAjustes, off: n !== 1 },
+    { t: n > 1 ? `Pegar ajustes en ${n} clips` : 'Pegar ajustes', atajo: '⌥⌘V', fn: pegarAjustes, off: !hayAjustesCopiados() },
+    '-',
+    ...(hayAudio ? ([{ t: 'Silenciar / devolver el sonido', fn: silenciarSeleccion }] as Item[]) : []),
+    { t: 'Desenlazar vídeo y audio', fn: desenlazar, off: !sel.some((c) => c.enlace) },
+    { t: 'Cortar en el cabezal', atajo: '⌘B', fn: cortarEnCabezal },
+    '-',
+    { t: 'Seleccionar todo lo de esta pista', fn: () => seleccionarTodo(pista) },
+    { t: 'Seleccionar los clips del mismo bruto', fn: seleccionarMismoBruto },
+    { t: 'Seleccionar todo', atajo: '⌘A', fn: () => seleccionarTodo() },
+    '-',
+    { t: n > 1 ? `Borrar ${n} clips` : 'Borrar', atajo: '⌫', fn: () => borrarSeleccion(false) },
+    { t: 'Borrar y cerrar el hueco', atajo: '⇧⌫', fn: () => borrarSeleccion(true) },
+  ];
+
+  return (
+    <div className="menu-clip" ref={caja} style={{ left: pos.x, top: pos.y }} role="menu" onContextMenu={(ev) => ev.preventDefault()}>
+      {n > 1 && <div className="menu-cabecera">{n} clips seleccionados</div>}
+      {items.map((it, i) =>
+        it === '-' ? (
+          <div key={i} className="menu-sep" />
+        ) : (
+          <button
+            key={i}
+            role="menuitem"
+            disabled={it.off}
+            onClick={() => {
+              it.fn();
+              cerrar();
+            }}
+          >
+            <span>{it.t}</span>
+            {it.atajo && <span className="tenue">{it.atajo}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
+}

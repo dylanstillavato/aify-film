@@ -1,9 +1,12 @@
+import { FORMATOS } from '../shared/modelo.mjs';
 // Motor de la vista previa.
 //
 // Cada pista tiene dos reproductores: el del clip activo y el del siguiente, ya cargado
 // y parado en su primer fotograma, para que el corte sea limpio incluso en los jump cuts
-// del mismo archivo. El reloj manda; los vídeos le siguen y, si se desvían más de
-// 0,15 s, se recolocan. Si el activo aún no puede reproducir, el reloj espera.
+// del mismo archivo. Mientras suena, manda el SONIDO de la voz: el reloj lee su tiempo y
+// el resto (vídeos, música) le sigue; así el audio nunca se recoloca ni se corta aunque el
+// Mac vaya cargado. Sin voz bajo el cabezal manda el reloj. Si el activo aún no puede
+// reproducir al arrancar, el reloj espera.
 
 import { fin } from '../shared/modelo.mjs';
 import type { Clip, EstadoMedio, Proyecto } from './tipos';
@@ -17,6 +20,8 @@ interface Ranura {
 
 class MotorPista {
   ranuras: Ranura[];
+  /** Tiempo del montaje según el sonido de esta pista (si es la maestra y está sonando). */
+  tiempoMaestro: number | null = null;
   img: HTMLImageElement | null = null;
   constructor(
     public pistaId: string,
@@ -66,7 +71,9 @@ class MotorPista {
   }
 
   /** Devuelve false si el activo no está listo para reproducir (el reloj espera). */
-  actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean, ganancia = 1): boolean {
+  actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean, ganancia = 1, maestra = false): boolean {
+    this.tiempoMaestro = null;
+    const asp = FORMATOS[p.formato].w / FORMATOS[p.formato].h;
     const clips = p.clips.filter((c) => c.pista === this.pistaId).sort((a, b) => a.start - b.start);
     const activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
     const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
@@ -80,7 +87,7 @@ class MotorPista {
       if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
         if (this.img.src !== url(activo)) this.img.src = url(activo)!;
         this.img.style.opacity = '1';
-        this.img.style.transform = transformar(activo);
+        colocarMedio(this.img, activo, asp);
       } else this.img.style.opacity = '0';
     }
 
@@ -91,12 +98,17 @@ class MotorPista {
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
       const el = rActivo.el;
-      if (el.readyState < 3 || el.seeking) listo = false;
+      if (el.readyState < 2 || el.seeking) listo = false;
       if (reproduciendo) {
+        const desvio = Math.abs(el.currentTime - esperado);
         if (el.paused) {
-          if (Math.abs(el.currentTime - esperado) > 0.05) this.buscar(rActivo, esperado);
+          if (desvio > 0.05) this.buscar(rActivo, esperado);
           el.play().catch(() => {});
-        } else if (Math.abs(el.currentTime - esperado) > 0.15) this.buscar(rActivo, esperado);
+        } else if (maestra) {
+          // La maestra no se recoloca (eso es lo que cortaba el sonido); solo si has saltado a otro sitio.
+          if (desvio > 0.6) this.buscar(rActivo, esperado);
+          else if (!el.seeking && el.readyState >= 2) this.tiempoMaestro = activo!.start + (el.currentTime - activo!.in);
+        } else if (desvio > (this.esVideo ? 0.2 : 0.3)) this.buscar(rActivo, esperado);
       } else {
         if (!el.paused) el.pause();
         if (Math.abs(el.currentTime - esperado) > 1 / (2 * p.fps)) this.buscar(rActivo, esperado);
@@ -104,7 +116,7 @@ class MotorPista {
       if (this.esVideo) {
         const v = el as HTMLVideoElement;
         v.style.opacity = oculta ? '0' : '1';
-        v.style.transform = transformar(activo!);
+        colocarMedio(v, activo!, asp);
       } else {
         el.muted = muda;
         el.volume = Math.max(0, Math.min(1, (activo!.volumen ?? 1) * ganancia));
@@ -132,12 +144,30 @@ class MotorPista {
   }
 }
 
-export function transformar(c: Clip) {
-  return `translate(${(c.x ?? 0) * 100}%, ${(c.y ?? 0) * 100}%) scale(${c.escala ?? 1})`;
+/**
+ * Coloca el medio en el lienzo: llena el lienzo (como la exportación), con su zoom, posición,
+ * giro y volteos. `asp` = ancho/alto del lienzo. Girado 90°, la caja del medio es la del
+ * lienzo con lados intercambiados y luego se gira, así sigue llenándolo.
+ */
+export function colocarMedio(el: HTMLElement, c: Clip, asp: number) {
+  const r = (((c.rot ?? 0) % 360) + 360) % 360;
+  const lado = r === 90 || r === 270;
+  const w = lado ? 100 / asp : 100; // % del ancho del lienzo
+  const h = lado ? 100 * asp : 100; // % del alto del lienzo
+  el.style.width = `${w}%`;
+  el.style.height = `${h}%`;
+  el.style.left = `${(100 - w) / 2}%`;
+  el.style.top = `${(100 - h) / 2}%`;
+  // translate en % de la propia caja: se pasa a % del lienzo.
+  const tx = ((c.x ?? 0) * 100 * 100) / w;
+  const ty = ((c.y ?? 0) * 100 * 100) / h;
+  el.style.transform = `translate(${tx}%, ${ty}%) rotate(${r}deg) scale(${(c.espejoH ? -1 : 1) * (c.escala ?? 1)}, ${(c.espejoV ? -1 : 1) * (c.escala ?? 1)})`;
 }
 
 export class Motor {
   private pistas = new Map<string, MotorPista>();
+  /** Tiempo que marca el sonido maestro en este fotograma (null = manda el reloj). */
+  tiempoMaestro: number | null = null;
   constructor(private capas: (pistaId: string) => HTMLElement | null) {}
 
   actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean): boolean {
@@ -149,6 +179,11 @@ export class Motor {
       }
     }
     let listo = true;
+    // Pista maestra: la primera de voz con un clip sonando bajo el cabezal (si no, la primera de audio).
+    const activaEn = (id: string) => p.clips.some((c) => c.pista === id && c.medio && t >= c.start && t < fin(c));
+    const audios = p.pistas.filter((x) => x.tipo === 'audio');
+    const maestra = (audios.find((x) => x.papel === 'voz' && activaEn(x.id)) || audios.find((x) => activaEn(x.id)))?.id ?? null;
+    this.tiempoMaestro = null;
     // Música por debajo de la voz (como el ducking de la exportación).
     const vozActiva =
       p.ducking !== false &&
@@ -161,7 +196,10 @@ export class Motor {
         this.pistas.set(pista.id, mp);
       }
       const ganancia = pista.papel === 'musica' && vozActiva ? 0.32 : 1;
-      if (!mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !!pista.muda, ganancia)) listo = false;
+      // El vídeo que tarda en cargar no frena al sonido: solo cuenta para arrancar si no hay maestra.
+      const ok = mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !!pista.muda, ganancia, pista.id === maestra);
+      if (!ok && (!maestra || pista.id === maestra)) listo = false;
+      if (pista.id === maestra) this.tiempoMaestro = mp.tiempoMaestro;
     }
     return listo;
   }

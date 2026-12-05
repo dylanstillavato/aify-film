@@ -1,6 +1,10 @@
+import { ajustar, almacen } from '../estado';
+import { EditorBloque, EditorEfecto, efectoEnTodos, EntradaSalida } from './EditorBloque';
+import { EditorGrafico } from './PanelGraficos';
+import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { useEffect, useState } from 'react';
-import { desenlazar, editarClip, ponerLook } from '../acciones';
+import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, editarGrafico, borrarSeleccion } from '../acciones';
 import { cambiar, useEstado, useMedios } from '../estado';
 import type { Clip, Formato } from '../tipos';
 
@@ -24,7 +28,7 @@ export function Inspector() {
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
-  if (clip && pista?.tipo === 'texto') return <InspectorTexto id={clip.id} texto={clip.texto || ''} dur={clip.dur} rol={pista.papel === 'titulo' ? 'Título' : 'Subtítulo'} />;
+  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : pista.papel === 'grafico' ? 'Gráfico' : 'Subtítulo'} bloques={pista.papel === 'subtitulo' && !!proyecto.estilos.subtitulo.bloques} />;
   if (!clip || !medio || !pista) {
     return (
       <div className="panel inspector">
@@ -57,19 +61,20 @@ export function Inspector() {
             </select>
           </label>
           <p className="ayuda">
-            Selecciona un clip para cambiar su encuadre o su volumen.
+            Selecciona un clip para cambiar su encuadre o su volumen. Arrastra en una zona vacía de la línea de tiempo o pulsa ⌘A para seleccionar varios: lo que cambies se aplica a todos. Clic derecho (o control + clic) en un clip para rotar, voltear, copiar y pegar ajustes.
             <br />
             <br />
             <b>Atajos</b>
             <br />
-            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · Alt al arrastrar = solo ese clip, sin su enlazado
+            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · Alt al arrastrar = solo ese clip, sin su enlazado
           </p>
         </div>
       </div>
     );
   }
 
-  const ed = (c: Partial<Clip>, enl = false) => editarClip(clip.id, c, enl);
+  // Con varios clips seleccionados, el cambio va a todos los de ese tipo (el mismo edit en todos).
+  const ed = (c: Partial<Clip>) => editarSeleccion(c, pista.tipo as 'video' | 'audio');
   return (
     <div className="panel inspector">
       <div className="panel-titulo">
@@ -77,6 +82,7 @@ export function Inspector() {
         <span className="tenue">{pista.nombre}</span>
       </div>
       <div className="inspector-cuerpo">
+          {medio.tipo === 'video' && <GaleriaSubtitulos />}
         <div className="dato">
           <b>{medio.nombre}</b>
         </div>
@@ -87,7 +93,19 @@ export function Inspector() {
         </div>
         {pista.tipo === 'video' && (
           <>
-            <h4>Encuadre</h4>
+            <h4>Encuadre{clips.length > 1 ? ` · ${clips.filter((c) => c.pista === clip.pista || proyecto.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length} clips` : ''}</h4>
+            <div className="fila-giro">
+              <button className="boton-sec" onClick={() => rotarSeleccion(-90)} title="Rotar a la izquierda (⌥⌘←)">
+                ↺ Izquierda
+              </button>
+              <button className="boton-sec" onClick={() => rotarSeleccion(90)} title="Rotar a la derecha (⌥⌘→)">
+                ↻ Derecha
+              </button>
+              <button className="boton-sec" onClick={() => voltearSeleccion('H')} title="Voltear en horizontal">
+                ⇋
+              </button>
+              <span className="tenue mini">{clip.rot ? `${clip.rot}°` : ''}</span>
+            </div>
             <Deslizador etiqueta="Zoom" valor={clip.escala ?? 1} min={0.3} max={4} paso={0.01} reiniciar={1} mostrar={(v) => `${Math.round(v * 100)}%`} onChange={(v) => ed({ escala: v })} />
             <Deslizador etiqueta="Horizontal" valor={clip.x ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ x: v })} />
             <Deslizador etiqueta="Vertical" valor={clip.y ?? 0} min={-1} max={1} paso={0.005} reiniciar={0} mostrar={(v) => `${Math.round(v * 100)}`} onChange={(v) => ed({ y: v })} />
@@ -112,16 +130,70 @@ export function Inspector() {
   );
 }
 
-function InspectorTexto({ id, texto, dur, rol }: { id: string; texto: string; dur: number; rol: string }) {
+function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloques: boolean }) {
+  const { id, dur } = clip;
+  const texto = clip.texto || '';
   return (
     <div className="panel inspector">
       <div className="panel-titulo">
         <span>{rol}</span>
         <span className="tenue">{dur.toFixed(2)} s</span>
+        <button className="boton-enlace" title="Deja de editar este texto y vuelve a la transcripción" onClick={() => ajustar({ seleccion: [] })}>
+          Transcripción
+        </button>
       </div>
       <div className="inspector-cuerpo">
-        <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarClip(id, { texto: e.target.value })} />
-        <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>
+        {clip.grafico && (
+          <>
+            <EditorGrafico c={clip} editar={(cambios) => editarGrafico(id, cambios)} />
+            <div className="fila-botones">
+              <button className="boton-sec" onClick={() => borrarSeleccion(false)}>
+                Borrar este gráfico
+              </button>
+            </div>
+          </>
+        )}
+        {!clip.grafico && (<>
+        {/* Bloque: se edita parte a parte abajo (texto, tiempos, delante). Lo demás, aquí. */}
+        {!clip.diseno && <textarea className="texto-clip" rows={4} value={texto} onChange={(e) => editarTexto(id, e.target.value)} />}
+        {bloques && !clip.diseno && !!almacen.get().proyecto.estilos.subtitulo.detras && (
+          <label className="casilla" title="Este texto por encima de la silueta en vez de detrás">
+            <input type="checkbox" checked={!!clip.delante} onChange={(e) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, delante: e.target.checked || undefined } : x)) }))} />{' '}
+            Delante de la persona
+          </label>
+        )}
+        {bloques && !clip.diseno && rol === 'Subtítulo' && <EntradaSalida c={clip} />}
+        {bloques && !clip.diseno && rol === 'Subtítulo' && (
+          <>
+            <h4 className="seccion-editor">Sombra y resplandor</h4>
+            <EditorEfecto
+              valor={clip.efecto}
+              poner={(efecto) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, efecto } : x)) }))}
+              enTodos={() => efectoEnTodos(clip, clip.efecto)}
+            />
+          </>
+        )}
+        {bloques ? <EditorBloque c={clip} /> : <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>}
+        <div className="fila-botones">
+          <button className="boton-sec" title="Añade un subtítulo nuevo justo antes de este (sin borrar nada)" onClick={() => insertarJunto(id, -1)}>
+            + Añadir antes
+          </button>
+          <button className="boton-sec" title="Añade un subtítulo nuevo justo después de este (sin borrar nada)" onClick={() => insertarJunto(id, 1)}>
+            + Añadir después
+          </button>
+        </div>
+        {rol === 'Subtítulo' && <GaleriaSubtitulos />}
+        {rol === 'Subtítulo' && (
+          <div className="fila-botones">
+            <button className="boton-sec" onClick={() => borrarSubtitulos(almacen.get().seleccion.length > 1 ? almacen.get().seleccion : [id])}>
+              {almacen.get().seleccion.length > 1 ? `Borrar ${almacen.get().seleccion.length} subtítulos` : 'Borrar este subtítulo'}
+            </button>
+            <button className="boton-sec" onClick={() => borrarSubtitulos()}>
+              Borrar todos
+            </button>
+          </div>
+        )}
+        </>)}
       </div>
     </div>
   );
