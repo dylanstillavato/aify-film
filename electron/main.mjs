@@ -12,6 +12,7 @@ import { exportar, leerLook } from './exportar.mjs';
 import { crearTrozos } from './trozos.mjs';
 import * as higgsfield from './higgsfield.mjs';
 import * as byteplus from './byteplus.mjs';
+import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { analizar, carasEnTramo, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, tiraBroll } from './medios.mjs';
@@ -137,6 +138,7 @@ function destinos() {
 
 async function prepararMedio(id, medio) {
   const avisar = (cambios) => enviar('medio:progreso', { id, ...cambios });
+  if (medio.vozLimpia && fs.existsSync(medio.vozLimpia)) avisar({ urlVoz: servidor.url(medio.vozLimpia) });
   try {
     if (medio.tipo === 'video') {
       const t = tira(medio).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } }));
@@ -687,6 +689,18 @@ ipcMain.handle('ia:proponer', async (_e, prompt) => {
   propuestaEnCurso?.kill('SIGTERM'); // solo vale la última (el montaje ha cambiado)
   return proponer(prompt, { alHijo: (h) => (propuestaEnCurso = h) });
 });
+// ── Audio de la voz: igualar volumen y limpiar con IA ──
+ipcMain.handle('audio:sonoridad', async (_e, ruta, desde, dur) => sonoridad(ruta, desde, dur).catch(() => null));
+ipcMain.handle('audio:hayIA', async () => !!deepFilter());
+ipcMain.handle('audio:limpiar', async (_e, medio, rutaProyecto) => {
+  try {
+    const r = await limpiarVoz(medio, rutaProyecto);
+    return { ...r, url: servidor.url(r.ruta) };
+  } catch (e) {
+    return { error: String(e.message || e).slice(0, 300) };
+  }
+});
+
 // ── Vídeo con IA: BytePlus (pagas lo que usas, con tu clave) o Higgsfield (créditos de tu plan) ──
 let genActual = null;
 ipcMain.handle('gen:estado', async () => ({

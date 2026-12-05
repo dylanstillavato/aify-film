@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('film2', {
   genCancelar: () => ipcRenderer.invoke('gen:cancelar'),
   genCuenta: (proveedor) => ipcRenderer.invoke('gen:cuenta', proveedor),
   genClave: (k) => ipcRenderer.invoke('gen:clave', k),
+  sonoridad: (ruta, desde, dur) => ipcRenderer.invoke('audio:sonoridad', ruta, desde, dur),
+  limpiarVoz: (medio, rutaProyecto) => ipcRenderer.invoke('audio:limpiar', medio, rutaProyecto),
   plantillas: () => ipcRenderer.invoke('plantillas:listar'),
   guardarPlantilla: (id, cambios) => ipcRenderer.invoke('plantillas:guardar', id, cambios),
   clientesAify: () => ipcRenderer.invoke('aify:clientes'),

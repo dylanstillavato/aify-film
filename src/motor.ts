@@ -78,7 +78,8 @@ class MotorPista {
     const activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
     const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
     // Con color: el proxy con el look aplicado, en cuanto está listo.
-    const url = (c: Clip | null) => (c ? (c.look && med[c.medio]?.lookUrl?.[c.look]) || med[c.medio]?.urlProxy : undefined);
+    const url = (c: Clip | null) =>
+      c ? (!this.esVideo && p.medios[c.medio]?.vozLimpia && med[c.medio]?.urlVoz) || (c.look && med[c.medio]?.lookUrl?.[c.look]) || med[c.medio]?.urlProxy : undefined;
     const tipoActivo = activo ? p.medios[activo.medio]?.tipo : null;
     let listo = true;
 

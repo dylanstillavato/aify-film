@@ -1784,3 +1784,74 @@ export async function guardarEnPlantilla(id: string) {
   };
   return window.film2.guardarPlantilla(id, cambios);
 }
+
+// ── Audio de la voz ──────────────────────────────────────────────
+const pistasVoz = (p: Proyecto) => new Set(p.pistas.filter((t) => t.tipo === 'audio' && (t.papel === 'voz' || /voz/i.test(t.nombre || ''))).map((t) => t.id));
+const clipsVoz = (p: Proyecto) => p.clips.filter((c) => pistasVoz(p).has(c.pista) && c.medio && p.medios[c.medio] && p.medios[c.medio].tipo !== 'imagen' && p.medios[c.medio].audio);
+
+/**
+ * Igualar volumen: mide cada clip de voz (LUFS) y le pone el volumen para que todos suenen igual.
+ * El nivel común es el del clip típico (la mediana), sin bajar más de 6 dB por un clip muy flojo;
+ * al exportar, el vídeo entero sale a −14 LUFS.
+ */
+export async function igualarVolumen(alProgreso?: (hecho: number, total: number) => void) {
+  const p = proy();
+  const clips = clipsVoz(p).filter((c) => !c.claves?.volumen?.length);
+  if (!clips.length) return { ok: false, motivo: 'No hay clips con sonido en la pista de voz.' };
+  const medidas = new Map<string, number>();
+  for (const [i, c] of clips.entries()) {
+    alProgreso?.(i, clips.length);
+    const m = p.medios[c.medio];
+    const ruta = m.vozLimpia || m.ruta;
+    // Los clips muy cortos se miden con un poco de margen: loudnorm necesita algo de audio.
+    const extra = Math.max(0, (1.5 - c.dur) / 2);
+    const desde = Math.max(0, c.in - extra);
+    const dur = Math.min(m.duracion - desde, c.dur + 2 * extra);
+    const lufs = await window.film2.sonoridad(ruta, desde, dur);
+    if (lufs != null) medidas.set(c.id, lufs);
+  }
+  if (!medidas.size) return { ok: false, motivo: 'No he podido medir el sonido de los clips de voz.' };
+  const orden = [...medidas.values()].sort((a, b) => a - b);
+  const mediana = orden[Math.floor(orden.length / 2)];
+  const objetivo = Math.max(orden[0], mediana - 6);
+  cambiar((q) => ({
+    ...q,
+    clips: q.clips.map((c) => {
+      const l = medidas.get(c.id);
+      if (l == null) return c;
+      const db = Math.max(-12, Math.min(6, objetivo - l));
+      return { ...c, volumen: Math.round(Math.pow(10, db / 20) * 100) / 100 };
+    }),
+  }));
+  const diferencia = orden[orden.length - 1] - orden[0];
+  return { ok: true, clips: medidas.size, diferencia: Math.round(diferencia * 10) / 10 };
+}
+
+/**
+ * Mejorar voz con IA: DeepFilterNet quita ruido, viento y eco de cada bruto con voz.
+ * El bruto no se toca: la voz limpia va aparte y la usan la vista previa y la exportación.
+ * Si ya está todo limpio, vuelve a la voz original (también con ⌘Z).
+ */
+export async function mejorarVoz(alProgreso?: (hecho: number, total: number) => void) {
+  const p = proy();
+  const ids = [...new Set(clipsVoz(p).map((c) => c.medio))];
+  if (!ids.length) return { ok: false, motivo: 'No hay clips con sonido en la pista de voz.' };
+  if (ids.every((id) => p.medios[id].vozLimpia)) {
+    cambiar((q) => ({ ...q, medios: Object.fromEntries(Object.entries(q.medios).map(([id, m]) => [id, ids.includes(id) ? { ...m, vozLimpia: undefined } : m])) }));
+    return { ok: true, quitada: true, n: ids.length };
+  }
+  const hechos: Record<string, string> = {};
+  let ia = true;
+  for (const [i, id] of ids.entries()) {
+    alProgreso?.(i, ids.length);
+    const m = proy().medios[id];
+    if (!m) continue;
+    const r = await window.film2.limpiarVoz(m, almacen.get().ruta);
+    if (r.error || !r.ruta) return { ok: false, motivo: `No se pudo limpiar ${m.nombre}: ${r.error || 'sin resultado'}` };
+    hechos[id] = r.ruta;
+    ia &&= !!r.ia;
+    medios.set((s) => ({ ...s, [id]: { ...s[id], urlVoz: r.url } }));
+  }
+  cambiar((q) => ({ ...q, medios: Object.fromEntries(Object.entries(q.medios).map(([id, m]) => [id, hechos[id] ? { ...m, vozLimpia: hechos[id] } : m])) }));
+  return { ok: true, n: Object.keys(hechos).length, ia };
+}

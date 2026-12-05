@@ -12,6 +12,8 @@ export interface Medio {
   codec: string;
   log: boolean;
   clave: string;
+  /** Voz limpiada con IA (WAV aparte): la usan las pistas de audio en la vista previa y al exportar. */
+  vozLimpia?: string;
 }
 
 export interface Pista {
@@ -181,6 +183,7 @@ export interface EstadoMedio {
   error?: string;
   lookUrl?: Record<string, string>;
   lookPct?: Record<string, number>;
+  urlVoz?: string;
 }
 
 export interface Destino {
@@ -213,6 +216,8 @@ declare global {
       genCancelar(): Promise<void>;
       genCuenta(proveedor?: Proveedor): Promise<void>;
       genClave(k: string): Promise<boolean>;
+      sonoridad(ruta: string, desde: number, dur: number): Promise<number | null>;
+      limpiarVoz(m: Medio, rutaProyecto: string | null): Promise<{ ruta?: string; url?: string; ia?: boolean; error?: string }>;
       plantillas(): Promise<{ global: string[]; plantillas: Plantilla[] }>;
       guardarPlantilla(id: string, cambios: Partial<Plantilla>): Promise<{ ok: boolean; copia: string }>;
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
