@@ -1891,3 +1891,20 @@ html.captura #raiz {
 .fila-sfx:hover {
   background: #ffffff10;
 }
+
+.paletas-difuso {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.paletas-difuso button {
+  aspect-ratio: 1;
+  border-radius: 30%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.paletas-difuso button.activo {
+  border-color: #fff;
+}

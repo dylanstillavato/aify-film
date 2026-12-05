@@ -19,7 +19,7 @@ type DefGrafico = { nombre: string; dur: number; y: number; datos: Record<string
 const obj = (nombre: string, texto: string): DefGrafico => ({ nombre, dur: 2.5, y: 0.3, datos: { texto }, campos: [['texto', 'Texto debajo (opcional)']], objeto: true, antiguo: true });
 /** Cómo es cada tipo. Los `antiguo` siguen funcionando en los vídeos pero ya no salen en el catálogo. */
 export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
-  emoji: { nombre: 'Emoji', dur: 2, y: 0.3, datos: { emoji: '🔍', texto: '', unicolor: '' }, campos: [['emoji', 'Emoji'], ['texto', 'Texto debajo (opcional)']], objeto: true },
+  emoji: { nombre: 'Emoji', dur: 2, y: 0.3, datos: { emoji: '🔍', texto: '', unicolor: '' }, campos: [['emoji', 'Emoji o letra'], ['texto', 'Texto debajo (opcional)']], objeto: true },
   lupa: obj('Lupa', ''),
   portatil: obj('Portátil', ''),
   movil: obj('Móvil', ''),

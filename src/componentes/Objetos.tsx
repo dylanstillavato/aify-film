@@ -380,6 +380,19 @@ export const acentoObjeto = (tipo: string) => DIBUJOS[tipo]?.acento || '#1E78FF'
 
 /** Un objeto animado con su entrada, su flotar, su salida y el texto (opcional) debajo. */
 /** ¿Emoji en negativo? (va en la capa del negativo, como los subtítulos en negativo). */
+/** Paletas del estilo «Difuminado» (azulejo con degradado y el icono o la letra desenfocados). */
+export const PALETAS_DIFUSO: Record<string, { nombre: string; arriba: string; abajo: string; icono: string }> = {
+  fuego: { nombre: 'Fuego', arriba: '#3a0516', abajo: '#FF6A1F', icono: '#14000a' },
+  lima: { nombre: 'Lima', arriba: '#E9FF3A', abajo: '#A8F03A', icono: '#7B2CFF' },
+  bosque: { nombre: 'Bosque', arriba: '#06210f', abajo: '#0c3a1a', icono: '#5BF08A' },
+  hielo: { nombre: 'Hielo', arriba: '#5ED8FF', abajo: '#3FB8F0', icono: '#FF4FD8' },
+  orquidea: { nombre: 'Orquídea', arriba: '#F58BEA', abajo: '#9B3FD6', icono: '#12001c' },
+  noche: { nombre: 'Noche', arriba: '#0a1240', abajo: '#2436b8', icono: '#86D4FF' },
+  aurora: { nombre: 'Aurora', arriba: '#FF0A78', abajo: '#6B5BFF', icono: '#FFFFFF' },
+  neon: { nombre: 'Neón', arriba: '#020c03', abajo: '#05170a', icono: '#59F21A' },
+  rubi: { nombre: 'Rubí', arriba: '#1c0009', abajo: '#3d0016', icono: '#FF3B6B' },
+};
+
 export const emojiNegativo = (g?: Grafico) => g?.tipo === 'emoji' && g.datos.unicolor === 'neg';
 
 export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number; dur: number; k: number; tinte?: string }) {
@@ -391,6 +404,7 @@ export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number;
   // Negativo: silueta (el color lo pone la capa del negativo con `tinte`; suelto, su color).
   const neg = esEmoji && g.datos.unicolor === 'neg';
   const unicolor = esEmoji && (g.datos.unicolor === 'si' || neg);
+  const difuso = esEmoji && g.datos.unicolor === 'difuso';
   const ac = tinte || g.acento || (esEmoji ? (neg ? '#1E78FF' : unicolor ? '#FFFFFF' : '#F2E14C') : def!.acento);
   const e = tramo(local, 0, 0.55);
   const fuera = tramo(local, dur - 0.3, dur);
@@ -415,7 +429,9 @@ export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number;
             })}
           </g>
         )}
-        {esEmoji ? (
+        {difuso ? (
+          <Difuso g={g} local={local} id={id} tinte={tinte} />
+        ) : esEmoji ? (
           <>
             {unicolor && (
               <defs>
@@ -441,8 +457,8 @@ export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number;
             fontSize: 58 * k,
             letterSpacing: '-0.01em',
             color: tinte || g.color || '#fff',
-            background: g.fondo || 'transparent',
-            padding: g.fondo ? `${8 * k}px ${22 * k}px` : 0,
+            background: (!difuso && g.fondo) || 'transparent',
+            padding: !difuso && g.fondo ? `${8 * k}px ${22 * k}px` : 0,
             borderRadius: 14 * k,
             whiteSpace: 'nowrap',
             textShadow: g.fondo || tinte ? undefined : `0 ${3 * k}px ${14 * k}px rgba(0,0,0,.5)`,
@@ -454,5 +470,59 @@ export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number;
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Estilo «Difuminado»: azulejo redondeado con degradado, borde con brillo y el icono (o la letra)
+ * como una mancha de luz desenfocada que se enfoca un poco al entrar y respira mientras está.
+ */
+function Difuso({ g, local, id, tinte }: { g: Grafico; local: number; id: string; tinte?: string }) {
+  const pal = PALETAS_DIFUSO[g.datos.paleta || 'aurora'] || PALETAS_DIFUSO.aurora;
+  const abajo = tinte || g.fondo || pal.abajo;
+  const arriba = tinte || (g.fondo ? tono(g.fondo, -0.7) : pal.arriba);
+  const icono = tinte || g.acento || pal.icono;
+  // Desenfoque: de muy borroso a su punto al entrar, y luego respira.
+  const enfoque = 1 - suave(tramo(local, 0.15, 0.9));
+  const base = 3 + Number(g.datos.desenfoque ?? 0.5) * 14; // barra «Desenfoque» (0-1)
+  const sd = base + enfoque * 18 + Math.sin(local * 2.2) * 1.2;
+  const forma = 'M100 12 C170 12 188 30 188 100 C188 170 170 188 100 188 C30 188 12 170 12 100 C12 30 30 12 100 12 Z';
+  return (
+    <g>
+      <defs>
+        <clipPath id={`${id}dc`}>
+          <path d={forma} />
+        </clipPath>
+        <linearGradient id={`${id}dg`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={arriba} />
+          <stop offset="1" stopColor={abajo} />
+        </linearGradient>
+        <filter id={`${id}d1`} x="-50%" y="-50%" width="200%" height="200%">
+          <feFlood floodColor={icono} />
+          <feComposite in2="SourceAlpha" operator="in" />
+          <feGaussianBlur stdDeviation={sd} />
+        </filter>
+        <filter id={`${id}d2`} x="-50%" y="-50%" width="200%" height="200%">
+          <feFlood floodColor={icono} />
+          <feComposite in2="SourceAlpha" operator="in" />
+          <feGaussianBlur stdDeviation={sd * 2.4} />
+        </filter>
+        <filter id={`${id}db`} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="3" />
+        </filter>
+      </defs>
+      <g clipPath={`url(#${id}dc)`}>
+        <rect x="0" y="0" width="200" height="200" fill={`url(#${id}dg)`} />
+        <text x="100" y="106" textAnchor="middle" dominantBaseline="central" fontSize="140" fontWeight="800" fontFamily='"Apple Color Emoji", "Helvetica Neue", sans-serif' filter={`url(#${id}d2)`} opacity="0.7">
+          {g.datos.emoji || '✨'}
+        </text>
+        <text x="100" y="106" textAnchor="middle" dominantBaseline="central" fontSize="132" fontWeight="800" fontFamily='"Apple Color Emoji", "Helvetica Neue", sans-serif' filter={`url(#${id}d1)`}>
+          {g.datos.emoji || '✨'}
+        </text>
+        {/* Borde con luz (como un cristal) */}
+        <path d={forma} fill="none" stroke={tono(abajo.startsWith("#") ? abajo : "#ffffff", 0.6)} strokeOpacity="0.8" strokeWidth="7" filter={`url(#${id}db)`} />
+      </g>
+      <path d={forma} fill="none" stroke="#ffffff" strokeOpacity="0.35" strokeWidth="1.2" />
+    </g>
   );
 }
