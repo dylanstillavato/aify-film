@@ -1,0 +1,51 @@
+.config-sfx {
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: #0002;
+}
+.config-sfx h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+.momento-sfx.apagado .momento-fila > :not(label) {
+  opacity: 0.35;
+}
+.momento-fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 64px 22px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 3px 0;
+}
+.momento-fila label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.momento-fila input[type='range'] {
+  width: 64px;
+}
+.momento-sonidos {
+  padding: 4px 0 8px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.chip-sonido {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #ffffff12;
+  border-radius: 10px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.chip-sonido .quitar {
+  background: none;
+  border: 0;
+  color: var(--tenue);
+  cursor: pointer;
+}

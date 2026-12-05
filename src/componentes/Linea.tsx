@@ -3,7 +3,7 @@ import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
-import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
+import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
 
@@ -566,6 +566,7 @@ const ClipVista = memo(function ClipVista(props: {
     >
       {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}
       {tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} ancho={ancho} />}
+      {tipo === 'audio' && <Fundidos c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       <div className="clip-nombre">
         {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
@@ -577,6 +578,50 @@ const ClipVista = memo(function ClipVista(props: {
     </div>
   );
 });
+
+/**
+ * Fundidos de un clip de audio: la rampa dibujada sobre la onda y dos tiradores en las esquinas
+ * de arriba; se arrastran hacia dentro para alargar la entrada o la salida (un solo ⌘Z).
+ */
+function Fundidos({ c, zoom, alto, ancho }: { c: Clip; zoom: number; alto: number; ancho: number }) {
+  const fe = Math.min(c.fundidoEntra ?? 0, c.dur) * zoom;
+  const fs = Math.min(c.fundidoSale ?? 0, c.dur) * zoom;
+  const arrastrar = (e: React.PointerEvent, lado: 'entra' | 'sale') => {
+    e.stopPropagation();
+    e.preventDefault();
+    const x0 = e.clientX;
+    const v0 = (lado === 'entra' ? c.fundidoEntra : c.fundidoSale) ?? 0;
+    marcarPaso();
+    const mover = (ev: PointerEvent) => {
+      const d = ((ev.clientX - x0) / zoom) * (lado === 'entra' ? 1 : -1);
+      const v = Math.max(0, Math.min(c.dur, Math.round((v0 + d) * 100) / 100));
+      cambiarSinPaso((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, [lado === 'entra' ? 'fundidoEntra' : 'fundidoSale']: v || undefined } : x)) }));
+    };
+    const soltar = () => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar);
+  };
+  const h = alto - 2;
+  return (
+    <>
+      <svg className="fundidos" width={ancho} height={h} style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }}>
+        {fe > 0 && <path d={`M0 0 L${fe} 0 L0 ${h} Z`} fill="#000" opacity="0.38" />}
+        {fe > 0 && <line x1="0" y1={h} x2={fe} y2="0" stroke="#fff" strokeWidth="1.2" opacity="0.85" />}
+        {fs > 0 && <path d={`M${ancho} 0 L${ancho - fs} 0 L${ancho} ${h} Z`} fill="#000" opacity="0.38" />}
+        {fs > 0 && <line x1={ancho - fs} y1="0" x2={ancho} y2={h} stroke="#fff" strokeWidth="1.2" opacity="0.85" />}
+      </svg>
+      {ancho > 24 && (
+        <>
+          <div className="tirador-fundido" style={{ left: Math.min(fe, ancho / 2) - 5 }} title="Arrastra: fundido de entrada" onPointerDown={(e) => arrastrar(e, 'entra')} />
+          <div className="tirador-fundido" style={{ left: ancho - Math.min(fs, ancho / 2) - 5 }} title="Arrastra: fundido de salida" onPointerDown={(e) => arrastrar(e, 'sale')} />
+        </>
+      )}
+    </>
+  );
+}
 
 function Tira({ tira, c, zoom, alto, ancho }: { tira: NonNullable<EstadoMedio['tira']>; c: Clip; zoom: number; alto: number; ancho: number }) {
   const anchoT = (tira.ancho * alto) / tira.alto;

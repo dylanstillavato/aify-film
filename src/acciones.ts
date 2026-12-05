@@ -1007,7 +1007,7 @@ export function seleccionarMismoBruto() {
 }
 
 /** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
-const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'look', 'volumen'] as const;
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'look', 'volumen', 'fundidoEntra', 'fundidoSale'] as const;
 let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
 export function copiarAjustes() {
   const p = proy();
@@ -1021,7 +1021,7 @@ export const hayAjustesCopiados = () => !!ajustesCopiados;
 export function pegarAjustes() {
   if (!ajustesCopiados) return;
   const { tipo, v } = ajustesCopiados;
-  const soloTipo: Partial<Clip> = tipo === 'video' ? { ...v, volumen: undefined } : { volumen: v.volumen };
+  const soloTipo: Partial<Clip> = tipo === 'video' ? { ...v, volumen: undefined, fundidoEntra: undefined, fundidoSale: undefined } : { volumen: v.volumen, fundidoEntra: v.fundidoEntra, fundidoSale: v.fundidoSale };
   for (const k of Object.keys(soloTipo)) if ((soloTipo as any)[k] === undefined && k !== 'look') delete (soloTipo as any)[k];
   editarSeleccion(soloTipo, tipo as 'video' | 'audio');
 }
@@ -1390,7 +1390,7 @@ async function picoDe(url: string) {
   return t;
 }
 
-async function libreriaSfx() {
+export async function libreriaSfx() {
   const grupos = await window.film2.sonidos().catch(() => []);
   const todos = grupos.filter((g) => g.nombre.startsWith('SFX') && !g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
   const de = (grupo: RegExp, nombre: RegExp, no?: RegExp) => todos.filter((a) => grupo.test(a.grupo) && nombre.test(a.nombre) && !(no && no.test(a.nombre)));
@@ -1426,41 +1426,92 @@ function catEmoji(e: string): Cat {
   if (es('📈 🚀')) return 'subida';
   return 'destello'; // ✅ ⭐ ✨ 🎉 💡 🎯 ❤️ 🔑 🏠 y el resto
 }
-const VOL: Record<Cat, number> = { woosh: 0.3, click: 0.18, marcado: 0.28, destello: 0.32, notificacion: 0.3, glitch: 0.22, flash: 0.3, error: 0.28, caja: 0.3, reloj: 0.25, golpe: 0.3, subida: 0.25, contador: 0.28 };
 const PRIORIDAD: Record<Cat, number> = { woosh: 2, click: 1, marcado: 1, destello: 3, notificacion: 3, glitch: 3, flash: 3, error: 3, caja: 3, reloj: 3, golpe: 3, subida: 3, contador: 3 };
+
+/** Momentos del vídeo a los que se les puede poner sonido, y su configuración. */
+export type MomentoSfx = 'textos' | 'claves' | 'cortes' | 'brollEntra' | 'brollSale' | 'fotos' | 'graficos';
+export type ConfigMomento = { on: boolean; sonidos: string[]; vol: number }; // sonidos vacío = automático
+export const MOMENTOS_SFX: { id: MomentoSfx; nombre: string; ayuda: string; cat: Cat; vol: number; on: boolean }[] = [
+  { id: 'textos', nombre: 'Textos', ayuda: 'Cada bloque de subtítulos que entra', cat: 'click', vol: 0.18, on: true },
+  { id: 'claves', nombre: 'Palabras clave', ayuda: 'Bloques con una palabra destacada (clave, enorme o mega)', cat: 'marcado', vol: 0.28, on: true },
+  { id: 'cortes', nombre: 'Cortes', ayuda: 'Cada corte entre clips de la persona hablando (V1), sin b-roll encima', cat: 'woosh', vol: 0.16, on: false },
+  { id: 'brollEntra', nombre: 'Entrada de b-roll', ayuda: 'Cuando aparece un plano de recurso', cat: 'woosh', vol: 0.3, on: true },
+  { id: 'brollSale', nombre: 'Salida de b-roll', ayuda: 'Cuando se va el plano de recurso y vuelve la persona', cat: 'woosh', vol: 0.22, on: false },
+  { id: 'fotos', nombre: 'Fotos', ayuda: 'Imágenes que aparecen en pantalla', cat: 'flash', vol: 0.3, on: true },
+  { id: 'graficos', nombre: 'Gráficos y emojis', ayuda: 'Automático: a cada emoji el suyo (✓ destello, 📱 notificación, 💰 caja…)', cat: 'destello', vol: 0.32, on: true },
+];
+const CLAVE_CONFIG = 'film.sfx.predeterminado';
+/** Configuración del proyecto; si no tiene, la predeterminada guardada o la de fábrica. */
+export function configSfx(p = proy()): Record<MomentoSfx, ConfigMomento> {
+  let guardada: Partial<Record<MomentoSfx, ConfigMomento>> = {};
+  try {
+    guardada = JSON.parse(localStorage.getItem(CLAVE_CONFIG) || '{}');
+  } catch {
+    /* sin predeterminada */
+  }
+  const de = (p as Proyecto & { sfx?: Partial<Record<MomentoSfx, ConfigMomento>> }).sfx || guardada;
+  return Object.fromEntries(MOMENTOS_SFX.map((m) => [m.id, { on: m.on, sonidos: [], vol: m.vol, ...(de[m.id] || {}) }])) as Record<MomentoSfx, ConfigMomento>;
+}
+export function ponerConfigSfx(id: MomentoSfx, cambios: Partial<ConfigMomento>) {
+  const actual = configSfx();
+  cambiar((p) => ({ ...p, sfx: { ...actual, [id]: { ...actual[id], ...cambios } } }) as Proyecto);
+}
+export function guardarConfigSfxPredeterminada() {
+  localStorage.setItem(CLAVE_CONFIG, JSON.stringify(configSfx()));
+}
+export function configSfxDeFabrica() {
+  cambiar((p) => ({ ...p, sfx: undefined }) as Proyecto);
+  localStorage.removeItem(CLAVE_CONFIG);
+}
+/** Todos los sonidos que se pueden elegir (librería y generados), por grupo. */
+export async function sonidosElegibles() {
+  const grupos = await window.film2.sonidos().catch(() => []);
+  return grupos.filter((g) => g.nombre.startsWith('SFX'));
+}
 
 export async function sfxDelVideo() {
   const p = proy();
+  const cfg = configSfx(p);
   const lib = await libreriaSfx();
-  if (!Object.values(lib).some((x) => x.length)) return { ok: false as const, motivo: 'No encuentro la librería de sonidos (resources/sold-out/_kit/sfx/libreria-camilo).' };
+  const elegibles = (await sonidosElegibles()).flatMap((g) => g.archivos);
+  const porRutaLib = new Map(elegibles.map((a) => [a.ruta, a]));
   const v1 = p.pistas.find((t) => t.id === 'v1') || p.pistas.filter((t) => t.tipo === 'video').pop();
-  const ev: { t: number; cat: Cat; que: string }[] = [];
+  const visibles = p.clips.filter((c) => c.medio && p.pistas.find((t) => t.id === c.pista && t.tipo === 'video' && !t.oculta));
+  const tapado = (t: number) => visibles.some((c) => c.pista !== v1?.id && c.start <= t + 0.02 && fin(c) > t + 0.02);
+  const finVideo = Math.max(0, ...visibles.map((c) => fin(c)));
+  const ev: { t: number; cat: Cat; que: string; mom: MomentoSfx }[] = [];
   for (const c of p.clips) {
     const pista = p.pistas.find((t) => t.id === c.pista);
     if (!pista || pista.oculta) continue;
     const m = c.medio ? p.medios[c.medio] : null;
     if (pista.tipo === 'video' && m) {
-      if (m.tipo === 'imagen') ev.push({ t: c.start, cat: 'flash', que: `foto ${m.nombre}` });
-      else if (pista.id !== v1?.id && c.start > 0.15) {
-        // B-roll: woosh al entrar, salvo que siga a otro b-roll pegado en la misma pista (es un corte dentro del b-roll).
-        const pegado = p.clips.some((x) => x !== c && x.pista === c.pista && Math.abs(fin(x) - c.start) < 0.05);
-        if (!pegado) ev.push({ t: c.start, cat: 'woosh', que: `b-roll ${m.nombre}` });
+      if (m.tipo === 'imagen') ev.push({ t: c.start, cat: 'flash', que: `foto ${m.nombre}`, mom: 'fotos' });
+      else if (pista.id !== v1?.id) {
+        // B-roll: entra si no sigue a otro pegado en la misma pista; sale si no le sigue otro pegado.
+        const antes = p.clips.some((x) => x !== c && x.pista === c.pista && Math.abs(fin(x) - c.start) < 0.05);
+        const despues = p.clips.some((x) => x !== c && x.pista === c.pista && Math.abs(x.start - fin(c)) < 0.05);
+        if (!antes && c.start > 0.15) ev.push({ t: c.start, cat: 'woosh', que: `entra b-roll ${m.nombre}`, mom: 'brollEntra' });
+        if (!despues && fin(c) < finVideo - 0.2) ev.push({ t: fin(c), cat: 'woosh', que: `sale b-roll ${m.nombre}`, mom: 'brollSale' });
+      } else if (c.start > 0.15 && !tapado(c.start) && p.clips.some((x) => x !== c && x.pista === c.pista && Math.abs(fin(x) - c.start) < 0.05)) {
+        ev.push({ t: c.start, cat: 'woosh', que: `corte ${m.nombre}`, mom: 'cortes' });
       }
     }
     if (c.grafico) {
       const g = c.grafico;
-      if (g.tipo === 'emoji') ev.push({ t: c.start + 0.12, cat: catEmoji(g.datos.emoji || ''), que: `emoji ${g.datos.emoji || ''}` });
-      else if (g.tipo === 'contador') ev.push({ t: c.start, cat: 'contador', que: 'contador' });
-      else ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}` });
-    } else if (pista.tipo === 'texto' && c.diseno && c.texto) {
-      // Bloque que entra: click; si lleva una palabra clave, click marcado.
+      if (g.tipo === 'emoji') ev.push({ t: c.start + 0.12, cat: catEmoji(g.datos.emoji || ''), que: `emoji ${g.datos.emoji || ''}`, mom: 'graficos' });
+      else if (g.tipo === 'contador') ev.push({ t: c.start, cat: 'contador', que: 'contador', mom: 'graficos' });
+      else ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}`, mom: 'graficos' });
+    } else if (pista.tipo === 'texto' && pista.papel !== 'titulo' && c.diseno && c.texto) {
       const clave = c.diseno.lineas.some((l) => l.tipo === 'clave' || l.tam === 'mega' || l.tam === 'enorme');
-      ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `texto «${c.texto.replace(/\*/g, '').slice(0, 30)}»` });
+      ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `${clave ? 'clave' : 'texto'} «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: clave ? 'claves' : 'textos' });
     }
   }
-  // Si ya están los sonidos de los bloques (pista «SFX textos»), no se ponen otra vez los clicks.
-  const conTextos = p.clips.some((c) => p.pistas.find((t) => t.id === c.pista)?.nombre === 'SFX textos');
-  let lista = ev.filter((e) => lib[e.cat].length && !(conTextos && (e.cat === 'click' || e.cat === 'marcado'))).sort((a, b) => a.t - b.t);
+  // Sonidos de cada momento: los que has elegido, o los de su carpeta.
+  const pool = (e: (typeof ev)[number]) => {
+    const elegidos = cfg[e.mom].sonidos.map((r) => porRutaLib.get(r)).filter(Boolean) as (typeof elegibles)[number][];
+    return elegidos.length ? elegidos : lib[e.cat];
+  };
+  let lista = ev.filter((e) => cfg[e.mom].on && pool(e).length).sort((a, b) => a.t - b.t);
   // Si dos caen muy juntos, se queda el más importante; nada de woosh tras woosh.
   const elegidos: typeof lista = [];
   for (const e of lista) {
@@ -1470,23 +1521,28 @@ export async function sfxDelVideo() {
     else if (PRIORIDAD[e.cat] > PRIORIDAD[prev.cat]) elegidos[elegidos.length - 1] = e;
   }
   lista = elegidos;
-  // Rotación: nunca el mismo archivo que uno de los dos anteriores de su tipo.
+  // Rotación: nunca el mismo archivo que uno de los dos anteriores del mismo momento.
   const usados: Record<string, string[]> = {};
   const puestos: { ruta: string; t: number; vol: number; que: string; nombre: string }[] = [];
   for (const e of lista) {
-    const ult = (usados[e.cat] ||= []);
-    const opciones = lib[e.cat].filter((a) => !ult.slice(-2).includes(a.ruta));
-    const a = (opciones.length ? opciones : lib[e.cat])[Math.floor(Math.random() * (opciones.length || lib[e.cat].length))];
+    const llave = cfg[e.mom].sonidos.length ? e.mom : e.cat;
+    const ult = (usados[llave] ||= []);
+    const todos = pool(e);
+    const opciones = todos.filter((a) => !ult.slice(-2).includes(a.ruta));
+    const a = (opciones.length ? opciones : todos)[Math.floor(Math.random() * (opciones.length || todos.length))];
     ult.push(a.ruta);
     const pico = await picoDe(a.url);
     // El pico cae en el evento (sin empezar antes de 0 ni antes de 0,6 s del evento).
-    puestos.push({ ruta: a.ruta, t: Math.max(0, e.t - Math.min(pico, 0.6)), vol: VOL[e.cat], que: `${e.que} → ${a.nombre}`, nombre: a.nombre });
+    puestos.push({ ruta: a.ruta, t: Math.max(0, e.t - Math.min(pico, 0.6)), vol: cfg[e.mom].vol, que: `${e.que} → ${a.nombre}`, nombre: a.nombre });
   }
-  if (!puestos.length) return { ok: false as const, motivo: 'No hay cortes, b-roll, gráficos ni bloques de texto a los que ponerles sonido.' };
+  if (!puestos.length) return { ok: false as const, motivo: 'No hay nada a lo que ponerle sonido con los momentos que tienes activados.' };
   const ids = await importar([...new Set(puestos.map((x) => x.ruta))]);
   const porRuta = new Map<string, string>();
   const p0 = proy();
   for (const id of ids) porRuta.set(p0.medios[id]?.ruta, id);
+  // Si aquí se encargan los textos, la pista «SFX textos» de los bloques se vacía (para no duplicar).
+  const quitaTextos = cfg.textos.on || cfg.claves.on;
+  let vaciados = 0;
   cambiar((q) => {
     let pista = q.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX vídeo');
     if (!pista) {
@@ -1494,6 +1550,8 @@ export async function sfxDelVideo() {
       q = { ...(r.p as Proyecto), pistas: (r.p as Proyecto).pistas.map((t) => (t.id === r.id ? { ...t, nombre: 'SFX vídeo', papel: 'sfx' } : t)) };
       pista = q.pistas.find((t) => t.id === r.id)!;
     }
+    const textos = quitaTextos ? q.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX textos') : undefined;
+    vaciados = textos ? q.clips.filter((c) => c.pista === textos.id).length : 0;
     const nuevos: Clip[] = [];
     for (const x of puestos) {
       const id = porRuta.get(x.ruta);
@@ -1503,7 +1561,7 @@ export async function sfxDelVideo() {
     }
     nuevos.sort((a, b) => a.start - b.start);
     for (let i = 0; i < nuevos.length - 1; i++) if (fin(nuevos[i]) > nuevos[i + 1].start) nuevos[i].dur = Math.max(0.05, nuevos[i + 1].start - nuevos[i].start);
-    return { ...q, clips: [...q.clips.filter((c) => c.pista !== pista!.id), ...nuevos] };
+    return { ...q, clips: [...q.clips.filter((c) => c.pista !== pista!.id && c.pista !== textos?.id), ...nuevos] };
   });
-  return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })) };
+  return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })), vaciados };
 }

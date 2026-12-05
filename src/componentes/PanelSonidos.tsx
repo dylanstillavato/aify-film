@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { colocarRuta, sfxDelVideo } from '../acciones';
-import { irA } from '../estado';
+import { colocarRuta, configSfx, configSfxDeFabrica, guardarConfigSfxPredeterminada, libreriaSfx, MOMENTOS_SFX, ponerConfigSfx, sfxDelVideo, sonidosElegibles, type MomentoSfx } from '../acciones';
+import './sonidos.css';
+import { irA, useEstado } from '../estado';
 import { almacen, reloj } from '../estado';
 import { promptSfx, renderizar, TIPOS_SFX, type Receta, type TipoSfx } from '../sintesis';
 
@@ -47,6 +48,7 @@ export function PanelSonidos() {
 
   return (
     <div className="panel-sonidos">
+      <ConfigSfx />
       <button
         className="boton"
         disabled={poniendo}
@@ -56,7 +58,7 @@ export function PanelSonidos() {
           const r = await sfxDelVideo();
           setPoniendo(false);
           setHechos(r.ok ? r.puestos : []);
-          setAvisoSfx(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo» (se rehace entera cada vez; ⌘Z para deshacer).` : r.motivo);
+          setAvisoSfx(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo» (se rehace entera cada vez; ⌘Z para deshacer).${r.vaciados ? ` Los ${r.vaciados} de «SFX textos» se han quitado para no duplicar.` : ''}` : r.motivo);
         }}
       >
         {poniendo ? 'Poniendo sonidos…' : 'SFX del vídeo'}
@@ -227,6 +229,120 @@ function GeneradorSfx({ alGuardar }: { alGuardar: (ruta: string) => void }) {
         Guardar y poner en el cabezal
       </button>
       {estado && estado !== 'pensando' && <p className="ayuda">{estado}</p>}
+    </div>
+  );
+}
+
+type Archivo = { nombre: string; ruta: string; url: string };
+
+/** Qué sonido lleva cada momento del vídeo (textos, claves, cortes, b-roll…), su volumen y escucharlo. */
+function ConfigSfx() {
+  useEstado((e) => e.proyecto.sfx); // se repinta al cambiar
+  const cfg = configSfx();
+  const [grupos, setGrupos] = useState<{ nombre: string; archivos: Archivo[] }[]>([]);
+  const [auto, setAuto] = useState<Record<string, Archivo[]>>({});
+  const [abierto, setAbierto] = useState<MomentoSfx | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    sonidosElegibles().then(setGrupos);
+    libreriaSfx().then((l) => setAuto(l as unknown as Record<string, Archivo[]>));
+  }, []);
+  const porRuta = new Map(grupos.flatMap((g) => g.archivos).map((a) => [a.ruta, a]));
+  const escuchar = (lista: Archivo[], vol: number) => {
+    const a = lista[Math.floor(Math.random() * lista.length)];
+    if (!a) return;
+    audio.current?.pause();
+    audio.current = new Audio(a.url);
+    audio.current.volume = Math.min(1, vol * 2.5);
+    audio.current.play();
+  };
+  return (
+    <div className="config-sfx">
+      <h4>Qué suena en cada momento</h4>
+      {MOMENTOS_SFX.map((m) => {
+        const c = cfg[m.id];
+        const elegidos = c.sonidos.map((r) => porRuta.get(r)).filter(Boolean) as Archivo[];
+        const lista = elegidos.length ? elegidos : auto[m.cat] || [];
+        return (
+          <div key={m.id} className={`momento-sfx${c.on ? '' : ' apagado'}`}>
+            <div className="momento-fila">
+              <label title={m.ayuda}>
+                <input type="checkbox" checked={c.on} onChange={(e) => ponerConfigSfx(m.id, { on: e.target.checked })} /> {m.nombre}
+              </label>
+              <button className="boton-enlace" onClick={() => setAbierto(abierto === m.id ? null : m.id)} title="Elegir los sonidos">
+                {m.id === 'graficos' && !elegidos.length ? 'Automático' : elegidos.length ? `${elegidos.length} elegido${elegidos.length > 1 ? 's' : ''}` : 'Automático'} ▾
+              </button>
+              <input type="range" min={0} max={0.8} step={0.01} value={c.vol} title={`Volumen ${Math.round(c.vol * 100)}`} onChange={(e) => ponerConfigSfx(m.id, { vol: Number(e.target.value) })} />
+              <button className="escuchar" title="Escuchar uno" onClick={() => escuchar(lista, c.vol)}>
+                ▶
+              </button>
+            </div>
+            {abierto === m.id && (
+              <div className="momento-sonidos">
+                <p className="ayuda">{m.ayuda}. {elegidos.length ? 'Rota entre los que elijas.' : `Ahora: automático (${lista.length} de su carpeta, rotando).`}</p>
+                <div className="chips">
+                  {elegidos.map((a) => (
+                    <span key={a.ruta} className="chip-sonido">
+                      <button className="escuchar" onClick={() => escuchar([a], c.vol)}>
+                        ▶
+                      </button>
+                      {a.nombre}
+                      <button className="quitar" title="Quitar" onClick={() => ponerConfigSfx(m.id, { sonidos: c.sonidos.filter((r) => r !== a.ruta) })}>
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) ponerConfigSfx(m.id, { sonidos: [...new Set([...c.sonidos, e.target.value])] });
+                    if (e.target.value) escuchar([porRuta.get(e.target.value)!], c.vol);
+                  }}
+                >
+                  <option value="">+ Añadir un sonido…</option>
+                  {grupos.map((g) => (
+                    <optgroup key={g.nombre} label={g.nombre}>
+                      {g.archivos.map((a) => (
+                        <option key={a.ruta} value={a.ruta}>
+                          {a.nombre}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                {elegidos.length > 0 && (
+                  <button className="boton-enlace" onClick={() => ponerConfigSfx(m.id, { sonidos: [] })}>
+                    Volver a automático
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="fila-botones">
+        <button
+          className="boton-enlace"
+          onClick={() => {
+            guardarConfigSfxPredeterminada();
+            setAviso('Guardado: los proyectos nuevos empiezan con esto.');
+          }}
+        >
+          Usar siempre así
+        </button>
+        <button
+          className="boton-enlace"
+          onClick={() => {
+            configSfxDeFabrica();
+            setAviso('Vuelve a la configuración de fábrica.');
+          }}
+        >
+          De fábrica
+        </button>
+      </div>
+      {aviso && <p className="ayuda">{aviso}</p>}
     </div>
   );
 }

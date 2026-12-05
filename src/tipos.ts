@@ -40,6 +40,8 @@ export interface Clip {
   in: number;
   dur: number;
   volumen?: number;
+  fundidoEntra?: number; // s: el audio sube desde 0 al empezar el clip
+  fundidoSale?: number; // s: el audio baja a 0 al acabar el clip
   escala?: number;
   x?: number;
   y?: number;
@@ -130,6 +132,7 @@ export interface Palabra {
 }
 
 export interface Proyecto {
+  sfx?: Record<string, { on: boolean; sonidos: string[]; vol: number }>; // SFX del vídeo por momento
   version: number;
   nombre: string;
   formato: Formato;

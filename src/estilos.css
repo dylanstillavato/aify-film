@@ -1907,4 +1907,21 @@ html.captura #raiz {
 }
 .paletas-difuso button.activo {
   border-color: #fff;
+.tirador-fundido {
+  position: absolute;
+  top: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #6c5ce7;
+  box-sizing: border-box;
+  cursor: ew-resize;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.clip:hover .tirador-fundido,
+.clip.sel .tirador-fundido {
+  opacity: 1;
 }
