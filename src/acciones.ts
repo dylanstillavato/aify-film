@@ -2,7 +2,8 @@ import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn } from '../shared/modelo.mjs';
 import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
-import type { PropAnimable, FormaRampa } from './tipos';
+import type { PropAnimable, FormaRampa, ColorManual } from './tipos';
+import { COLOR_NEUTRO } from '../shared/modelo.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
 const est = () => almacen.get();
@@ -1713,4 +1714,29 @@ export function saltarClave(dir: -1 | 1) {
 /** Rampa de velocidad en los clips de vídeo seleccionados (sin cambiar su duración). null = normal. */
 export function ponerVelocidad(forma: FormaRampa | null, lento = 0.3) {
   editarSeleccion((c) => ({ velocidad: forma ? { forma, lento } : undefined }));
+}
+
+// ── Color manual ──────────────────────────────────────────────────────
+/** Cambia el color manual de los clips de vídeo seleccionados. */
+export function ponerColor(cambios: Partial<ColorManual> | null) {
+  editarSeleccion((c) => ({ color: cambios ? { ...COLOR_NEUTRO, ...(c.color || {}), ...cambios } : undefined }), 'video');
+}
+
+/** Copia el color manual (y el look) del clip a todos los clips de vídeo e imagen del montaje. */
+export function colorATodo(id: string) {
+  const p = proy();
+  const o = p.clips.find((c) => c.id === id);
+  if (!o) return 0;
+  let n = 0;
+  cambiar((q) => ({
+    ...q,
+    clips: q.clips.map((c) => {
+      const m = q.medios[c.medio];
+      if (!m || (m.tipo !== 'video' && m.tipo !== 'imagen') || tipoPista(q, c) !== 'video' || !pistaLibre(q, c)) return c;
+      n++;
+      return { ...c, color: o.color ? { ...o.color } : undefined, ...(m.tipo === 'video' ? { look: o.look } : {}) };
+    }),
+  }));
+  if (o.look) pedirProxiesDeColor(proy());
+  return n;
 }

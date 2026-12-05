@@ -8,7 +8,7 @@ import { FORMATOS } from '../shared/modelo.mjs';
 // Mac vaya cargado. Sin voz bajo el cabezal manda el reloj. Si el activo aún no puede
 // reproducir al arrancar, el reloj espera.
 
-import { encuadreEn, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
+import { colorNeutro, encuadreEn, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
 import type { Clip, EstadoMedio, Proyecto } from './tipos';
 
 interface Ranura {
@@ -170,6 +170,9 @@ export function colocarMedio(el: HTMLElement, c: Clip, asp: number) {
   // translate en % de la propia caja: se pasa a % del lienzo.
   const tx = ((c.x ?? 0) * 100 * 100) / w;
   const ty = ((c.y ?? 0) * 100 * 100) / h;
+  // Color manual: filtro SVG del clip (lo pinta <DefsColor/> en el visor).
+  const filtro = colorNeutro(c.color) ? '' : `url(#color-${c.id})`;
+  if (el.style.filter !== filtro) el.style.filter = filtro;
   el.style.transform = `translate(${tx}%, ${ty}%) rotate(${r}deg) scale(${(c.espejoH ? -1 : 1) * (c.escala ?? 1)}, ${(c.espejoV ? -1 : 1) * (c.escala ?? 1)})`;
 }
 

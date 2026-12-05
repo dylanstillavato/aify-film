@@ -715,3 +715,44 @@ export function localDeFuente(c, fuente) {
   const u = (f - tb.F[lo]) / Math.max(1e-9, tb.F[hi] - tb.F[lo]);
   return Math.min(c.dur, Math.max(0, ((lo + Math.min(1, Math.max(0, u))) / N_TABLA) * c.dur));
 }
+
+// ── Color manual por clip ─────────────────────────────────────────────
+// Una sola matriz 3x3 + desplazamiento (sobre RGB con su gamma, como el vídeo) para la vista
+// previa (feColorMatrix en sRGB) y la exportación (colorchannelmixer + lutrgb): se ven igual.
+export const COLOR_NEUTRO = { exposicion: 0, contraste: 1, saturacion: 1, temperatura: 0, tinte: 0 };
+
+export const colorNeutro = (k) =>
+  !k || Object.entries(COLOR_NEUTRO).every(([p, v]) => Math.abs((k[p] ?? v) - v) < 1e-4);
+
+/** { m: 3x3 por filas, o: [r,g,b] en 0-1 } o null si no cambia nada. */
+export function matrizColor(k) {
+  if (colorNeutro(k)) return null;
+  const c = { ...COLOR_NEUTRO, ...k };
+  const E = Math.pow(2, c.exposicion);
+  // Balance de blancos: temperatura (+ cálido) y tinte (+ magenta).
+  const D = [E * (1 + 0.18 * c.temperatura) * (1 + 0.04 * c.tinte), E * (1 - 0.12 * c.tinte), E * (1 - 0.18 * c.temperatura) * (1 + 0.04 * c.tinte)];
+  const L = [0.2126, 0.7152, 0.0722];
+  const s = c.saturacion;
+  const m = [0, 1, 2].map((i) => [0, 1, 2].map((j) => c.contraste * ((1 - s) * L[j] + (i === j ? s : 0)) * D[j]));
+  const off = 0.5 * (1 - c.contraste);
+  return { m, o: [off, off, off] };
+}
+
+/** Valores para feColorMatrix (4x5). */
+export function valoresFeColor(k) {
+  const x = matrizColor(k);
+  if (!x) return null;
+  const f = (v) => Number(v.toFixed(5));
+  return [...x.m.map((fila, i) => [...fila.map(f), 0, f(x.o[i])]).flat(), 0, 0, 0, 1, 0].join(' ');
+}
+
+/** Filtros de ffmpeg para el color manual del clip (vacío si es neutro). */
+export function filtrosColor(k) {
+  const x = matrizColor(k);
+  if (!x) return [];
+  const n = (v) => v.toFixed(5);
+  const [r, g, b] = x.m;
+  const mezcla = `colorchannelmixer=rr=${n(r[0])}:rg=${n(r[1])}:rb=${n(r[2])}:gr=${n(g[0])}:gg=${n(g[1])}:gb=${n(g[2])}:br=${n(b[0])}:bg=${n(b[1])}:bb=${n(b[2])}`;
+  const o = (i) => `'clip(val+${(x.o[i] * 255).toFixed(3)},0,255)'`;
+  return Math.abs(x.o[0]) > 1e-4 ? [mezcla, `lutrgb=r=${o(0)}:g=${o(1)}:b=${o(2)}`] : [mezcla];
+}

@@ -8,6 +8,7 @@ import { CapaPersona } from './CapaPersona';
 import { MoverEnVisor } from './MoverEnVisor';
 import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
+import { DefsColor } from './PanelColor';
 import './visor.css';
 
 export function Visor() {
@@ -88,6 +89,7 @@ export function Visor() {
   const hayDelante = subDetras && proyecto.clips.some((c) => c.delante || !!c.grafico || c.diseno?.lineas.some((l) => l.delante));
   return (
     <div className="visor">
+      <DefsColor />
       <div className="visor-caja" ref={caja}>
         <div className="lienzo" ref={lienzo}>
           {pistasV.map((p, i) => (

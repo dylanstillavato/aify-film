@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
+import { filtrosColor } from '../shared/modelo.mjs';
 import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
@@ -237,7 +238,7 @@ export function construirGrafo(proyecto, op = {}) {
         const [sc, bg] = [`kc${k++}`, `kb${k++}`];
         filtros.push(
           `[${i}:v]` +
-            [pre, remapeo, `fps=${fps}`, look, ...filtrosGiro(c),
+            [pre, remapeo, `fps=${fps}`, look, ...filtrosColor(c.color), ...filtrosGiro(c),
               `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
               `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
         );
@@ -254,6 +255,7 @@ export function construirGrafo(proyecto, op = {}) {
         remapeo,
         `fps=${fps}`,
         look,
+        ...filtrosColor(c.color),
         ...filtrosGiro(c),
         // Recortar en el bruto lo que se verá y escalar solo eso (un b-roll con zoom no pasa por 4K).
         `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,

@@ -55,6 +55,15 @@ export interface Clip {
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
   claves?: Partial<Record<PropAnimable, Clave[]>>; // keyframes, con t = segundo del BRUTO
   velocidad?: { forma: FormaRampa; lento: number }; // rampa de velocidad (misma duración y mismo tramo del bruto)
+  color?: ColorManual; // corrección de color a mano (encima del look)
+}
+
+export interface ColorManual {
+  exposicion: number; // pasos (EV), 0 = igual
+  contraste: number; // 1 = igual
+  saturacion: number; // 1 = igual, 0 = blanco y negro
+  temperatura: number; // -1 frío … +1 cálido
+  tinte: number; // -1 verde … +1 magenta
 }
 
 export type PropAnimable = 'escala' | 'x' | 'y' | 'volumen';

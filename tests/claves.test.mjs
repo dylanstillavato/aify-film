@@ -43,3 +43,14 @@ test('keyframes de volumen', () => {
   assert.equal(encuadreEn(c, 1), c); // el volumen no toca el encuadre
   assert.match(expresionClave(c, 'volumen', 1), /^if\(lt\(t,/);
 });
+
+import { matrizColor, filtrosColor, valoresFeColor, colorNeutro } from '../shared/modelo.mjs';
+test('color manual: neutro no hace nada y la matriz sale igual en vista previa y export', () => {
+  assert.equal(matrizColor({ exposicion: 0, contraste: 1, saturacion: 1, temperatura: 0, tinte: 0 }), null);
+  assert.deepEqual(filtrosColor(undefined), []);
+  assert.ok(colorNeutro(undefined));
+  const bn = matrizColor({ saturacion: 0 });
+  assert.ok(Math.abs(bn.m[0][1] - 0.7152) < 1e-9 && Math.abs(bn.m[2][1] - 0.7152) < 1e-9); // blanco y negro
+  assert.equal(valoresFeColor({ contraste: 1.2 }).split(' ').length, 20);
+  assert.match(filtrosColor({ contraste: 1.2 }).join(','), /colorchannelmixer=.*lutrgb=/);
+});

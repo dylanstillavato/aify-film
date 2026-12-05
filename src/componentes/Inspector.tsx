@@ -109,7 +109,7 @@ export function Inspector() {
             </div>
             <Encuadre clip={clip} />
             {medio.tipo === 'video' && <Velocidad clip={clip} />}
-            {medio.tipo === 'video' && <SelectorLook ids={new Set(clips.map((c) => c.id))} look={clip.look ?? null} medioId={clip.medio} />}
+            <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
           </>
         )}
         {pista.tipo === 'audio' && (
@@ -209,7 +209,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
 
 let looksCache: { nombre: string; ruta: string }[] | null = null;
 
-function SelectorLook({ ids, look, medioId }: { ids: Set<string>; look: string | null; medioId: string }) {
+export function SelectorLook({ ids, look, medioId }: { ids: Set<string>; look: string | null; medioId: string }) {
   const [looks, setLooks] = useState(looksCache || []);
   const st = useMedios()[medioId];
   useEffect(() => {

@@ -1,7 +1,7 @@
 // La persona por delante de los subtítulos: se dibuja encima del texto el vídeo que se ve,
 // recortado con su silueta (Vision de macOS, en caché por medio y giro). No reconoce a nadie.
 import { useEffect, useRef } from 'react';
-import { fin, encuadreEn } from '../../shared/modelo.mjs';
+import { fin, encuadreEn, colorNeutro } from '../../shared/modelo.mjs';
 import { almacen, reloj } from '../estado';
 import type { Clip, Proyecto } from '../tipos';
 
@@ -173,12 +173,16 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
         return;
       }
       // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
-      const clave = `${c.id}|${v.currentTime}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}`;
+      const clave = `${c.id}|${JSON.stringify(c.color ?? '')}|${v.currentTime}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}`;
       if (clave === ultimo) return;
       ultimo = clave;
       // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:
       // así los dos van a la vez y no se ve la persona doble cuando se mueve.
       gf.clearRect(0, 0, W, H);
+      // Con el mismo color manual que el vídeo de debajo.
+      const filtro = colorNeutro(c.color) ? 'none' : `url(#color-${c.id})`;
+      gf.filter = filtro;
+      g.filter = filtro;
       conColocacion(gf, W, H, c, v.videoWidth, v.videoHeight, (dw, dh) => gf.drawImage(v, -dw / 2, -dh / 2, dw, dh));
       g.clearRect(0, 0, W, H);
       pintarPersona(g, W, H, c, v, v.videoWidth, v.videoHeight, s, v.currentTime);
