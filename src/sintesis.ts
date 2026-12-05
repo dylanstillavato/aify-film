@@ -2,7 +2,7 @@
 // eco) que se renderiza sin conexión con Web Audio y se guarda como WAV. Mismos parámetros y
 // misma semilla = mismo sonido; «Otra versión» cambia la semilla.
 
-export type TipoSfx = 'whoosh' | 'swoosh' | 'riser' | 'impacto' | 'boom' | 'pop' | 'click' | 'ding' | 'logro' | 'glitch' | 'burbuja' | 'obturador' | 'tecleo' | 'reverso' | 'error';
+export type TipoSfx = 'whoosh' | 'swoosh' | 'riser' | 'impacto' | 'boom' | 'pop' | 'click' | 'ding' | 'logro' | 'glitch' | 'burbuja' | 'obturador' | 'tecleo' | 'reverso' | 'error' | 'dinero' | 'monedas';
 
 export type Receta = {
   tipo: TipoSfx;
@@ -29,6 +29,8 @@ export const TIPOS_SFX: Record<TipoSfx, { nombre: string; dur: number; ayuda: st
   burbuja: { nombre: 'Burbuja', dur: 0.2, ayuda: 'Blup suave' },
   obturador: { nombre: 'Cámara', dur: 0.3, ayuda: 'Obturador de foto' },
   tecleo: { nombre: 'Tecleo', dur: 1.2, ayuda: 'Teclas de ordenador' },
+  dinero: { nombre: 'Dinero (caja)', dur: 1.1, ayuda: 'Ka-ching de caja registradora, para cifras y precios' },
+  monedas: { nombre: 'Monedas', dur: 0.8, ayuda: 'Monedas que caen y tintinean' },
 };
 
 const SR = 48000;
@@ -284,6 +286,55 @@ function construir(ctx: BaseAudioContext, rc: Receta, salida: AudioNode) {
         s.connect(bp).connect(a).connect(g());
         s.start(t0);
       });
+      break;
+    }
+    case 'dinero':
+    case 'monedas': {
+      // Moneda: parciales metálicos inarmónicos muy agudos que se apagan rápido.
+      const moneda = (t0: number, f: number, fuerza: number, largo: number) => {
+        [1, 2.71, 5.12].forEach((m, i) => {
+          const o = tonoOsc(ctx, 'sine', f * m);
+          const a = ctx.createGain();
+          env(a.gain, t0, fuerza * [0.5, 0.28 * (0.5 + B), 0.12 * B][i], 0.001, t0 + largo / (1 + i));
+          o.connect(a).connect(g());
+          o.start(t0);
+          o.stop(D);
+        });
+        const s = ruido(ctx, 0.02, r);
+        const a = ctx.createGain();
+        env(a.gain, t0, fuerza * 0.35, 0.001, t0 + 0.015);
+        s.connect(filtro('highpass', 5000)).connect(a).connect(g());
+        s.start(t0);
+      };
+      const agudo = Math.pow(2, T - 0.5);
+      if (rc.tipo === 'dinero') {
+        // Cajón que se abre (golpe mecánico) y la campana «ching» en dos golpes.
+        const s = ruido(ctx, 0.08, r);
+        const a = ctx.createGain();
+        env(a.gain, 0, 0.9, 0.002, 0.07);
+        s.connect(filtro('bandpass', 700 * agudo, 1.2)).connect(a).connect(g());
+        s.start(0);
+        [0.07, 0.15].forEach((t0, k) => {
+          const f = (k ? 2640 : 2200) * agudo * v(0.98, 1.02);
+          [1, 2.32, 3.86, 5.53].forEach((m, i) => {
+            const o = tonoOsc(ctx, i ? 'sine' : 'triangle', f * m);
+            const ga = ctx.createGain();
+            env(ga.gain, t0, [0.55, 0.3 * (0.4 + B), 0.16 * B, 0.08 * B][i] * (k ? 1 : 0.8), 0.002, t0 + (D - t0) / (1 + i * 0.7));
+            o.connect(ga).connect(g());
+            o.start(t0);
+            o.stop(D);
+          });
+        });
+        for (let i = 0; i < 5; i++) moneda(v(0.2, 0.55), v(3200, 4800) * agudo, v(0.15, 0.3), v(0.08, 0.18));
+      } else {
+        let t = 0;
+        let fuerza = 0.7;
+        while (t < D - 0.1) {
+          moneda(t, v(2800, 5200) * agudo, fuerza, v(0.1, 0.25));
+          t += v(0.03, 0.12);
+          fuerza *= v(0.8, 0.95);
+        }
+      }
       break;
     }
     case 'tecleo': {
