@@ -1292,13 +1292,19 @@ export function anadirLinea(id: string, idx: number, dir: -1 | 1) {
 
 // ── Motion graphics ─────────────────────────────────────────────
 /** La pista de gráficos (arriba del todo); si no hay, la crea. */
-function pistaGraficos(p: Proyecto): [Proyecto, string] {
-  const ya = p.pistas.find((t) => t.tipo === 'texto' && t.papel === 'grafico');
-  if (ya) return [p, ya.id];
+/**
+ * Pista de gráficos libre entre `ini` y `fin`: la primera que no tenga nada ahí. Si todas están
+ * ocupadas, crea otra («Gráficos 2», «Gráficos 3»…) encima, para que salgan a la vez.
+ */
+function pistaGraficos(p: Proyecto, ini = 0, fin_ = 0): [Proyecto, string] {
+  const graficas = p.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'grafico');
+  const libre = graficas.find((t) => !t.bloqueada && !p.clips.some((c) => c.pista === t.id && c.start < fin_ - 1e-6 && c.start + c.dur > ini + 1e-6));
+  if (libre) return [p, libre.id];
   let n = 1;
   while (p.pistas.some((t) => t.id === `g${n}`)) n++;
   const id = `g${n}`;
-  return [{ ...p, pistas: [{ id, tipo: 'texto', nombre: 'Gráficos', papel: 'grafico', oculta: false, bloqueada: false } as Pista, ...p.pistas] }, id];
+  const nombre = graficas.length ? `Gráficos ${graficas.length + 1}` : 'Gráficos';
+  return [{ ...p, pistas: [{ id, tipo: 'texto', nombre, papel: 'grafico', oculta: false, bloqueada: false } as Pista, ...p.pistas] }, id];
 }
 
 /** Pone un gráfico en el cabezal (o en `t`), en su pista, sin pisar los demás gráficos. */
@@ -1307,9 +1313,9 @@ export function anadirGrafico(tipo: TipoGrafico, t?: number, datos?: Record<stri
   const id = nuevoId('c');
   cambiar(
     (p0) => {
-      const [p, pista] = pistaGraficos(p0);
-      const ini = aFotograma(t ?? reloj.get().t, p.fps);
-      const d = aFotograma(dur ?? def.dur, p.fps);
+      const ini = aFotograma(t ?? reloj.get().t, p0.fps);
+      const d = aFotograma(dur ?? def.dur, p0.fps);
+      const [p, pista] = pistaGraficos(p0, ini, ini + d);
       const clips = sobrescribir(p.clips, pista, ini, ini + d);
       return { ...p, clips: [...clips, { id, medio: '', pista, start: ini, in: 0, dur: d, grafico: { tipo, datos: { ...def.datos, ...(datos || {}) } } }] };
     },
