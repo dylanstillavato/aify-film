@@ -185,7 +185,25 @@ ipcMain.handle('proyecto:abrir', async () => {
   return { ruta: r.filePaths[0], json: fs.readFileSync(r.filePaths[0], 'utf8') };
 });
 
+// Seguro: si el autoguardado que hay es de OTRO proyecto con cambios sin guardar (p. ej. se
+// pulsa «Nuevo» sin guardar), antes de pisarlo se copia a copias/ (se quedan las 20 últimas).
 ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
+  try {
+    if (fs.existsSync(AUTOGUARDADO())) {
+      const viejo = JSON.parse(fs.readFileSync(AUTOGUARDADO(), 'utf8'));
+      const nuevo = JSON.parse(json);
+      const otro = (viejo.ruta || viejo.proyecto?.nombre) !== (nuevo.ruta || nuevo.proyecto?.nombre);
+      if (otro && !viejo.guardado && viejo.proyecto?.clips?.length) {
+        const dir = path.join(app.getPath('userData'), 'copias');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.copyFileSync(AUTOGUARDADO(), path.join(dir, `autoguardado-${new Date().toISOString().replace(/[:.]/g, '-')}.aifyfilm`));
+        const lista = fs.readdirSync(dir).filter((f) => f.endsWith('.aifyfilm')).sort();
+        for (const f of lista.slice(0, Math.max(0, lista.length - 20))) fs.unlinkSync(path.join(dir, f));
+      }
+    }
+  } catch {
+    /* el seguro nunca impide guardar */
+  }
   fs.writeFileSync(AUTOGUARDADO(), json);
   return true;
 });
