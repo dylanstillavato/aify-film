@@ -1416,6 +1416,7 @@ function nivelVoz(p: Proyecto) {
 export async function libreriaSfx() {
   const grupos = await window.film2.sonidos().catch(() => []);
   const todos = grupos.filter((g) => g.nombre.startsWith('SFX') && !g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
+  const generados = grupos.filter((g) => g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
   const de = (grupo: RegExp, nombre: RegExp, no?: RegExp) => todos.filter((a) => grupo.test(a.grupo) && nombre.test(a.nombre) && !(no && no.test(a.nombre)));
   const lib: Record<Cat, typeof todos> = {
     woosh: de(/Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
@@ -1426,7 +1427,7 @@ export async function libreriaSfx() {
     glitch: de(/Glitches/, /glitch/i),
     flash: de(/Fotos/, /flash|shutter|shot/i),
     error: de(/Varios/, /Error y pregunta/i),
-    caja: de(/Varios/, /Cash register/i),
+    caja: [...de(/Varios/, /Cash register/i), ...generados.filter((a) => /dinero|moneda|caja|cash|coin/i.test(a.nombre))],
     reloj: de(/Varios/, /RELOJ/i),
     golpe: de(/Varios/, /^Golpe/i),
     subida: de(/Varios/, /Sci-fi/i),
@@ -1443,7 +1444,7 @@ function catEmoji(e: string): Cat {
   if (es('💻 🎬')) return 'glitch';
   if (es('📸')) return 'flash';
   if (es('❌ ⚠️ 🤔 😱 🤯')) return 'error';
-  if (es('💰 💶')) return 'caja';
+  if (es('💰 💶 💸 🤑 💵 🪙')) return 'caja';
   if (es('⏰')) return 'reloj';
   if (es('🔥 📉')) return 'golpe';
   if (es('📈 🚀')) return 'subida';
@@ -1452,12 +1453,13 @@ function catEmoji(e: string): Cat {
 const PRIORIDAD: Record<Cat, number> = { woosh: 2, click: 1, marcado: 1, destello: 3, notificacion: 3, glitch: 3, flash: 3, error: 3, caja: 3, reloj: 3, golpe: 3, subida: 3, contador: 3 };
 
 /** Momentos del vídeo a los que se les puede poner sonido, y su configuración. */
-export type MomentoSfx = 'textos' | 'claves' | 'cortes' | 'brollEntra' | 'brollSale' | 'fotos' | 'graficos';
+export type MomentoSfx = 'textos' | 'claves' | 'dinero' | 'cortes' | 'brollEntra' | 'brollSale' | 'fotos' | 'graficos';
 export type ConfigMomento = { on: boolean; sonidos: string[]; ajuste: number }; // sonidos vacío = automático; ajuste en dB sobre el nivel automático
 /** `bajo` = dB por debajo de los picos de la voz a los que va el pico del sonido. */
 export const MOMENTOS_SFX: { id: MomentoSfx; nombre: string; ayuda: string; cat: Cat; bajo: number; on: boolean }[] = [
   { id: 'textos', nombre: 'Textos', ayuda: 'Cada bloque de subtítulos que entra', cat: 'click', bajo: 8, on: true },
   { id: 'claves', nombre: 'Palabras clave', ayuda: 'Bloques con una palabra destacada (clave, enorme o mega)', cat: 'marcado', bajo: 5, on: true },
+  { id: 'dinero', nombre: 'Dinero', ayuda: 'Cifras con €, $, «euros», «mil» o «millones», contadores de dinero y emojis 💰💶💸🤑', cat: 'caja', bajo: 4, on: true },
   { id: 'cortes', nombre: 'Cortes', ayuda: 'Cada corte entre clips de la persona hablando (V1), sin b-roll encima', cat: 'woosh', bajo: 9, on: false },
   { id: 'brollEntra', nombre: 'Entrada de b-roll', ayuda: 'Cuando aparece un plano de recurso', cat: 'woosh', bajo: 5, on: true },
   { id: 'brollSale', nombre: 'Salida de b-roll', ayuda: 'Cuando se va el plano de recurso y vuelve la persona', cat: 'woosh', bajo: 7, on: false },
@@ -1493,6 +1495,9 @@ export async function sonidosElegibles() {
   return grupos.filter((g) => g.nombre.startsWith('SFX'));
 }
 
+/** Texto que habla de dinero: cifras con moneda o «mil/millones», o la palabra euros/dólares. */
+const DINERO = /[€$]|\b\d[\d.,]*\s*(k|mil|millones?|euros?|pavos|dólares?)\b|\beuros?\b|\bdólares?\b/i;
+
 export async function sfxDelVideo() {
   const p = proy();
   const cfg = configSfx(p);
@@ -1523,11 +1528,20 @@ export async function sfxDelVideo() {
     }
     if (c.grafico) {
       const g = c.grafico;
-      if (g.tipo === 'emoji') ev.push({ t: c.start + 0.12, cat: catEmoji(g.datos.emoji || ''), que: `emoji ${g.datos.emoji || ''}`, mom: 'graficos' });
-      else if (g.tipo === 'contador') ev.push({ t: c.start, cat: 'contador', que: 'contador', mom: 'graficos' });
+      const ce = g.tipo === 'emoji' ? catEmoji(g.datos.emoji || '') : null;
+      if (ce) ev.push({ t: c.start + 0.12, cat: ce, que: `emoji ${g.datos.emoji || ''}`, mom: ce === 'caja' ? 'dinero' : 'graficos' });
+      else if (g.tipo === 'contador') {
+        ev.push({ t: c.start, cat: 'contador', que: 'contador', mom: 'graficos' });
+        // Contador de dinero: ka-ching al llegar a la cifra.
+        if (DINERO.test(JSON.stringify(g.datos))) ev.push({ t: c.start + Math.min(c.dur * 0.8, Number(g.datos.dur) || 1.6), cat: 'caja', que: 'contador de dinero', mom: 'dinero' });
+      }
       else ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}`, mom: 'graficos' });
     } else if (pista.tipo === 'texto' && pista.papel !== 'titulo' && c.diseno && c.texto) {
       const clave = c.diseno.lineas.some((l) => l.tipo === 'clave' || l.tam === 'mega' || l.tam === 'enorme');
+      if (DINERO.test(c.texto)) {
+        ev.push({ t: c.start, cat: 'caja', que: `dinero «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: 'dinero' });
+        continue;
+      }
       ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `${clave ? 'clave' : 'texto'} «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: clave ? 'claves' : 'textos' });
     }
   }
