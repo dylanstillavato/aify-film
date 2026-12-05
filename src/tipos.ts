@@ -26,7 +26,8 @@ export interface Pista {
 
 export interface Clip {
   grafico?: Grafico; // motion graphic (pista de gráficos)
-  anim?: AnimTexto; // cómo entra y cómo sale (si no, la de siempre)
+  anim?: AnimTexto;
+  efecto?: EfectoTexto; // palabra suelta: sombra o resplandor // cómo entra y cómo sale (si no, la de siempre)
   estilo?: EstiloTexto; // plantilla propia de este tramo de subtítulos (si no, la del proyecto)
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
@@ -53,7 +54,11 @@ export interface Clip {
 }
 
 /** Una línea de un bloque: sus `n` palabras siguientes y cómo se ven. */
+/** Sombra o resplandor exterior de un texto (si no, el de siempre). */
+export type EfectoTexto = { tipo: 'ninguno' | 'sombra' | 'resplandor'; color?: string; fuerza?: number };
+
 export interface LineaDiseno {
+  efecto?: EfectoTexto;
   n: number;
   tipo: 'pequena' | 'grande' | 'clave';
   color?: string;

@@ -1,5 +1,5 @@
 import { ajustar, almacen } from '../estado';
-import { EditorBloque, EntradaSalida } from './EditorBloque';
+import { EditorBloque, EditorEfecto, efectoEnTodos, EntradaSalida } from './EditorBloque';
 import { EditorGrafico } from './PanelGraficos';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { FORMATOS, timecode } from '../../shared/modelo.mjs';
@@ -163,6 +163,16 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
           </label>
         )}
         {bloques && !clip.diseno && rol === 'Subtítulo' && <EntradaSalida c={clip} />}
+        {bloques && !clip.diseno && rol === 'Subtítulo' && (
+          <>
+            <h4 className="seccion-editor">Sombra y resplandor</h4>
+            <EditorEfecto
+              valor={clip.efecto}
+              poner={(efecto) => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, efecto } : x)) }))}
+              enTodos={() => efectoEnTodos(clip, clip.efecto)}
+            />
+          </>
+        )}
         {bloques ? <EditorBloque c={clip} /> : <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>}
         <div className="fila-botones">
           <button className="boton-sec" title="Añade un subtítulo nuevo justo antes de este (sin borrar nada)" onClick={() => insertarJunto(id, -1)}>

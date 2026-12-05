@@ -6,7 +6,7 @@ import { planAutomatico, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
 import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
 import { tiempoPalabra, anadirLinea } from '../acciones';
-import type { AnimTexto, Clip, Diseno, Entrada, LineaDiseno, Salida } from '../tipos';
+import type { AnimTexto, Clip, Diseno, EfectoTexto, Entrada, LineaDiseno, Salida } from '../tipos';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja' }[] = [
   { n: 'Negativo azul', color: '#1E78FF', negativo: true, tono: 'azul' },
@@ -208,6 +208,21 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
                       <input type="checkbox" checked={!!l.negativo} onChange={(e) => lineaDe(i, { negativo: e.target.checked })} /> Negativo del vídeo
                     </label>
                   </div>
+                </div>
+                <div className="grupo-linea">
+                  <span className="etiqueta">Sombra y resplandor</span>
+                  {l.negativo ? (
+                    <p className="ayuda">En negativo no lleva sombra ni resplandor.</p>
+                  ) : (
+                    <EditorEfecto
+                      valor={l.efecto}
+                      poner={(efecto) => lineaDe(i, { efecto })}
+                      enTodo={() =>
+                        cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id && x.diseno ? { ...x, diseno: { ...x.diseno, lineas: x.diseno.lineas.map((ll) => ({ ...ll, efecto: l.efecto })) } } : x)) }))
+                      }
+                      enTodos={() => efectoEnTodos(c, l.efecto)}
+                    />
+                  )}
                 </div>
                 <div className="grupo-linea">
                   <span className="etiqueta">Cómo sale</span>
@@ -441,6 +456,68 @@ export function EntradaSalida({ c }: { c: Clip }) {
           </button>
         )}
       </div>
+    </>
+  );
+}
+
+/** Pone la sombra/resplandor en todos los subtítulos de la pista (todas sus partes y las palabras sueltas). */
+export function efectoEnTodos(c: Clip, efecto: EfectoTexto | undefined) {
+  cambiar((p) => ({
+    ...p,
+    clips: p.clips.map((x) =>
+      x.pista !== c.pista || x.grafico || !(x.texto || x.diseno)
+        ? x
+        : x.diseno
+          ? { ...x, diseno: { ...x.diseno, lineas: x.diseno.lineas.map((ll) => ({ ...ll, efecto })) } }
+          : { ...x, efecto },
+    ),
+  }));
+}
+
+const COLORES_EFECTO = ['#000000', '#FFFFFF', '#F2E14C', '#FF6A00', '#1E78FF', '#3DF0F5', '#E0284B', '#22C55E'];
+
+/** Sombra o resplandor exterior: tipo, color y fuerza. */
+export function EditorEfecto({ valor, poner, enTodo, enTodos }: { valor?: EfectoTexto; poner: (e: EfectoTexto | undefined) => void; enTodo?: () => void; enTodos?: () => void }) {
+  const tipo = valor?.tipo;
+  const defecto = tipo === 'sombra' ? '#000000' : '#FFFFFF';
+  return (
+    <>
+      <div className="segmentado">
+        {([undefined, 'ninguno', 'sombra', 'resplandor'] as const).map((t) => (
+          <button key={t || 'siempre'} className={tipo === t ? 'activo' : ''} onClick={() => poner(t ? { tipo: t, color: valor?.color, fuerza: valor?.fuerza } : undefined)}>
+            {t === 'ninguno' ? 'Nada' : t === 'sombra' ? 'Sombra' : t === 'resplandor' ? 'Resplandor' : 'La de siempre'}
+          </button>
+        ))}
+      </div>
+      {(tipo === 'sombra' || tipo === 'resplandor') && (
+        <>
+          <div className="chips">
+            {COLORES_EFECTO.map((x) => (
+              <button key={x} className={`chip-color${(valor?.color || defecto).toLowerCase() === x.toLowerCase() ? ' activo' : ''}`} style={{ background: x }} title={x} onClick={() => poner({ ...valor!, color: x })} />
+            ))}
+            <input type="color" value={valor?.color || defecto} onChange={(e) => poner({ ...valor!, color: e.target.value })} title="Otro color" />
+          </div>
+          <label className="campo">
+            <span>Fuerza</span>
+            <input type="range" min={0} max={1} step={0.01} value={valor?.fuerza ?? 0.5} onChange={(e) => poner({ ...valor!, fuerza: Number(e.target.value) })} />
+            <span className="valor">{Math.round((valor?.fuerza ?? 0.5) * 100)}</span>
+          </label>
+        </>
+      )}
+      {(enTodo || enTodos) && (
+        <div className="fila-botones">
+          {enTodo && (
+            <button className="boton-enlace" onClick={enTodo}>
+              En todo el bloque
+            </button>
+          )}
+          {enTodos && (
+            <button className="boton-enlace" onClick={enTodos}>
+              En todos los subtítulos
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }

@@ -5,7 +5,7 @@
 //   línea sale hacia un lado con desenfoque de movimiento.
 // Todo depende solo del tiempo, así que la exportación (que fotografía esta capa) sale igual.
 import { tiemposDePalabras } from '../../shared/modelo.mjs';
-import type { AnimTexto, Clip, Diseno, EstiloTexto, LineaDiseno } from '../tipos';
+import type { AnimTexto, Clip, Diseno, EfectoTexto, EstiloTexto, LineaDiseno } from '../tipos';
 
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 const SERIF = '"Bodoni 72", Didot, "Times New Roman", serif';
@@ -47,6 +47,22 @@ function entrada(a: number, an: AnimTexto | undefined, escala: number): React.CS
     default:
       return { opacity: s, transform: `translateX(${(1 - s) * -0.22}em)`, filter: mov((1 - s) * 18 * escala) || undefined };
   }
+}
+/**
+ * Sombra o resplandor exterior elegido a mano (filtro CSS). `px` = tamaño de la letra en pantalla.
+ * Devuelve null si no se ha elegido (y entonces va el de siempre).
+ */
+export function filtroEfecto(ef: EfectoTexto | undefined, px: number): string | null {
+  if (!ef) return null;
+  if (ef.tipo === 'ninguno') return '';
+  const f = ef.fuerza ?? 0.5;
+  if (ef.tipo === 'sombra') {
+    const c = ef.color || '#000000';
+    const a = Math.round(Math.min(1, 0.35 + f * 0.6) * 255).toString(16).padStart(2, '0');
+    return `drop-shadow(0 ${(0.02 + f * 0.06) * px}px ${(0.04 + f * 0.18) * px}px ${c}${a})`;
+  }
+  const c = ef.color || '#FFFFFF';
+  return `drop-shadow(0 0 ${(0.03 + f * 0.06) * px}px ${c}) drop-shadow(0 0 ${(0.08 + f * 0.3) * px}px ${c})`;
 }
 const blur = (px: number) => (px > 0.3 ? `blur(${px.toFixed(1)}px)` : undefined);
 
@@ -145,10 +161,10 @@ export function PalabraSuelta({ c, e, local, escala }: { c: Clip; e: EstiloTexto
         fontSize: (e.tamano || 66) * (e.suelta?.escala ?? 0.66) * escala,
         letterSpacing: '-0.01em',
         color: '#fff',
-        textShadow: `0 ${2 * escala}px ${10 * escala}px rgba(0,0,0,.35)`,
+        textShadow: c.efecto ? undefined : `0 ${2 * escala}px ${10 * escala}px rgba(0,0,0,.35)`,
         transform: `translate(-50%, -50%) ${fuera.transform === 'none' ? '' : fuera.transform} ${en.transform || ''}`,
         opacity: Number(en.opacity ?? 1) * fuera.opacity,
-        filter: [en.filter, fuera.filtro].filter(Boolean).join(' ') || undefined,
+        filter: [en.filter, fuera.filtro, filtroEfecto(c.efecto, (e.tamano || 66) * (e.suelta?.escala ?? 0.66) * escala)].filter(Boolean).join(' ') || undefined,
         lineHeight: 1.1,
       }}
     >
@@ -206,7 +222,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
           opacity: sal.opacity,
           visibility: oculta ? 'hidden' : undefined,
           color: neg ? (typeof tinte === 'string' ? tinte : tinte ? tinteDe(l) : '#FFFFFF') : undefined,
-          filter: [sal.filtro, neg ? '' : brillo, neg ? '' : sombra].filter(Boolean).join(' ') || undefined,
+          filter: [sal.filtro, ...(neg ? [] : (() => { const ef = filtroEfecto(l.efecto, px); return ef === null ? [brillo, sombra] : [ef]; })())].filter(Boolean).join(' ') || undefined,
         }}
       >
         {palabras.map((p, j) => {
