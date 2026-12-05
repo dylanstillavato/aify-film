@@ -569,6 +569,22 @@ ipcMain.handle('ia:disponible', async () => !!binarioClaude());
 const rutaPlantillas = () =>
   [path.join(BOVEDA, 'resources/film/plantillas.json'), path.join(app.getPath('userData'), 'plantillas.json'), path.join(AQUI, 'plantillas.ejemplo.json')].find((r) => fs.existsSync(r));
 ipcMain.handle('plantillas:listar', async () => JSON.parse(fs.readFileSync(rutaPlantillas(), 'utf8')));
+// Guarda cambios en una plantilla (copia del archivo antes, en userData/copias). Las notas se conservan.
+ipcMain.handle('plantillas:guardar', async (_e, id, cambios) => {
+  const ruta = rutaPlantillas();
+  const d = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+  const pl = d.plantillas.find((x) => x.id === id);
+  if (!pl) throw new Error(`No encuentro la plantilla «${id}»`);
+  const dir = path.join(app.getPath('userData'), 'copias');
+  fs.mkdirSync(dir, { recursive: true });
+  const copia = path.join(dir, `plantillas-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  fs.copyFileSync(ruta, copia);
+  const notas = pl.subtitulos?.notas;
+  Object.assign(pl, cambios);
+  if (notas && pl.subtitulos) pl.subtitulos.notas = notas;
+  fs.writeFileSync(ruta, JSON.stringify(d, null, 2));
+  return { ok: true, copia };
+});
 
 // ── Fase 6: programar en Aify (con tu Claude y el conector de Aify) ─
 /** Desfase de Madrid para una fecha (en invierno +01:00, en verano +02:00). */

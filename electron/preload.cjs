@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('film2', {
   proponer: (prompt) => ipcRenderer.invoke('ia:proponer', prompt),
   iaDisponible: () => ipcRenderer.invoke('ia:disponible'),
   plantillas: () => ipcRenderer.invoke('plantillas:listar'),
+  guardarPlantilla: (id, cambios) => ipcRenderer.invoke('plantillas:guardar', id, cambios),
   clientesAify: () => ipcRenderer.invoke('aify:clientes'),
   programar: (op) => ipcRenderer.invoke('aify:programar', op),
   alProgresoAify: escuchar('aify:progreso'),

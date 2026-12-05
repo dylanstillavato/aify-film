@@ -938,6 +938,7 @@ export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
   const { modo, palabras } = pl.subtitulos;
   cambiar((p) => conPlantilla(p, pl, reglasGlobales) as Proyecto);
   pedirProxiesDeColor(proy());
+  ponerMusicaDePlantilla(pl);
   // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
   const p = proy();
   if (p.clips.some((c) => c.pista === pistaDe(p, 'subtitulo')?.id)) generarSubtitulos(modo, palabras || 3);
@@ -1739,4 +1740,41 @@ export function colorATodo(id: string) {
   }));
   if (o.look) pedirProxiesDeColor(proy());
   return n;
+}
+
+/** Música de la plantilla: si el montaje aún no tiene música, la pone en su pista como en la plantilla. */
+async function ponerMusicaDePlantilla(pl: Plantilla) {
+  const p0 = proy();
+  const pista = p0.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica');
+  if (!pl.musica || !pista || p0.clips.some((c) => c.pista === pista.id) || !p0.clips.length) return;
+  const [id] = await importar([pl.musica]).catch(() => [] as string[]);
+  if (!id) return;
+  const o = pl.musicaOp || { volumen: 0.2, desde: 0, entra: 0 };
+  cambiar((p) => {
+    const m = p.medios[id];
+    const total = duracionProyecto(p);
+    const start = Math.min(o.entra || 0, Math.max(0, total - 1));
+    const dur = Math.min(total - start, (m?.duracion ?? total) - (o.desde || 0));
+    if (!m || dur <= 0.1 || p.clips.some((c) => c.pista === pista.id)) return p;
+    const clip: Clip = { id: nuevoId('c'), medio: id, pista: pista.id, start, in: o.desde || 0, dur, volumen: o.volumen, fundidoEntra: o.fundidoEntra || undefined, fundidoSale: o.fundidoSale || undefined };
+    return { ...p, clips: [...p.clips, clip] };
+  });
+}
+
+/** Guarda el estilo de este montaje (subtítulos, gancho, look, SFX por momento, ducking y música) en una plantilla. */
+export async function guardarEnPlantilla(id: string) {
+  const p = proy();
+  const pista = p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica');
+  const mus = pista ? p.clips.filter((c) => c.pista === pista.id).sort((a, b) => a.start - b.start)[0] : undefined;
+  const cambios: Partial<Plantilla> = {
+    formato: p.formato,
+    look: p.look ?? null,
+    destinoLinea: p.cliente ?? null,
+    subtitulos: { ...p.estilos.subtitulo, modo: p.modoSubtitulos?.modo || 'palabra', palabras: p.modoSubtitulos?.palabras || 1 } as Plantilla['subtitulos'],
+    hook: p.estilos.titulo,
+    sfxMomentos: p.sfx,
+    ducking: p.ducking !== false,
+    ...(mus ? { musica: p.medios[mus.medio]?.ruta ?? null, musicaOp: { volumen: mus.volumen ?? 1, desde: mus.in, entra: mus.start, fundidoEntra: mus.fundidoEntra ?? null, fundidoSale: mus.fundidoSale ?? null } } : {}),
+  };
+  return window.film2.guardarPlantilla(id, cambios);
 }

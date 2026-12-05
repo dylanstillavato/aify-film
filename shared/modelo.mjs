@@ -282,6 +282,8 @@ export function conPlantilla(p, pl, reglasGlobales = []) {
     look: pl.look,
     modoSubtitulos: { modo, palabras: palabras || 3 },
     estilos: { subtitulo: sub, titulo: pl.hook },
+    ...(pl.sfxMomentos ? { sfx: { ...(p.sfx || {}), ...pl.sfxMomentos } } : {}),
+    ...(pl.ducking !== undefined ? { ducking: pl.ducking } : {}),
     clips: p.clips.map((c) => (p.medios[c.medio]?.tipo === 'video' ? { ...c, look: pl.look || undefined } : c)),
   };
 }

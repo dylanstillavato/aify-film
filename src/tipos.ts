@@ -142,6 +142,9 @@ export interface Plantilla {
   musica: string | null;
   sfx?: string;
   reglasIA: string[];
+  musicaOp?: { volumen: number; desde: number; entra: number; fundidoEntra?: number | null; fundidoSale?: number | null }; // cómo va la música
+  sfxMomentos?: Proyecto['sfx']; // qué suena en cada momento (SFX del vídeo)
+  ducking?: boolean;
 }
 
 export interface Palabra {
@@ -204,6 +207,7 @@ declare global {
       proponer(prompt: string): Promise<any>;
       iaDisponible(): Promise<boolean>;
       plantillas(): Promise<{ global: string[]; plantillas: Plantilla[] }>;
+      guardarPlantilla(id: string, cambios: Partial<Plantilla>): Promise<{ ok: boolean; copia: string }>;
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
       programar(op: any): Promise<{ ok: boolean; post_id?: string; resumen?: string; error?: string | null }>;
       alProgresoAify(fn: (d: { paso: string }) => void): () => void;

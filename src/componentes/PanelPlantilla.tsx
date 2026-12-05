@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { aplicarPlantilla, editarEstilo } from '../acciones';
+import { aplicarPlantilla, editarEstilo, guardarEnPlantilla } from '../acciones';
 import { cambiar, useEstado } from '../estado';
 import type { EstiloTexto, Plantilla } from '../tipos';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
@@ -96,6 +96,7 @@ export function PanelPlantilla() {
   return (
     <div className="panel-plantilla">
       {/* Con algo seleccionado, primero la plantilla de ese tramo (antes estaba en el panel Clip). */}
+      {actual && <GuardarEnPlantilla id={actual.id} nombre={actual.nombre} alGuardar={() => { cache = null; cargarPlantillas().then(setDatos); }} />}
       {seleccionAlgo && <GaleriaSubtitulos />}
       <GaleriaSubtitulos todo />
       <p className="ayuda">Una plantilla pone el formato, el color de los clips de vídeo, el estilo de subtítulos y títulos, las reglas que sigue la IA y la carpeta de exportar.</p>
@@ -144,6 +145,31 @@ export function PanelPlantilla() {
           </ul>
         </>
       )}
+    </div>
+  );
+}
+
+/** Guarda el estilo de este montaje en su plantilla, para los próximos vídeos. */
+function GuardarEnPlantilla({ id, nombre, alGuardar }: { id: string; nombre: string; alGuardar: () => void }) {
+  const [aviso, setAviso] = useState<string | null>(null);
+  return (
+    <div className="guardar-plantilla">
+      <button
+        className="boton-sec"
+        title="Subtítulos, gancho, look, sonidos de cada momento, ducking y música de este montaje pasan a la plantilla"
+        onClick={async () => {
+          try {
+            await guardarEnPlantilla(id);
+            alGuardar();
+            setAviso(`Guardado en «${nombre}». Los próximos vídeos con esta plantilla saldrán así.`);
+          } catch (e: any) {
+            setAviso(`No se pudo guardar: ${e?.message || e}`);
+          }
+        }}
+      >
+        Guardar este estilo en «{nombre}»
+      </button>
+      {aviso && <div className="aviso">{aviso}</div>}
     </div>
   );
 }
