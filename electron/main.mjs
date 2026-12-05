@@ -987,6 +987,8 @@ function vigilarVolumenes() {
 }
 
 app.whenReady().then(async () => {
+  // Sin empaquetar (npm start), el Dock enseñaría el icono de Electron: se pone el de @Film.
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(path.join(AQUI, '..', 'build', 'icon.png'));
   servidor = await arrancarServidor();
   menu();
   crearVentana();
