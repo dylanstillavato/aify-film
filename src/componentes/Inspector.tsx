@@ -1,7 +1,7 @@
 import { ajustar, almacen } from '../estado';
 import { EditorBloque, EditorEfecto, efectoEnTodos, EntradaSalida } from './EditorBloque';
 import { EditorGrafico } from './PanelGraficos';
-import { encuadreEn, extremosRampa, fuenteEn, INTENSIDADES, RAMPAS, FORMATOS, timecode } from '../../shared/modelo.mjs';
+import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FORMATOS, timecode } from '../../shared/modelo.mjs';
 import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
@@ -115,7 +115,7 @@ export function Inspector() {
         {pista.tipo === 'audio' && (
           <>
             <h4>Sonido</h4>
-            <Deslizador etiqueta="Volumen" valor={clip.volumen ?? 1} min={0} max={2} paso={0.01} reiniciar={1} mostrar={(v) => `${db(v)} dB`} onChange={(v) => ed({ volumen: v })} />
+            <VolumenAnimable clip={clip} />
             {(clip.volumen ?? 1) > 1 && <p className="ayuda">Por encima de 0 dB se oye al exportar; la vista previa llega hasta 0 dB.</p>}
             <Deslizador etiqueta="Entrada" valor={clip.fundidoEntra ?? 0} min={0} max={Math.min(5, clip.dur)} paso={0.01} reiniciar={0} mostrar={(v) => (v ? `${v.toFixed(2)} s` : 'en seco')} onChange={(v) => ed({ fundidoEntra: v || undefined })} />
             <Deslizador etiqueta="Salida" valor={clip.fundidoSale ?? 0} min={0} max={Math.min(5, clip.dur)} paso={0.01} reiniciar={0} mostrar={(v) => (v ? `${v.toFixed(2)} s` : 'en seco')} onChange={(v) => ed({ fundidoSale: v || undefined })} />
@@ -353,5 +353,45 @@ function CurvaRampa({ forma }: { forma: FormaRampa }) {
     <svg width="22" height="12" viewBox="0 0 22 12" className="curva-rampa">
       <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+/** Volumen con keyframes: rombo para ponerlos; con keyframes, el deslizador cambia el del cabezal. */
+function VolumenAnimable({ clip }: { clip: Clip }) {
+  const { t } = useReloj();
+  const local = Math.min(clip.dur, Math.max(0, t - clip.start));
+  const f = fuenteEn(clip, local);
+  const ks = clip.claves?.volumen || [];
+  const enCabezal = ks.some((k) => Math.abs(k.t - f) <= 1 / 120);
+  const ahora = ks.length ? valorEn(clip, 'volumen', f) : (clip.volumen ?? 1);
+  return (
+    <>
+      <div className="fila-animable">
+        <Deslizador etiqueta="Volumen" valor={ahora} min={0} max={2} paso={0.01} reiniciar={1} mostrar={(v) => `${db(v)} dB`} onChange={(v) => cambiarPropiedad('volumen', v)} />
+        <button
+          className={`rombo-boton${enCabezal ? ' en' : ks.length ? ' animado' : ''}`}
+          title={enCabezal ? 'Quitar este keyframe' : 'Poner un keyframe de volumen en el cabezal'}
+          onClick={() => alternarClave('volumen')}
+        />
+      </div>
+      {ks.length > 0 && (
+        <div className="fila-botones">
+          <button className="boton-sec mini" title="Keyframe anterior" onClick={() => saltarClave(-1)}>
+            ◀
+          </button>
+          <button className="boton-sec mini" title="Keyframe siguiente" onClick={() => saltarClave(1)}>
+            ▶
+          </button>
+          <button className="boton-sec mini" title="Quita los keyframes de volumen y deja el de ahora" onClick={() => quitarClaves('volumen')}>
+            Quitar keyframes
+          </button>
+        </div>
+      )}
+      <p className="ayuda">
+        {ks.length
+          ? 'Mueve el cabezal y cambia el volumen: se guarda un keyframe ahí. La línea amarilla del clip enseña cómo sube y baja.'
+          : 'Para subir o bajar el volumen dentro del clip: pon el cabezal, pulsa ◆, muévete y cambia el volumen.'}
+      </p>
+    </>
   );
 }

@@ -589,8 +589,10 @@ export function planValido(plan, n) {
 // La velocidad son rampas que NO cambian la duración del clip ni el tramo del bruto que usa:
 // la velocidad media es 1 (lo que se gana en lo rápido se gasta en lo lento).
 
-export const PROPS_ANIMABLES = ['escala', 'x', 'y'];
-const BASE_PROP = { escala: 1, x: 0, y: 0 };
+export const PROPS_ANIMABLES = ['escala', 'x', 'y']; // encuadre (vídeo e imagen)
+/** Todo lo que puede llevar keyframes: el encuadre y el volumen (audio). */
+export const TODAS_CLAVES = ['escala', 'x', 'y', 'volumen'];
+const BASE_PROP = { escala: 1, x: 0, y: 0, volumen: 1 };
 const suave = (u) => u * u * (3 - 2 * u);
 
 /** Valor de una propiedad en el segundo `fuente` del bruto. */

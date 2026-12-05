@@ -366,7 +366,7 @@ export function construirGrafo(proyecto, op = {}) {
       const et = `a${k++}`;
       filtros.push(
         `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
-          `volume=${n(c.volumen ?? 1)}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
+          `${c.claves?.volumen?.length ? `volume='${expresionClave(c, 'volumen', 1)}':eval=frame` : `volume=${n(c.volumen ?? 1)}`}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
       (porPapel[pista.papel] || porPapel.sfx).push(et);
     }

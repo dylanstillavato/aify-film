@@ -57,7 +57,7 @@ export interface Clip {
   velocidad?: { forma: FormaRampa; lento: number }; // rampa de velocidad (misma duración y mismo tramo del bruto)
 }
 
-export type PropAnimable = 'escala' | 'x' | 'y';
+export type PropAnimable = 'escala' | 'x' | 'y' | 'volumen';
 export interface Clave {
   t: number; // segundo del bruto
   v: number;

@@ -34,3 +34,12 @@ test('keyframes pegados al bruto: cortar no los mueve', () => {
   assert.equal(quitarClave(quitarClave(c, 'escala', 12), 'escala', 10).claves, undefined);
   assert.match(expresionClave(c, 'escala', 1), /^if\(lt\(t,/);
 });
+
+test('keyframes de volumen', () => {
+  let c = { id: 'a', in: 0, dur: 4, start: 0, volumen: 1 };
+  c = ponerClave(c, 'volumen', 2, 0.2);
+  assert.equal(valorEn(c, 'volumen', 0), 1);
+  assert.ok(Math.abs(valorEn(c, 'volumen', 3) - 0.2) < 1e-9);
+  assert.equal(encuadreEn(c, 1), c); // el volumen no toca el encuadre
+  assert.match(expresionClave(c, 'volumen', 1), /^if\(lt\(t,/);
+});

@@ -8,7 +8,7 @@ import { FORMATOS } from '../shared/modelo.mjs';
 // Mac vaya cargado. Sin voz bajo el cabezal manda el reloj. Si el activo aún no puede
 // reproducir al arrancar, el reloj espera.
 
-import { encuadreEn, fin, fuenteEn, velocidadEn } from '../shared/modelo.mjs';
+import { encuadreEn, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
 import type { Clip, EstadoMedio, Proyecto } from './tipos';
 
 interface Ranura {
@@ -126,7 +126,9 @@ class MotorPista {
         const local = t - activo!.start;
         const fe = activo!.fundidoEntra ? Math.min(1, Math.max(0, local / activo!.fundidoEntra)) : 1;
         const fs = activo!.fundidoSale ? Math.min(1, Math.max(0, (activo!.dur - local) / activo!.fundidoSale)) : 1;
-        el.volume = Math.max(0, Math.min(1, (activo!.volumen ?? 1) * ganancia * fe * fs));
+        // Volumen con keyframes: el de este instante.
+        const vol = activo!.claves?.volumen?.length ? valorEn(activo!, 'volumen', esperado) : (activo!.volumen ?? 1);
+        el.volume = Math.max(0, Math.min(1, vol * ganancia * fe * fs));
       }
     }
     for (const r of this.ranuras) {

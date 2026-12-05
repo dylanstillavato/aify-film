@@ -13,3 +13,4 @@
 .rampas .boton-sec, .fila-botones .boton-sec.activo { display: inline-flex; align-items: center; gap: 6px; }
 .boton-sec.activo { outline: 1.5px solid #ffd84a; color: #ffd84a; }
 .curva-rampa { flex: none; }
+.linea-volumen { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
