@@ -1373,21 +1373,44 @@ export async function graficosConIA() {
 // su tipo, ni dos wooshes seguidos, y van unos 10 dB por debajo de la voz. Todo en la pista
 // «SFX vídeo», que se rehace entera cada vez (⌘Z lo deshace).
 type Cat = 'woosh' | 'click' | 'marcado' | 'destello' | 'notificacion' | 'glitch' | 'flash' | 'error' | 'caja' | 'reloj' | 'golpe' | 'subida' | 'contador';
-const PICOS = new Map<string, number>();
+const PICOS = new Map<string, { t: number; db: number }>();
+/** Dónde está el pico de un sonido (s) y cuánto mide (dBFS). */
 async function picoDe(url: string) {
   if (PICOS.has(url)) return PICOS.get(url)!;
   let t = 0;
+  let m = 0;
   try {
     const ctx = new OfflineAudioContext(1, 1, 44100);
     const b = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
     const d = b.getChannelData(0);
-    let m = 0;
     for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > m) (m = Math.abs(d[i])), (t = i / b.sampleRate);
   } catch {
     /* sin pico: empieza en el evento */
   }
-  PICOS.set(url, t);
-  return t;
+  const r = { t, db: m > 0 ? 20 * Math.log10(m) : -6 };
+  PICOS.set(url, r);
+  return r;
+}
+
+/**
+ * Nivel de la voz del montaje (dBFS de los picos al hablar), con la onda que ya calcula la app:
+ * 100 valores por segundo, guardados como raíz de la amplitud. Se toma el percentil 90 de lo que
+ * no es silencio. Si no hay onda todavía, −6 dBFS.
+ */
+function nivelVoz(p: Proyecto) {
+  const voz = p.pistas.filter((t) => t.tipo === 'audio' && (t.papel === 'voz' || /voz/i.test(t.nombre || '')) && !t.muda);
+  const amps: number[] = [];
+  for (const c of p.clips.filter((c) => voz.some((t) => t.id === c.pista) && c.medio && (c.volumen ?? 1) > 0)) {
+    const pk = medios.get()[c.medio]?.picos;
+    if (!pk) continue;
+    for (let i = Math.floor(c.in * 100); i < Math.min(pk.length, Math.ceil((c.in + c.dur) * 100)); i++) {
+      const a = (pk[i] / 255) ** 2 * (c.volumen ?? 1);
+      if (a > 0.01) amps.push(a);
+    }
+  }
+  if (amps.length < 50) return -6;
+  amps.sort((a, b) => a - b);
+  return 20 * Math.log10(amps[Math.floor(amps.length * 0.9)]);
 }
 
 export async function libreriaSfx() {
@@ -1430,15 +1453,16 @@ const PRIORIDAD: Record<Cat, number> = { woosh: 2, click: 1, marcado: 1, destell
 
 /** Momentos del vídeo a los que se les puede poner sonido, y su configuración. */
 export type MomentoSfx = 'textos' | 'claves' | 'cortes' | 'brollEntra' | 'brollSale' | 'fotos' | 'graficos';
-export type ConfigMomento = { on: boolean; sonidos: string[]; vol: number }; // sonidos vacío = automático
-export const MOMENTOS_SFX: { id: MomentoSfx; nombre: string; ayuda: string; cat: Cat; vol: number; on: boolean }[] = [
-  { id: 'textos', nombre: 'Textos', ayuda: 'Cada bloque de subtítulos que entra', cat: 'click', vol: 0.18, on: true },
-  { id: 'claves', nombre: 'Palabras clave', ayuda: 'Bloques con una palabra destacada (clave, enorme o mega)', cat: 'marcado', vol: 0.28, on: true },
-  { id: 'cortes', nombre: 'Cortes', ayuda: 'Cada corte entre clips de la persona hablando (V1), sin b-roll encima', cat: 'woosh', vol: 0.16, on: false },
-  { id: 'brollEntra', nombre: 'Entrada de b-roll', ayuda: 'Cuando aparece un plano de recurso', cat: 'woosh', vol: 0.3, on: true },
-  { id: 'brollSale', nombre: 'Salida de b-roll', ayuda: 'Cuando se va el plano de recurso y vuelve la persona', cat: 'woosh', vol: 0.22, on: false },
-  { id: 'fotos', nombre: 'Fotos', ayuda: 'Imágenes que aparecen en pantalla', cat: 'flash', vol: 0.3, on: true },
-  { id: 'graficos', nombre: 'Gráficos y emojis', ayuda: 'Automático: a cada emoji el suyo (✓ destello, 📱 notificación, 💰 caja…)', cat: 'destello', vol: 0.32, on: true },
+export type ConfigMomento = { on: boolean; sonidos: string[]; ajuste: number }; // sonidos vacío = automático; ajuste en dB sobre el nivel automático
+/** `bajo` = dB por debajo de los picos de la voz a los que va el pico del sonido. */
+export const MOMENTOS_SFX: { id: MomentoSfx; nombre: string; ayuda: string; cat: Cat; bajo: number; on: boolean }[] = [
+  { id: 'textos', nombre: 'Textos', ayuda: 'Cada bloque de subtítulos que entra', cat: 'click', bajo: 8, on: true },
+  { id: 'claves', nombre: 'Palabras clave', ayuda: 'Bloques con una palabra destacada (clave, enorme o mega)', cat: 'marcado', bajo: 5, on: true },
+  { id: 'cortes', nombre: 'Cortes', ayuda: 'Cada corte entre clips de la persona hablando (V1), sin b-roll encima', cat: 'woosh', bajo: 9, on: false },
+  { id: 'brollEntra', nombre: 'Entrada de b-roll', ayuda: 'Cuando aparece un plano de recurso', cat: 'woosh', bajo: 5, on: true },
+  { id: 'brollSale', nombre: 'Salida de b-roll', ayuda: 'Cuando se va el plano de recurso y vuelve la persona', cat: 'woosh', bajo: 7, on: false },
+  { id: 'fotos', nombre: 'Fotos', ayuda: 'Imágenes que aparecen en pantalla', cat: 'flash', bajo: 5, on: true },
+  { id: 'graficos', nombre: 'Gráficos y emojis', ayuda: 'Automático: a cada emoji el suyo (✓ destello, 📱 notificación, 💰 caja…)', cat: 'destello', bajo: 4, on: true },
 ];
 const CLAVE_CONFIG = 'film.sfx.predeterminado';
 /** Configuración del proyecto; si no tiene, la predeterminada guardada o la de fábrica. */
@@ -1450,7 +1474,7 @@ export function configSfx(p = proy()): Record<MomentoSfx, ConfigMomento> {
     /* sin predeterminada */
   }
   const de = (p as Proyecto & { sfx?: Partial<Record<MomentoSfx, ConfigMomento>> }).sfx || guardada;
-  return Object.fromEntries(MOMENTOS_SFX.map((m) => [m.id, { on: m.on, sonidos: [], vol: m.vol, ...(de[m.id] || {}) }])) as Record<MomentoSfx, ConfigMomento>;
+  return Object.fromEntries(MOMENTOS_SFX.map((m) => { const g = (de[m.id] || {}) as Partial<ConfigMomento>; return [m.id, { on: g.on ?? m.on, sonidos: g.sonidos ?? [], ajuste: Number.isFinite(g.ajuste) ? g.ajuste! : 0 }]; })) as Record<MomentoSfx, ConfigMomento>;
 }
 export function ponerConfigSfx(id: MomentoSfx, cambios: Partial<ConfigMomento>) {
   const actual = configSfx();
@@ -1472,6 +1496,7 @@ export async function sonidosElegibles() {
 export async function sfxDelVideo() {
   const p = proy();
   const cfg = configSfx(p);
+  const voz = nivelVoz(p);
   const lib = await libreriaSfx();
   const elegibles = (await sonidosElegibles()).flatMap((g) => g.archivos);
   const porRutaLib = new Map(elegibles.map((a) => [a.ruta, a]));
@@ -1532,8 +1557,11 @@ export async function sfxDelVideo() {
     const a = (opciones.length ? opciones : todos)[Math.floor(Math.random() * (opciones.length || todos.length))];
     ult.push(a.ruta);
     const pico = await picoDe(a.url);
+    // Volumen: el pico del sonido queda `bajo` dB por debajo de los picos de la voz (+ tu ajuste).
+    const objetivo = voz - (MOMENTOS_SFX.find((m) => m.id === e.mom)?.bajo ?? 6) + cfg[e.mom].ajuste;
+    const vol = Math.max(0.02, Math.min(4, 10 ** ((objetivo - pico.db) / 20)));
     // El pico cae en el evento (sin empezar antes de 0 ni antes de 0,6 s del evento).
-    puestos.push({ ruta: a.ruta, t: Math.max(0, e.t - Math.min(pico, 0.6)), vol: cfg[e.mom].vol, que: `${e.que} → ${a.nombre}`, nombre: a.nombre });
+    puestos.push({ ruta: a.ruta, t: Math.max(0, e.t - Math.min(pico.t, 0.6)), vol, que: `${e.que} → ${a.nombre} (${Math.round(20 * Math.log10(vol))} dB)`, nombre: a.nombre });
   }
   if (!puestos.length) return { ok: false as const, motivo: 'No hay nada a lo que ponerle sonido con los momentos que tienes activados.' };
   const ids = await importar([...new Set(puestos.map((x) => x.ruta))]);

@@ -132,7 +132,7 @@ export interface Palabra {
 }
 
 export interface Proyecto {
-  sfx?: Record<string, { on: boolean; sonidos: string[]; vol: number }>; // SFX del vídeo por momento
+  sfx?: Record<string, { on: boolean; sonidos: string[]; ajuste: number }>; // SFX del vídeo por momento
   version: number;
   nombre: string;
   formato: Formato;

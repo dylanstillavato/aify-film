@@ -332,8 +332,12 @@ export function construirGrafo(proyecto, op = {}) {
   if (voz) finales.push(voz);
   if (porPapel.sfx.length) finales.push(mezclar(porPapel.sfx, `msfx${k++}`));
   if (!finales.length) filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[aout]`);
-  else if (finales.length === 1) filtros.push(`[${finales[0]}]apad,atrim=duration=${n(total)}[aout]`);
-  else filtros.push(`${finales.map((x) => `[${x}]`).join('')}amix=inputs=${finales.length}:normalize=0:duration=longest,apad,atrim=duration=${n(total)}[aout]`);
+  else {
+    // Volumen final como el de Instagram/TikTok: −14 LUFS y nunca por encima de −1,5 dB (sin saturar).
+    const final = `${finales.length === 1 ? `[${finales[0]}]` : `${finales.map((x) => `[${x}]`).join('')}amix=inputs=${finales.length}:normalize=0:duration=longest,`}`;
+    const sonoridad = proyecto.sonoridad === false ? '' : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
+    filtros.push(`${final}${finales.length === 1 ? '' : ''}apad,atrim=duration=${n(total)}${sonoridad}[aout]`);
+  }
 
   return { entradas, grafo: filtros.join(';\n'), total, W, H };
 }
