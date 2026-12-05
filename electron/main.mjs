@@ -229,8 +229,10 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
   const fps = proyecto.fps;
   const total = Math.max(duracionProyecto(proyecto), 1 / fps);
   // Subtítulos y gráficos (todas las pistas de texto menos la del título).
+  // (los gráficos de cualquier pista de texto, también la de títulos)
   const ids = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel !== 'titulo' && !t.oculta).map((t) => t.id));
-  const subs = proyecto.clips.filter((c) => ids.has(c.pista) && (c.texto || c.grafico));
+  const titulos = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
+  const subs = proyecto.clips.filter((c) => (ids.has(c.pista) && (c.texto || c.grafico)) || (titulos.has(c.pista) && c.grafico));
   if (!subs.length) return null;
   const win = new BrowserWindow({
     show: false,
