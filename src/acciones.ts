@@ -629,11 +629,11 @@ let sfxCache: { clicks: string[]; marcados: string[]; whoosh: string[] } | null 
 async function sfxBloques() {
   if (sfxCache) return sfxCache;
   const grupos = await window.film2.sonidos().catch(() => []);
-  const de = (g: string, filtro: RegExp) => (grupos.find((x) => x.nombre.includes(g))?.archivos || []).filter((a) => filtro.test(a.nombre)).map((a) => a.ruta);
+  const de = (g: RegExp, filtro: RegExp) => (grupos.find((x) => g.test(x.nombre))?.archivos || []).filter((a) => filtro.test(a.nombre)).map((a) => a.ruta);
   sfxCache = {
-    clicks: de('Clicks', /suave/i),
-    marcados: de('Clicks', /^Click \d/i),
-    whoosh: de('Woosh', /short|swoosh|whoosh/i).filter((r) => !/Largos|Long/i.test(r)),
+    clicks: de(/Textos|Clicks/, /suave/i),
+    marcados: de(/Textos|Clicks/, /^Click \d/i),
+    whoosh: de(/Transiciones|Woosh/, /short|swoosh|whoosh/i).filter((r) => !/Largos|Long/i.test(r)),
   };
   return sfxCache;
 }
@@ -1421,9 +1421,9 @@ export async function libreriaSfx() {
   const generados = grupos.filter((g) => /Generados|Descargados/.test(g.nombre)).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
   const de = (grupo: RegExp, nombre: RegExp, no?: RegExp) => todos.filter((a) => grupo.test(a.grupo) && nombre.test(a.nombre) && !(no && no.test(a.nombre)));
   const lib: Record<Cat, typeof todos> = {
-    woosh: de(/Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
-    click: de(/Clicks/, /suave/i),
-    marcado: de(/Clicks/, /^Click \d/i),
+    woosh: de(/Transiciones|Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
+    click: de(/Textos|Clicks/, /suave/i),
+    marcado: de(/Textos|Clicks/, /^Click \d/i),
     destello: de(/Destellos/, /Destello/i),
     notificacion: de(/Destellos/, /Notificaci/i),
     glitch: de(/Glitches/, /glitch/i),

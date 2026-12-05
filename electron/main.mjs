@@ -494,12 +494,26 @@ ipcMain.handle('sonidos:listar', async () => {
     const archivos = fs.readdirSync(dir).filter((f) => /\.(mp3|wav|m4a|aac|aif|aiff|ogg|flac)$/i.test(f));
     if (archivos.length) grupos.push({ nombre, archivos: archivos.map((f) => ({ nombre: f.replace(/\.[^.]+$/, ''), ruta: path.join(dir, f), url: servidor.url(path.join(dir, f)) })) });
   };
+  // Orden por uso en el montaje: música, lo que suena en cortes y textos, lo puntual y, al final,
+  // lo tuyo (descargados y generados, lo último arriba). Nombres claros para la librería.
+  leer(path.join(KIT, 'musica'), 'Música');
+  const NOMBRES = {
+    'woosh - transiciones': ['SFX · Transiciones (whoosh)', 1],
+    'clicks - textos': ['SFX · Textos (clicks y pops)', 2],
+    'destellos y notificaciones': ['SFX · Destellos y notificaciones', 3],
+    'fotos - flash y shutter': ['SFX · Fotos (flash y obturador)', 4],
+    glitches: ['SFX · Glitches', 5],
+    varios: ['SFX · Varios (dinero, golpes…)', 6],
+  };
+  const camilo = path.join(KIT, 'sfx/libreria-camilo');
+  const carpetas = fs.existsSync(camilo) ? fs.readdirSync(camilo).filter((d) => fs.statSync(path.join(camilo, d)).isDirectory()) : [];
+  const clave = (d) => d.replace(/^\d+\s*/, '').toLowerCase();
+  carpetas.sort((a, b) => (NOMBRES[clave(a)]?.[1] ?? 50) - (NOMBRES[clave(b)]?.[1] ?? 50) || a.localeCompare(b));
+  for (const d of carpetas) leer(path.join(camilo, d), NOMBRES[clave(d)]?.[0] ?? `SFX · ${d.replace(/^\d+\s*/, '')}`);
+  const propios = grupos.length;
   leer(DESCARGADOS, 'SFX · Descargados');
   leer(GENERADOS, 'SFX · Generados');
-  for (const g of grupos) g.archivos.sort((a, b) => fs.statSync(b.ruta).mtimeMs - fs.statSync(a.ruta).mtimeMs); // descargados y generados: los últimos, arriba
-  const camilo = path.join(KIT, 'sfx/libreria-camilo');
-  if (fs.existsSync(camilo)) for (const d of fs.readdirSync(camilo).sort()) if (fs.statSync(path.join(camilo, d)).isDirectory()) leer(path.join(camilo, d), `SFX · ${d.replace(/^\d+\s*/, '')}`);
-  leer(path.join(KIT, 'musica'), 'Música');
+  for (const g of grupos.slice(propios)) g.archivos.sort((a, b) => fs.statSync(b.ruta).mtimeMs - fs.statSync(a.ruta).mtimeMs); // los últimos, arriba
   return grupos;
 });
 ipcMain.handle('fuentes:url', async (_e, ruta) => (ruta && fs.existsSync(ruta) ? servidor.url(ruta) : null));
