@@ -439,6 +439,48 @@ ipcMain.handle('sonidos:guardar', async (_e, nombre, datos) => {
   fs.writeFileSync(ruta, Buffer.from(datos));
   return { ruta, url: servidor.url(ruta) };
 });
+// Sonidos traídos de un enlace (YouTube, Instagram, TikTok…) con yt-dlp: recortados y nivelados.
+const DESCARGADOS = path.join(BOVEDA, 'resources/film/sfx-descargados');
+const RUTA_HERRAMIENTAS = ['/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local/bin'), process.env.PATH || ''].join(':');
+function ytDlp() {
+  for (const d of RUTA_HERRAMIENTAS.split(':')) if (d && fs.existsSync(path.join(d, 'yt-dlp'))) return path.join(d, 'yt-dlp');
+  return null;
+}
+const ejecutar = (bin, args) =>
+  new Promise((res, rej) =>
+    execFile(bin, args, { env: { ...process.env, PATH: RUTA_HERRAMIENTAS }, maxBuffer: 1 << 26 }, (e, out, err) => (e ? rej(new Error(String(err || e.message).split('\n').filter((l) => /ERROR|error/.test(l)).slice(-1)[0] || e.message)) : res(String(out) + String(err)))),
+  );
+ipcMain.handle('sonidos:descargar', async (_e, { url, desde, hasta, nombre }) => {
+  if (!/^https?:\/\//.test(url || '')) throw new Error('Pega un enlace que empiece por https://');
+  const yt = ytDlp();
+  if (!yt) throw new Error('Falta yt-dlp en este Mac. Instálalo con: pip install yt-dlp');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'film-sonido-'));
+  try {
+    const args = ['-x', '--audio-format', 'wav', '--no-playlist', '-o', path.join(tmp, 'a.%(ext)s'), '--print', 'after_move:%(title)s', '--no-simulate'];
+    if (/youtu/.test(url)) args.unshift('--js-runtimes', 'node');
+    const titulo = (await ejecutar(yt, [...args, url])).split('\n').map((l) => l.trim()).filter((l) => l && !/^WARNING|^\[/.test(l)).pop() || 'sonido';
+    const bruto = fs.readdirSync(tmp).map((f) => path.join(tmp, f)).find((f) => f.endsWith('.wav'));
+    if (!bruto) throw new Error('No se ha podido sacar el audio de ese enlace');
+    // Recorte: el tramo que pidas o, si no, sin el silencio de delante y de detrás.
+    const corte = [];
+    if (Number.isFinite(desde) && desde > 0) corte.push('-ss', String(desde));
+    if (Number.isFinite(hasta) && hasta > (desde || 0)) corte.push('-t', String(hasta - (desde || 0)));
+    const sinSilencio = corte.length ? '' : 'silenceremove=start_periods=1:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse,';
+    const medio = path.join(tmp, 'b.wav');
+    await ejecutar(FFMPEG, ['-hide_banner', '-y', ...corte, '-i', bruto, '-af', `${sinSilencio}afade=t=in:d=0.005`, '-ar', '48000', '-ac', '2', medio]);
+    // Nivel: el pico a −1 dB.
+    const info = await ejecutar(FFMPEG, ['-hide_banner', '-nostats', '-i', medio, '-af', 'volumedetect', '-f', 'null', '-']);
+    const pico = Number((info.match(/max_volume: (-?[\d.]+) dB/) || [])[1] ?? -1);
+    fs.mkdirSync(DESCARGADOS, { recursive: true });
+    const base = String(nombre || titulo).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'sonido';
+    let ruta = path.join(DESCARGADOS, `${base}.wav`);
+    for (let n = 2; fs.existsSync(ruta); n++) ruta = path.join(DESCARGADOS, `${base} ${n}.wav`);
+    await ejecutar(FFMPEG, ['-hide_banner', '-y', '-i', medio, '-af', `volume=${(-1 - pico).toFixed(2)}dB,alimiter=limit=0.89`, ruta]);
+    return { ruta, url: servidor.url(ruta), nombre: path.basename(ruta, '.wav') };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
 ipcMain.handle('sonidos:listar', async () => {
   const grupos = [];
   const leer = (dir, nombre) => {
@@ -446,8 +488,9 @@ ipcMain.handle('sonidos:listar', async () => {
     const archivos = fs.readdirSync(dir).filter((f) => /\.(mp3|wav|m4a|aac|aif|aiff|ogg|flac)$/i.test(f));
     if (archivos.length) grupos.push({ nombre, archivos: archivos.map((f) => ({ nombre: f.replace(/\.[^.]+$/, ''), ruta: path.join(dir, f), url: servidor.url(path.join(dir, f)) })) });
   };
+  leer(DESCARGADOS, 'SFX · Descargados');
   leer(GENERADOS, 'SFX · Generados');
-  if (grupos[0]) grupos[0].archivos.reverse(); // los últimos, arriba
+  for (const g of grupos) g.archivos.sort((a, b) => fs.statSync(b.ruta).mtimeMs - fs.statSync(a.ruta).mtimeMs); // descargados y generados: los últimos, arriba
   const camilo = path.join(KIT, 'sfx/libreria-camilo');
   if (fs.existsSync(camilo)) for (const d of fs.readdirSync(camilo).sort()) if (fs.statSync(path.join(camilo, d)).isDirectory()) leer(path.join(camilo, d), `SFX · ${d.replace(/^\d+\s*/, '')}`);
   leer(path.join(KIT, 'musica'), 'Música');

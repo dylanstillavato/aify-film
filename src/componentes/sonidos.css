@@ -92,3 +92,27 @@
   letter-spacing: 0;
   font-weight: 400;
 }
+
+.traer-sonido {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 6px 0;
+}
+.traer-sonido input {
+  min-width: 0;
+}
+.fila-traer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.cada-sfx {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}

@@ -1415,8 +1415,8 @@ function nivelVoz(p: Proyecto) {
 
 export async function libreriaSfx() {
   const grupos = await window.film2.sonidos().catch(() => []);
-  const todos = grupos.filter((g) => g.nombre.startsWith('SFX') && !g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
-  const generados = grupos.filter((g) => g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
+  const todos = grupos.filter((g) => g.nombre.startsWith('SFX') && !/Generados|Descargados/.test(g.nombre)).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
+  const generados = grupos.filter((g) => /Generados|Descargados/.test(g.nombre)).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
   const de = (grupo: RegExp, nombre: RegExp, no?: RegExp) => todos.filter((a) => grupo.test(a.grupo) && nombre.test(a.nombre) && !(no && no.test(a.nombre)));
   const lib: Record<Cat, typeof todos> = {
     woosh: de(/Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
@@ -1454,7 +1454,7 @@ const PRIORIDAD: Record<Cat, number> = { woosh: 2, click: 1, marcado: 1, destell
 
 /** Momentos del vídeo a los que se les puede poner sonido, y su configuración. */
 export type MomentoSfx = 'textos' | 'claves' | 'dinero' | 'cortes' | 'brollEntra' | 'brollSale' | 'fotos' | 'graficos';
-export type ConfigMomento = { on: boolean; sonidos: string[]; ajuste: number }; // sonidos vacío = automático; ajuste en dB sobre el nivel automático
+export type ConfigMomento = { on: boolean; sonidos: string[]; ajuste: number; cada: number }; // cada: 1 = todos, 2 = uno de cada dos… // sonidos vacío = automático; ajuste en dB sobre el nivel automático
 /** `bajo` = dB por debajo de los picos de la voz a los que va el pico del sonido. */
 export const MOMENTOS_SFX: { id: MomentoSfx; nombre: string; ayuda: string; cat: Cat; bajo: number; on: boolean }[] = [
   { id: 'textos', nombre: 'Textos', ayuda: 'Cada bloque de subtítulos que entra', cat: 'click', bajo: 8, on: true },
@@ -1476,7 +1476,7 @@ export function configSfx(p = proy()): Record<MomentoSfx, ConfigMomento> {
     /* sin predeterminada */
   }
   const de = (p as Proyecto & { sfx?: Partial<Record<MomentoSfx, ConfigMomento>> }).sfx || guardada;
-  return Object.fromEntries(MOMENTOS_SFX.map((m) => { const g = (de[m.id] || {}) as Partial<ConfigMomento>; return [m.id, { on: g.on ?? m.on, sonidos: g.sonidos ?? [], ajuste: Number.isFinite(g.ajuste) ? g.ajuste! : 0 }]; })) as Record<MomentoSfx, ConfigMomento>;
+  return Object.fromEntries(MOMENTOS_SFX.map((m) => { const g = (de[m.id] || {}) as Partial<ConfigMomento>; return [m.id, { on: g.on ?? m.on, sonidos: g.sonidos ?? [], ajuste: Number.isFinite(g.ajuste) ? g.ajuste! : 0, cada: Math.max(1, Math.round(g.cada ?? 1)) }]; })) as Record<MomentoSfx, ConfigMomento>;
 }
 export function ponerConfigSfx(id: MomentoSfx, cambios: Partial<ConfigMomento>) {
   const actual = configSfx();
@@ -1559,7 +1559,9 @@ export async function sfxDelVideo() {
     if (!cerca) elegidos.push(e);
     else if (PRIORIDAD[e.cat] > PRIORIDAD[prev.cat]) elegidos[elegidos.length - 1] = e;
   }
-  lista = elegidos;
+  // «Cada cuántos»: de cada momento suena uno de cada N (el primero siempre).
+  const cuenta: Record<string, number> = {};
+  lista = elegidos.filter((e) => (cuenta[e.mom] = (cuenta[e.mom] ?? -1) + 1) % cfg[e.mom].cada === 0);
   // Rotación: nunca el mismo archivo que uno de los dos anteriores del mismo momento.
   const usados: Record<string, string[]> = {};
   const puestos: { ruta: string; t: number; vol: number; que: string; nombre: string }[] = [];

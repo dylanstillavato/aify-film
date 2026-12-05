@@ -132,7 +132,7 @@ export interface Palabra {
 }
 
 export interface Proyecto {
-  sfx?: Record<string, { on: boolean; sonidos: string[]; ajuste: number }>; // SFX del vídeo por momento
+  sfx?: Record<string, { on: boolean; sonidos: string[]; ajuste: number; cada?: number }>; // SFX del vídeo por momento
   version: number;
   nombre: string;
   formato: Formato;
@@ -180,6 +180,7 @@ declare global {
       proxyLook(id: string, m: Medio, look: string): Promise<boolean>;
       sonidos(): Promise<{ nombre: string; archivos: { nombre: string; ruta: string; url: string }[] }[]>;
       guardarSonido(nombre: string, datos: ArrayBuffer): Promise<{ ruta: string; url: string }>;
+      descargarSonido(op: { url: string; desde?: number; hasta?: number; nombre?: string }): Promise<{ ruta: string; url: string; nombre: string }>;
       urlFuente(ruta: string | null): Promise<string | null>;
       proponer(prompt: string): Promise<any>;
       iaDisponible(): Promise<boolean>;
