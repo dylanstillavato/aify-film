@@ -5,7 +5,7 @@ import { saltarEdicion } from '../acciones';
 import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
 import { Motor } from '../motor';
 import { CapasNegativo, CapaTextos } from './CapaTextos';
-import { CapaPersona } from './CapaPersona';
+import { CapaPersona, FlashPersona } from './CapaPersona';
 import { MoverEnVisor } from './MoverEnVisor';
 import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
@@ -127,6 +127,7 @@ export function Visor() {
               <CapaTextos ancho={anchoLienzo} />
             </div>
           )}
+          {proyecto.clips.some((c) => c.grafico?.tipo === 'flashpersona') && <FlashPersona capas={capas} z={subDetras ? 41 : 39} />}
           <MoverEnVisor />
           <VistaMedio />
           {zonaSegura && proyecto.formato === '9:16' && (

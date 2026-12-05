@@ -7,6 +7,7 @@ import { MEDIOS_EFECTO } from './Efectos';
 
 const LISTA: { tipo: TipoGrafico; nombre: string; ayuda: string }[] = [
   { tipo: 'flash', nombre: 'Flash', ayuda: 'Fogonazo blanco' },
+  { tipo: 'flashpersona', nombre: 'Flash en la persona', ayuda: 'Fogonazo blanco solo sobre la persona' },
   { tipo: 'destello', nombre: 'Destello de luz', ayuda: 'Luz cálida que cruza' },
   { tipo: 'muro', nombre: 'Muro detrás', ayuda: '6 imágenes o vídeos detrás de la persona' },
   { tipo: 'orbita', nombre: 'Órbita', ayuda: '5 tarjetas girando alrededor' },

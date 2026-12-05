@@ -291,6 +291,22 @@ export function construirGrafo(proyecto, op = {}) {
   }
   // Subtítulos fotografiados de la vista previa (bloques) y la persona por delante.
   const extras = op.limpia ? null : op.extras;
+  // Flash en la persona: su silueta se aclara hasta el blanco con la curva del fogonazo
+  // (sube en 0,04 s y se apaga). Solo se calcula dentro de cada flash.
+  if (extras?.flash?.tramos?.length) {
+    const masc = mascaraPersona(proyecto, extras.flash, { W, H, fps, total, entradas, filtros, sig: () => k++ });
+    if (masc) {
+      const curva = extras.flash.clips
+        .map(({ start: s, dur: d }) => `between(T,${n(s)},${n(s + d)})*if(lt(T-${n(s)},0.04),(T-${n(s)})/0.04,pow(max(0,1-(T-${n(s)}-0.04)/${n(Math.max(0.05, d - 0.04))}),2))`)
+        .join('+');
+      const zonas = extras.flash.clips.map(({ start: s, dur: d }) => `between(t,${n(s)},${n(s + d)})`).join('+');
+      const [a, b, et] = [`fa${k++}`, `fb${k++}`, `fl${k++}`];
+      filtros.push(`[${vfinal}]format=gbrp[${a}]`);
+      filtros.push(`[${masc}]format=gbrp[${b}]`);
+      filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}'[${et}]`);
+      vfinal = et;
+    }
+  }
   // Copia del vídeo montado (sin textos) de la que sale la persona que va por delante.
   let fuentePersona = null;
   if (extras?.persona?.tramos?.length) {

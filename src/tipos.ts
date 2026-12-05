@@ -256,7 +256,7 @@ declare global {
 export type TipoGrafico =
   | 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular' // los primeros (ya no salen en el catálogo)
   | 'emoji'
-  | 'flash' | 'destello' | 'muro' | 'orbita' | 'tarjeta' | 'sello' // efectos de un clic
+  | 'flash' | 'flashpersona' | 'destello' | 'muro' | 'orbita' | 'tarjeta' | 'sello' // efectos de un clic
   | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */

@@ -8,7 +8,7 @@ import { medios, reloj } from '../estado';
 import type { Clip, Grafico, TipoGrafico } from '../tipos';
 import './efectos.css';
 
-export const EFECTOS: TipoGrafico[] = ['flash', 'destello', 'muro', 'orbita', 'tarjeta', 'sello'];
+export const EFECTOS: TipoGrafico[] = ['flash', 'flashpersona', 'destello', 'muro', 'orbita', 'tarjeta', 'sello'];
 /** Efectos que van (todo o en parte) detrás de la persona. */
 export const EFECTOS_PERSONA = new Set<TipoGrafico>(['muro', 'orbita']);
 /** Cuántos medios pide cada efecto (0 = ninguno). */
@@ -65,9 +65,12 @@ function Medio({ m, t, fijo }: { m: MedioEfecto; t: number; fijo: boolean }) {
 
 type Props = { c: Clip; local: number; ancho: number; capa?: 'detras' | 'delante'; fijo: boolean };
 
+/** Intensidad del fogonazo (0-1) en el segundo `local` de un flash de `dur` s: sube en 0,04 s y se apaga. */
+export const intensidadFlash = (local: number, dur: number) => (local < 0 || local > dur ? 0 : local < 0.04 ? local / 0.04 : Math.pow(1 - lim((local - 0.04) / Math.max(0.05, dur - 0.04)), 2));
+
 function Flash({ c, local }: Props) {
   const g = c.grafico!;
-  const a = local < 0.04 ? local / 0.04 : 1 - suave((local - 0.04) / Math.max(0.05, c.dur - 0.04));
+  const a = intensidadFlash(local, c.dur);
   return <div className="efecto-lleno" style={{ background: g.acento || '#FFFFFF', opacity: a }} />;
 }
 
@@ -227,5 +230,6 @@ export function Efecto(props: Props) {
 }
 
 function cuerpo(props: Props, tipo: TipoGrafico) {
-  return tipo === 'flash' ? <Flash {...props} /> : tipo === 'destello' ? <Destello {...props} /> : tipo === 'muro' ? <Muro {...props} /> : tipo === 'orbita' ? <Orbita {...props} /> : tipo === 'tarjeta' ? <Tarjeta {...props} /> : <Sello {...props} />;
+  // El flash en la persona lo pinta la capa de la persona (vista previa) y ffmpeg (exportación).
+  return tipo === 'flashpersona' ? null : tipo === 'flash' ? <Flash {...props} /> : tipo === 'destello' ? <Destello {...props} /> : tipo === 'muro' ? <Muro {...props} /> : tipo === 'orbita' ? <Orbita {...props} /> : tipo === 'tarjeta' ? <Tarjeta {...props} /> : <Sello {...props} />;
 }

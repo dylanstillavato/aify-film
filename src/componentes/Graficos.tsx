@@ -74,6 +74,7 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
     ],
   },
   flash: { nombre: 'Flash', dur: 0.35, y: 0.5, datos: {}, campos: [], efecto: true },
+  flashpersona: { nombre: 'Flash en la persona', dur: 0.4, y: 0.5, datos: {}, campos: [], efecto: true },
   destello: { nombre: 'Destello de luz', dur: 0.9, y: 0.5, datos: {}, campos: [], efecto: true },
   muro: { nombre: 'Muro detrás de la persona', dur: 3, y: 0.3, datos: { medios: '', tipos: '' }, campos: [], efecto: true },
   orbita: { nombre: 'Órbita alrededor de la persona', dur: 4, y: 0.42, datos: { medios: '', tipos: '' }, campos: [], efecto: true },

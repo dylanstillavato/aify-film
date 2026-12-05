@@ -378,7 +378,21 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
         const negativoMov = neg ? await captura('negativo', lado) : null;
         const textosDelanteMov = delante ? await captura(neg ? 'normal' : null, 'delante') : null;
         const negativoDelanteMov = delante && neg ? await captura('negativo', 'delante') : null;
-        return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov };
+        // Flash en la persona: su silueta en esos tramos (ffmpeg la pinta en blanco).
+        const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
+        const flashes = proyecto.clips.filter((c) => c.grafico?.tipo === 'flashpersona' && !ocultas.has(c.pista));
+        let flash = null;
+        if (flashes.length) {
+          const tramos = tramosArriba(proyecto, rangosDe(flashes));
+          const siluetas = {};
+          for (const tr of tramos) {
+            const m = proyecto.medios[tr.clip.medio];
+            const k = `${m.clave}-r${(((tr.clip.rot ?? 0) % 360) + 360) % 360}`;
+            if (!(k in siluetas)) siluetas[k] = await siluetaPersona(m, tr.clip.rot ?? 0).catch(() => null);
+          }
+          flash = { tramos, siluetas, clips: flashes.map((c) => ({ start: c.start, dur: c.dur })) };
+        }
+        return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash };
       }
     : null;
   const tarea = exportar(proyecto, { salida, salidaLimpia, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: capas ? 0.25 + pct * 0.75 : pct }) });
