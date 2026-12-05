@@ -38,12 +38,18 @@ if (process.env.AIFY_FILM_DATOS) app.setPath('userData', process.env.AIFY_FILM_D
 let ventana;
 let servidor;
 let exportActual = null;
+// Como en CapCut: cerrar la ventana en el editor te lleva al inicio; en el inicio, cierra la app.
+let pantallaActual = 'inicio';
+let saliendo = false;
+ipcMain.on('pantalla', (_e, p) => (pantallaActual = p));
+app.on('before-quit', () => (saliendo = true));
 
 function enviar(canal, datos) {
   if (ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, datos);
 }
 
 function crearVentana() {
+  pantallaActual = 'inicio';
   ventana = new BrowserWindow({
     width: 1680,
     height: 1020,
@@ -60,6 +66,11 @@ function crearVentana() {
   });
   if (process.env.VITE_DEV_URL) ventana.loadURL(process.env.VITE_DEV_URL);
   else ventana.loadFile(path.join(AQUI, '..', 'dist', 'index.html'));
+  ventana.on('close', (e) => {
+    if (saliendo || pantallaActual !== 'editor') return;
+    e.preventDefault();
+    enviar('menu', 'cerrar');
+  });
   ventana.webContents.on('console-message', (e) => {
     if (process.env.AIFY_FILM_LOG) console.log(`[ui] ${e.message}`);
   });

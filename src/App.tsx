@@ -68,11 +68,15 @@ export function App() {
     return () => clearTimeout(id);
   }, [proyecto, guardado, ruta]);
 
+  // El proceso principal decide con esto qué hace el botón rojo (inicio o salir).
+  useEffect(() => window.film.pantalla(pantalla), [pantalla]);
+
   // Menú de la app
   useEffect(
     () =>
       window.film.alMenu((id) => {
-        if (id === 'nuevo') nuevoProyecto();
+        if (id === 'cerrar') irAInicio();
+        else if (id === 'nuevo') nuevoProyecto();
         else if (id === 'abrir') abrir();
         else if (id === 'guardar') guardar();
         else if (id === 'guardarComo') guardar(true);
