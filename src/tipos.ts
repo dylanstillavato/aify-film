@@ -95,6 +95,7 @@ export interface LineaDiseno {
   unaAUna?: boolean; // palabra a palabra: cada palabra sustituye a la anterior en esa línea
   tam?: 'pequeno' | 'mediano' | 'grande' | 'enorme' | 'mega'; // tamaño elegido a mano (si no, el del tipo de línea)
   tono?: 'azul' | 'naranja'; // negativo: el color que debe salir (el de diferencia se calcula con el fondo)
+  liquido?: boolean; // relleno de cristal irisado que se mueve (texto líquido)
 }
 export interface Diseno {
   y: number; // arriba del bloque, en fracción del alto
@@ -255,6 +256,7 @@ declare global {
 export type TipoGrafico =
   | 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular' // los primeros (ya no salen en el catálogo)
   | 'emoji'
+  | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
 export interface Grafico {

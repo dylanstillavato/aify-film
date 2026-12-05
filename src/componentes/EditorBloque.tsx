@@ -8,13 +8,15 @@ import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
 import { tiempoPalabra, anadirLinea } from '../acciones';
 import type { AnimTexto, Clip, Diseno, EfectoTexto, Entrada, LineaDiseno, Salida } from '../tipos';
 
-const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja' }[] = [
+const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja'; liquido?: boolean; brillo?: boolean }[] = [
   { n: 'Negativo azul', color: '#1E78FF', negativo: true, tono: 'azul' },
   { n: 'Negativo naranja', color: '#FF6A00', negativo: true, tono: 'naranja' },
   { n: 'Naranja', color: '#FF7A1A', negativo: false },
   { n: 'Azul', color: '#2F5BE0', negativo: false },
   { n: 'Amarillo', color: '#FFE21A', negativo: false },
   { n: 'Blanco', color: '#FFFFFF', negativo: false },
+  { n: 'Líquido', color: '#E8EEFF', negativo: false, liquido: true },
+  { n: 'Dorado', color: '#FFD23F', negativo: false, brillo: true },
 ];
 /** Las que mejor quedan en reels (finas, serif elegantes, manuscritas y de impacto). */
 export const RECOMENDADAS = ['Helvetica Neue', 'Avenir Next', 'Futura', 'Gill Sans', 'Optima', 'DIN Condensed', 'Bodoni 72', 'Didot', 'Baskerville', 'Cochin', 'Hoefler Text', 'Snell Roundhand', 'Savoye LET', 'Zapfino', 'SignPainter', 'Impact', 'American Typewriter', 'Rockwell'];
@@ -195,8 +197,8 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
                     {COLORES.map((x) => (
                       <button
                         key={x.n}
-                        className={`chip${(x.tono ? l.negativo && l.tono === x.tono : !l.tono && (l.color || '#FFFFFF').toLowerCase() === x.color.toLowerCase() && !!l.negativo === x.negativo) ? ' activo' : ''}`}
-                        onClick={() => lineaDe(i, { color: x.color, negativo: x.negativo, tono: x.tono, color2: undefined })}
+                        className={`chip${(x.liquido ? !!l.liquido : x.tono ? l.negativo && l.tono === x.tono : !l.liquido && !l.tono && (l.color || '#FFFFFF').toLowerCase() === x.color.toLowerCase() && !!l.negativo === x.negativo) ? ' activo' : ''}`}
+                        onClick={() => lineaDe(i, { color: x.color, negativo: x.negativo, tono: x.tono, color2: undefined, liquido: x.liquido || undefined, ...(x.brillo ? { brillo: true } : {}) })}
                       >
                         {x.n}
                       </button>
