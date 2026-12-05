@@ -10,6 +10,7 @@ import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
 import { exportar, leerLook } from './exportar.mjs';
 import { crearTrozos } from './trozos.mjs';
+import * as higgsfield from './higgsfield.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { analizar, carasEnTramo, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, tiraBroll } from './medios.mjs';
@@ -685,6 +686,24 @@ ipcMain.handle('ia:proponer', async (_e, prompt) => {
   propuestaEnCurso?.kill('SIGTERM'); // solo vale la última (el montaje ha cambiado)
   return proponer(prompt, { alHijo: (h) => (propuestaEnCurso = h) });
 });
+// ── Vídeo con IA (Higgsfield, con la cuenta y los créditos de quien usa @Film) ──
+let genActual = null;
+ipcMain.handle('gen:estado', async () => ({ ...(await higgsfield.estado()), modelos: higgsfield.MODELOS.map(({ extra, ...m }) => m) }));
+ipcMain.handle('gen:coste', async (_e, op) => higgsfield.coste(op).catch(() => null));
+ipcMain.handle('gen:generar', async (_e, op, rutaProyecto) => {
+  // Junto al proyecto (carpeta ia/) o, sin guardar, en Películas/@Film/IA.
+  const dir = rutaProyecto ? path.join(path.dirname(rutaProyecto), 'ia') : path.join(app.getPath('videos'), '@Film', 'IA');
+  genActual = higgsfield.generar(op, dir);
+  try {
+    return { ruta: await genActual.promesa };
+  } catch (e) {
+    return { error: String(e.message) };
+  } finally {
+    genActual = null;
+  }
+});
+ipcMain.handle('gen:cancelar', async () => genActual?.cancelar());
+ipcMain.handle('gen:cuenta', async () => shell.openExternal('https://higgsfield.ai/pricing'));
 ipcMain.handle('ia:disponible', async () => !!binarioClaude());
 
 // ── Fase 5: plantillas ────────────────────────────────────────────

@@ -136,10 +136,10 @@ export function Visor() {
               <div style={{ top: `${(z.arriba / h) * 100}%`, bottom: `${(z.abajo / h) * 100}%`, right: 0, width: `${(z.derecha / w) * 100}%` }} />
             </div>
           )}
-          {!proyecto.clips.length && <div className="lienzo-vacio">Importa brutos y arrástralos a la línea de tiempo</div>}
         </div>
         {/* Fuera del lienzo: con la vista «Baja» el lienzo va ampliado y la ampliaría con él. */}
         <VistaMedio />
+        {!proyecto.clips.length && <div className="lienzo-vacio">Importa brutos y arrástralos a la línea de tiempo</div>}
       </div>
       <div className="visor-controles">
         <span className="tc">{timecode(t, proyecto.fps)}</span>

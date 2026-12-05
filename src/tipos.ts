@@ -207,6 +207,11 @@ declare global {
       urlFuente(ruta: string | null): Promise<string | null>;
       proponer(prompt: string): Promise<any>;
       iaDisponible(): Promise<boolean>;
+      genEstado(): Promise<EstadoGen>;
+      genCoste(op: PedidoGen): Promise<number | null>;
+      genGenerar(op: PedidoGen, rutaProyecto: string | null): Promise<{ ruta?: string; error?: string }>;
+      genCancelar(): Promise<void>;
+      genCuenta(): Promise<void>;
       plantillas(): Promise<{ global: string[]; plantillas: Plantilla[] }>;
       guardarPlantilla(id: string, cambios: Partial<Plantilla>): Promise<{ ok: boolean; copia: string }>;
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
@@ -280,3 +285,8 @@ export type Entrada = 'desliza' | 'fundido' | 'pop' | 'sube' | 'baja' | 'zoom' |
 export type Salida = 'lados' | 'fundido' | 'sube' | 'baja' | 'encoge' | 'zoom' | 'corte';
 /** Animación de un subtítulo: cada palabra entra cuando se dice; el bloque sale al final. */
 export type AnimTexto = { entra?: Entrada; sale?: Salida; tEntra?: number; tSale?: number };
+
+/** Vídeo con IA (Higgsfield). */
+export type ModeloGen = { id: string; nombre: string; nota: string; resolucion: string; imagen: boolean; formatos: string[] };
+export type EstadoGen = { instalado: boolean; sesion?: boolean; creditos?: number; plan?: string; error?: string; modelos: ModeloGen[] };
+export type PedidoGen = { modelo: string; prompt: string; duracion: number; formato: string; imagen?: string | null };

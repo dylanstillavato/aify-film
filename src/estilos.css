@@ -346,6 +346,7 @@ input[type='range'] {
   text-align: center;
   padding: 20px;
   color: var(--tenue);
+  pointer-events: none;
 }
 .zona-segura {
   position: absolute;

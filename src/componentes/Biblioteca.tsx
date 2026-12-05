@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { anadirAlFinal, importar } from '../acciones';
 import { cambiar, useEstado, useMedios, vistaMedio } from '../estado';
+import { GenerarIA } from './GenerarIA';
 import { Icono } from './Iconos';
 
 const dur = (s: number) => {
@@ -13,6 +14,7 @@ export function Biblioteca() {
   const usados = useEstado((e) => new Set(e.proyecto.clips.map((c) => c.medio)).size);
   const est = useMedios();
   const [encima, setEncima] = useState(false);
+  const [conIA, setConIA] = useState(false);
   const lista = Object.entries(medios);
 
   const quitar = (id: string) =>
@@ -45,6 +47,10 @@ export function Biblioteca() {
         <button className="boton-sec" onClick={async () => importar(await window.film.elegirMedios())}>
           <Icono n="mas" t={14} /> Importar
         </button>
+        <button className="boton-sec" title="Generar un plano con IA (Higgsfield, con tus créditos)" onClick={() => setConIA(true)}>
+          Con IA
+        </button>
+        {conIA && <GenerarIA cerrar={() => setConIA(false)} />}
       </div>
       <div className="medios">
         {!lista.length && <div className="vacio">Arrastra aquí brutos, música o fotos (también desde el USB), o pulsa Importar.</div>}
