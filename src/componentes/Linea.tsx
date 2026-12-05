@@ -2,7 +2,7 @@ import { TIPOS_GRAFICO } from './Graficos';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, sobrescribir, timecode } from '../../shared/modelo.mjs';
-import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, irA, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -373,6 +373,18 @@ export function Linea() {
             }}
           >
             B-roll con IA
+          </button>
+          <button
+            className="boton-texto"
+            title="Pone a cada cosa que pasa en pantalla su sonido de tu librería: woosh en los b-roll, flash en las fotos, el suyo a cada emoji, clicks en los textos (pista «SFX vídeo»)"
+            onClick={async () => {
+              setAvisoLinea('Poniendo los sonidos del vídeo…');
+              const r = await sfxDelVideo();
+              setAvisoLinea(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo». La lista, en la pestaña Sonidos. ⌘Z para deshacer.` : r.motivo);
+              setTimeout(() => setAvisoLinea(null), 7000);
+            }}
+          >
+            SFX del vídeo
           </button>
           <button
             className={`boton-texto${soloVoz ? ' activo' : ''}`}

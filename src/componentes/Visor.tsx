@@ -78,7 +78,7 @@ export function Visor() {
 
   // Detrás de la persona / negativo: del proyecto o de la plantilla de algún tramo.
   const subDetras = !!proyecto.estilos.subtitulo.detras || proyecto.clips.some((c) => c.estilo?.detras);
-  const subNegativo = !!proyecto.estilos.subtitulo.negativo || proyecto.clips.some((c) => c.estilo?.negativo);
+  const subNegativo = !!proyecto.estilos.subtitulo.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos.unicolor === 'neg'));
   // Algún texto marcado «delante de la persona»: se pinta en otra capa por encima de la silueta.
   const hayDelante = subDetras && proyecto.clips.some((c) => c.delante || !!c.grafico || c.diseno?.lineas.some((l) => l.delante));
   return (

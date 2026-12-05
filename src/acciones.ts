@@ -1364,3 +1364,146 @@ export async function graficosConIA() {
     return { ok: false, motivo: (e as Error).message };
   }
 }
+
+// ── SFX del vídeo ─────────────────────────────────────────────────
+// Recorre el montaje y a cada cosa que pasa en pantalla le pone su sonido de la librería de
+// Camilo (su guía): b-roll → woosh, foto → flash, emoji → lo que es (✓ destello, 📱
+// notificación, 💰 caja, ⏰ reloj…), bloque de texto → click (clave = click marcado). El pico
+// de cada sonido cae justo en el evento, nunca se repite un archivo con los dos anteriores de
+// su tipo, ni dos wooshes seguidos, y van unos 10 dB por debajo de la voz. Todo en la pista
+// «SFX vídeo», que se rehace entera cada vez (⌘Z lo deshace).
+type Cat = 'woosh' | 'click' | 'marcado' | 'destello' | 'notificacion' | 'glitch' | 'flash' | 'error' | 'caja' | 'reloj' | 'golpe' | 'subida' | 'contador';
+const PICOS = new Map<string, number>();
+async function picoDe(url: string) {
+  if (PICOS.has(url)) return PICOS.get(url)!;
+  let t = 0;
+  try {
+    const ctx = new OfflineAudioContext(1, 1, 44100);
+    const b = await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    const d = b.getChannelData(0);
+    let m = 0;
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > m) (m = Math.abs(d[i])), (t = i / b.sampleRate);
+  } catch {
+    /* sin pico: empieza en el evento */
+  }
+  PICOS.set(url, t);
+  return t;
+}
+
+async function libreriaSfx() {
+  const grupos = await window.film2.sonidos().catch(() => []);
+  const todos = grupos.filter((g) => g.nombre.startsWith('SFX') && !g.nombre.includes('Generados')).flatMap((g) => g.archivos.map((a) => ({ ...a, grupo: g.nombre })));
+  const de = (grupo: RegExp, nombre: RegExp, no?: RegExp) => todos.filter((a) => grupo.test(a.grupo) && nombre.test(a.nombre) && !(no && no.test(a.nombre)));
+  const lib: Record<Cat, typeof todos> = {
+    woosh: de(/Woosh/, /swoosh|whoosh|woosh|whip/i, /long|largo/i),
+    click: de(/Clicks/, /suave/i),
+    marcado: de(/Clicks/, /^Click \d/i),
+    destello: de(/Destellos/, /Destello/i),
+    notificacion: de(/Destellos/, /Notificaci/i),
+    glitch: de(/Glitches/, /glitch/i),
+    flash: de(/Fotos/, /flash|shutter|shot/i),
+    error: de(/Varios/, /Error y pregunta/i),
+    caja: de(/Varios/, /Cash register/i),
+    reloj: de(/Varios/, /RELOJ/i),
+    golpe: de(/Varios/, /^Golpe/i),
+    subida: de(/Varios/, /Sci-fi/i),
+    contador: de(/Varios/, /Counter/i),
+  };
+  return lib;
+}
+
+/** Qué sonido lleva cada emoji (lo que se ve tiene que sonar a eso). */
+function catEmoji(e: string): Cat {
+  // Por emoji entero (no por clase de caracteres: ❤️ y ⚠️ comparten el selector de variación).
+  const es = (lista: string) => lista.split(' ').some((x) => e.replace(/\uFE0F/g, '') === x.replace(/\uFE0F/g, ''));
+  if (es('📱 💬 🔔')) return 'notificacion';
+  if (es('💻 🎬')) return 'glitch';
+  if (es('📸')) return 'flash';
+  if (es('❌ ⚠️ 🤔 😱 🤯')) return 'error';
+  if (es('💰 💶')) return 'caja';
+  if (es('⏰')) return 'reloj';
+  if (es('🔥 📉')) return 'golpe';
+  if (es('📈 🚀')) return 'subida';
+  return 'destello'; // ✅ ⭐ ✨ 🎉 💡 🎯 ❤️ 🔑 🏠 y el resto
+}
+const VOL: Record<Cat, number> = { woosh: 0.3, click: 0.18, marcado: 0.28, destello: 0.32, notificacion: 0.3, glitch: 0.22, flash: 0.3, error: 0.28, caja: 0.3, reloj: 0.25, golpe: 0.3, subida: 0.25, contador: 0.28 };
+const PRIORIDAD: Record<Cat, number> = { woosh: 2, click: 1, marcado: 1, destello: 3, notificacion: 3, glitch: 3, flash: 3, error: 3, caja: 3, reloj: 3, golpe: 3, subida: 3, contador: 3 };
+
+export async function sfxDelVideo() {
+  const p = proy();
+  const lib = await libreriaSfx();
+  if (!Object.values(lib).some((x) => x.length)) return { ok: false as const, motivo: 'No encuentro la librería de sonidos (resources/sold-out/_kit/sfx/libreria-camilo).' };
+  const v1 = p.pistas.find((t) => t.id === 'v1') || p.pistas.filter((t) => t.tipo === 'video').pop();
+  const ev: { t: number; cat: Cat; que: string }[] = [];
+  for (const c of p.clips) {
+    const pista = p.pistas.find((t) => t.id === c.pista);
+    if (!pista || pista.oculta) continue;
+    const m = c.medio ? p.medios[c.medio] : null;
+    if (pista.tipo === 'video' && m) {
+      if (m.tipo === 'imagen') ev.push({ t: c.start, cat: 'flash', que: `foto ${m.nombre}` });
+      else if (pista.id !== v1?.id && c.start > 0.15) {
+        // B-roll: woosh al entrar, salvo que siga a otro b-roll pegado en la misma pista (es un corte dentro del b-roll).
+        const pegado = p.clips.some((x) => x !== c && x.pista === c.pista && Math.abs(fin(x) - c.start) < 0.05);
+        if (!pegado) ev.push({ t: c.start, cat: 'woosh', que: `b-roll ${m.nombre}` });
+      }
+    }
+    if (c.grafico) {
+      const g = c.grafico;
+      if (g.tipo === 'emoji') ev.push({ t: c.start + 0.12, cat: catEmoji(g.datos.emoji || ''), que: `emoji ${g.datos.emoji || ''}` });
+      else if (g.tipo === 'contador') ev.push({ t: c.start, cat: 'contador', que: 'contador' });
+      else ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}` });
+    } else if (pista.tipo === 'texto' && c.diseno && c.texto) {
+      // Bloque que entra: click; si lleva una palabra clave, click marcado.
+      const clave = c.diseno.lineas.some((l) => l.tipo === 'clave' || l.tam === 'mega' || l.tam === 'enorme');
+      ev.push({ t: c.start, cat: clave ? 'marcado' : 'click', que: `texto «${c.texto.replace(/\*/g, '').slice(0, 30)}»` });
+    }
+  }
+  // Si ya están los sonidos de los bloques (pista «SFX textos»), no se ponen otra vez los clicks.
+  const conTextos = p.clips.some((c) => p.pistas.find((t) => t.id === c.pista)?.nombre === 'SFX textos');
+  let lista = ev.filter((e) => lib[e.cat].length && !(conTextos && (e.cat === 'click' || e.cat === 'marcado'))).sort((a, b) => a.t - b.t);
+  // Si dos caen muy juntos, se queda el más importante; nada de woosh tras woosh.
+  const elegidos: typeof lista = [];
+  for (const e of lista) {
+    const prev = elegidos[elegidos.length - 1];
+    const cerca = prev && e.t - prev.t < (prev.cat === 'woosh' && e.cat === 'woosh' ? 0.8 : 0.3);
+    if (!cerca) elegidos.push(e);
+    else if (PRIORIDAD[e.cat] > PRIORIDAD[prev.cat]) elegidos[elegidos.length - 1] = e;
+  }
+  lista = elegidos;
+  // Rotación: nunca el mismo archivo que uno de los dos anteriores de su tipo.
+  const usados: Record<string, string[]> = {};
+  const puestos: { ruta: string; t: number; vol: number; que: string; nombre: string }[] = [];
+  for (const e of lista) {
+    const ult = (usados[e.cat] ||= []);
+    const opciones = lib[e.cat].filter((a) => !ult.slice(-2).includes(a.ruta));
+    const a = (opciones.length ? opciones : lib[e.cat])[Math.floor(Math.random() * (opciones.length || lib[e.cat].length))];
+    ult.push(a.ruta);
+    const pico = await picoDe(a.url);
+    // El pico cae en el evento (sin empezar antes de 0 ni antes de 0,6 s del evento).
+    puestos.push({ ruta: a.ruta, t: Math.max(0, e.t - Math.min(pico, 0.6)), vol: VOL[e.cat], que: `${e.que} → ${a.nombre}`, nombre: a.nombre });
+  }
+  if (!puestos.length) return { ok: false as const, motivo: 'No hay cortes, b-roll, gráficos ni bloques de texto a los que ponerles sonido.' };
+  const ids = await importar([...new Set(puestos.map((x) => x.ruta))]);
+  const porRuta = new Map<string, string>();
+  const p0 = proy();
+  for (const id of ids) porRuta.set(p0.medios[id]?.ruta, id);
+  cambiar((q) => {
+    let pista = q.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX vídeo');
+    if (!pista) {
+      const r = nuevaPista(q, 'audio');
+      q = { ...(r.p as Proyecto), pistas: (r.p as Proyecto).pistas.map((t) => (t.id === r.id ? { ...t, nombre: 'SFX vídeo', papel: 'sfx' } : t)) };
+      pista = q.pistas.find((t) => t.id === r.id)!;
+    }
+    const nuevos: Clip[] = [];
+    for (const x of puestos) {
+      const id = porRuta.get(x.ruta);
+      const m = id && q.medios[id];
+      if (!m) continue;
+      nuevos.push({ id: nuevoId('c'), medio: id!, pista: pista.id, start: aFotograma(x.t, q.fps), in: 0, dur: Math.min(m.duracion, 2), volumen: x.vol, escala: 1, x: 0, y: 0 });
+    }
+    nuevos.sort((a, b) => a.start - b.start);
+    for (let i = 0; i < nuevos.length - 1; i++) if (fin(nuevos[i]) > nuevos[i + 1].start) nuevos[i].dur = Math.max(0.05, nuevos[i + 1].start - nuevos[i].start);
+    return { ...q, clips: [...q.clips.filter((c) => c.pista !== pista!.id), ...nuevos] };
+  });
+  return { ok: true as const, puestos: puestos.map((x) => ({ t: x.t, que: x.que })) };
+}

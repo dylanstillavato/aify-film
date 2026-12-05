@@ -284,13 +284,13 @@ function Titular({ g, local, dur, k }: { g: Grafico; local: number; dur: number;
 }
 
 /** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px. */
-export function GraficoEnPantalla({ c, local, ancho }: { c: Clip; local: number; ancho: number }) {
+export function GraficoEnPantalla({ c, local, ancho, tinte }: { c: Clip; local: number; ancho: number; tinte?: string }) {
   const g = c.grafico!;
   const k = (ancho / 1080) * (g.escala ?? 1);
   const y = g.y ?? TIPOS_GRAFICO[g.tipo]?.y ?? 0.5;
   const props = { g, local, dur: c.dur, k };
   const cuerpo = OBJETOS.includes(g.tipo) || g.tipo === 'emoji' ? (
-    <Objeto {...props} />
+    <Objeto {...props} tinte={tinte} />
   ) : g.tipo === 'cifra' ? <Cifra {...props} /> : g.tipo === 'contador' ? <Contador {...props} /> : g.tipo === 'grafica' ? <Grafica {...props} /> : g.tipo === 'comentario' ? <Comentario {...props} /> : g.tipo === 'etiqueta' ? <Etiqueta {...props} /> : (
     <Titular {...props} />
   );

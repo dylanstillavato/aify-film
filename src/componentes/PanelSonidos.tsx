@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { colocarRuta } from '../acciones';
+import { colocarRuta, sfxDelVideo } from '../acciones';
+import { irA } from '../estado';
 import { almacen, reloj } from '../estado';
 import { promptSfx, renderizar, TIPOS_SFX, type Receta, type TipoSfx } from '../sintesis';
 
@@ -13,6 +14,9 @@ export function PanelSonidos() {
   const audio = useRef<HTMLAudioElement | null>(null);
 
   const [generar, setGenerar] = useState(false);
+  const [poniendo, setPoniendo] = useState(false);
+  const [hechos, setHechos] = useState<{ t: number; que: string }[]>([]);
+  const [avisoSfx, setAvisoSfx] = useState<string | null>(null);
   const cargar = (abrir?: string) =>
     window.film2.sonidos().then((g) => {
       setGrupos(g);
@@ -43,7 +47,31 @@ export function PanelSonidos() {
 
   return (
     <div className="panel-sonidos">
-      <button className={generar ? 'boton-sec' : 'boton'} onClick={() => setGenerar(!generar)}>
+      <button
+        className="boton"
+        disabled={poniendo}
+        title="Pone a cada cosa que pasa en pantalla su sonido de tu librería: woosh en los b-roll, flash en las fotos, el suyo a cada emoji, clicks en los textos"
+        onClick={async () => {
+          setPoniendo(true);
+          const r = await sfxDelVideo();
+          setPoniendo(false);
+          setHechos(r.ok ? r.puestos : []);
+          setAvisoSfx(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo» (se rehace entera cada vez; ⌘Z para deshacer).` : r.motivo);
+        }}
+      >
+        {poniendo ? 'Poniendo sonidos…' : 'SFX del vídeo'}
+      </button>
+      {avisoSfx && <p className="ayuda">{avisoSfx}</p>}
+      {hechos.length > 0 && (
+        <div className="lista-sfx">
+          {hechos.map((h, i) => (
+            <button key={i} className="fila-sfx" onClick={() => irA(h.t)} title="Ir a este momento">
+              <span className="tenue">{`${Math.floor(h.t / 60)}:${(h.t % 60).toFixed(1).padStart(4, '0')}`}</span> {h.que}
+            </button>
+          ))}
+        </div>
+      )}
+      <button className="boton-sec" onClick={() => setGenerar(!generar)}>
         {generar ? 'Cerrar el generador' : 'Generar SFX de cero'}
       </button>
       {generar && (

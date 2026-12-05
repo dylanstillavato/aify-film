@@ -320,7 +320,7 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
   const hayGraficos = proyecto.clips.some((c) => c.grafico);
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
   const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras);
-  const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo);
+  const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
   const capas = sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo)
     ? async (dir) => {
         enviar('exportar:progreso', { pct: 0, paso: 'Preparando los subtítulos' });

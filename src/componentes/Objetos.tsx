@@ -379,14 +379,19 @@ export const OBJETOS = Object.keys(DIBUJOS);
 export const acentoObjeto = (tipo: string) => DIBUJOS[tipo]?.acento || '#1E78FF';
 
 /** Un objeto animado con su entrada, su flotar, su salida y el texto (opcional) debajo. */
-export function Objeto({ g, local, dur, k }: { g: Grafico; local: number; dur: number; k: number }) {
+/** ¿Emoji en negativo? (va en la capa del negativo, como los subtítulos en negativo). */
+export const emojiNegativo = (g?: Grafico) => g?.tipo === 'emoji' && g.datos.unicolor === 'neg';
+
+export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number; dur: number; k: number; tinte?: string }) {
   const id = useId().replace(/:/g, '');
   const esEmoji = g.tipo === 'emoji';
   const def = esEmoji ? null : DIBUJOS[g.tipo];
   if (!esEmoji && !def) return null;
   // Emoji: como en el iPhone, o de un solo color (silueta del color elegido).
-  const unicolor = esEmoji && g.datos.unicolor === 'si';
-  const ac = g.acento || (esEmoji ? (unicolor ? '#FFFFFF' : '#F2E14C') : def!.acento);
+  // Negativo: silueta (el color lo pone la capa del negativo con `tinte`; suelto, su color).
+  const neg = esEmoji && g.datos.unicolor === 'neg';
+  const unicolor = esEmoji && (g.datos.unicolor === 'si' || neg);
+  const ac = tinte || g.acento || (esEmoji ? (neg ? '#1E78FF' : unicolor ? '#FFFFFF' : '#F2E14C') : def!.acento);
   const e = tramo(local, 0, 0.55);
   const fuera = tramo(local, dur - 0.3, dur);
   const escala = rebote(e) * (1 - fuera * fuera * (2.7 * fuera - 1.7));
@@ -399,14 +404,14 @@ export function Objeto({ g, local, dur, k }: { g: Grafico; local: number; dur: n
   const t2 = suave(tramo(local, 0.45, 0.8)) * (1 - fuera);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 * k }}>
-      <svg width={lado} height={lado} viewBox="0 0 200 200" style={{ overflow: 'visible', transform: `translateY(${flota * k}px) rotate(${giro}deg) scale(${Math.max(0, escala)})`, filter: `drop-shadow(0 ${10 * k}px ${16 * k}px rgba(0,0,0,.35))` }}>
+      <svg width={lado} height={lado} viewBox="0 0 200 200" style={{ overflow: 'visible', transform: `translateY(${flota * k}px) rotate(${giro}deg) scale(${Math.max(0, escala)})`, filter: tinte ? undefined : `drop-shadow(0 ${10 * k}px ${16 * k}px rgba(0,0,0,.35))` }}>
         {d > 0 && d < 1 && (
           <g opacity={1 - d}>
             {Array.from({ length: 10 }, (_, i) => {
               const a = (i / 10) * Math.PI * 2;
               const r0 = 70 + 40 * d;
               const r1 = r0 + 26 * (1 - d);
-              return <line key={i} x1={100 + Math.cos(a) * r0} y1={100 + Math.sin(a) * r0} x2={100 + Math.cos(a) * r1} y2={100 + Math.sin(a) * r1} stroke={i % 2 ? '#fff' : ac} strokeWidth="6" strokeLinecap="round" />;
+              return <line key={i} x1={100 + Math.cos(a) * r0} y1={100 + Math.sin(a) * r0} x2={100 + Math.cos(a) * r1} y2={100 + Math.sin(a) * r1} stroke={i % 2 && !tinte ? '#fff' : ac} strokeWidth="6" strokeLinecap="round" />;
             })}
           </g>
         )}
@@ -435,12 +440,12 @@ export function Objeto({ g, local, dur, k }: { g: Grafico; local: number; dur: n
             fontWeight: 700,
             fontSize: 58 * k,
             letterSpacing: '-0.01em',
-            color: g.color || '#fff',
+            color: tinte || g.color || '#fff',
             background: g.fondo || 'transparent',
             padding: g.fondo ? `${8 * k}px ${22 * k}px` : 0,
             borderRadius: 14 * k,
             whiteSpace: 'nowrap',
-            textShadow: g.fondo ? undefined : `0 ${3 * k}px ${14 * k}px rgba(0,0,0,.5)`,
+            textShadow: g.fondo || tinte ? undefined : `0 ${3 * k}px ${14 * k}px rgba(0,0,0,.5)`,
             opacity: t2,
             transform: `translateY(${(1 - t2) * 24 * k}px)`,
           }}
