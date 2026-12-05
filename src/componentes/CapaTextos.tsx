@@ -1,4 +1,5 @@
 import { GraficoEnPantalla } from './Graficos';
+import { efectoPersona } from './Efectos';
 import { emojiNegativo } from './Objetos';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
@@ -117,9 +118,11 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
       // Gráficos: siempre delante de la persona. Los emojis en negativo van solo en la capa del
       // negativo (teñidos como los subtítulos); el resto, nunca en ella.
       const neg = emojiNegativo(c.grafico);
+      // Efectos con la persona (muro, órbita): cada uno decide qué parte va detrás y cuál delante.
+      if (efectoPersona(c.grafico)) return parte === 'negativo' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} capa={capa} fijo={tFijo !== undefined} />;
       if (capa === 'detras' || (parte === 'negativo') !== neg && parte !== undefined) return null;
       const color = parte === 'negativo' ? (typeof tinte === 'string' ? tinte : tinte ? c.grafico.acento || '#1E78FF' : '#FFFFFF') : undefined;
-      return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} />;
+      return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} fijo={tFijo !== undefined} />;
     }
     if (p.papel !== 'titulo' && e.bloques) {
       if (c.diseno) return <Bloque c={c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;

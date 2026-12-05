@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { efectoPersona } from './Efectos';
 import { duracionProyecto, FORMATOS, pistasVideoAbajoArriba, timecode, ZONA_SEGURA_REEL } from '../../shared/modelo.mjs';
 import { saltarEdicion } from '../acciones';
 import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
@@ -83,7 +84,7 @@ export function Visor() {
   const z = ZONA_SEGURA_REEL;
 
   // Detrás de la persona / negativo: del proyecto o de la plantilla de algún tramo.
-  const subDetras = !!proyecto.estilos.subtitulo.detras || proyecto.clips.some((c) => c.estilo?.detras);
+  const subDetras = !!proyecto.estilos.subtitulo.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c.grafico));
   const subNegativo = !!proyecto.estilos.subtitulo.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos.unicolor === 'neg'));
   // Algún texto marcado «delante de la persona»: se pinta en otra capa por encima de la silueta.
   const hayDelante = subDetras && proyecto.clips.some((c) => c.delante || !!c.grafico || c.diseno?.lineas.some((l) => l.delante));

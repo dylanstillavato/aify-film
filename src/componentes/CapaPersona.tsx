@@ -1,5 +1,6 @@
 // La persona por delante de los subtítulos: se dibuja encima del texto el vídeo que se ve,
 // recortado con su silueta (Vision de macOS, en caché por medio y giro). No reconoce a nadie.
+import { efectoPersona } from './Efectos';
 import { useEffect, useRef } from 'react';
 import { fin, encuadreEn, colorNeutro } from '../../shared/modelo.mjs';
 import { almacen, reloj } from '../estado';
@@ -142,7 +143,7 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       const sub = p.pistas.find((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta);
       // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
       // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
-      const hayTexto = sub && p.clips.some((x) => x.pista === sub.id && t >= x.start && t < fin(x) && detrasDeLaPersona(p, x));
+      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && ((sub && x.pista === sub.id && detrasDeLaPersona(p, x)) || (efectoPersona(x.grafico) && !p.pistas.find((q) => q.id === x.pista)?.oculta)));
       const c0 = hayTexto ? clipArriba(p, t) : null;
       // Con keyframes, el encuadre de este instante.
       const c = c0 ? encuadreEn(c0, t - c0.start) : null;

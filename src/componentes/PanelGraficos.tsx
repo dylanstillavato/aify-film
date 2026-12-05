@@ -7,6 +7,7 @@ import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import type { Clip, TipoGrafico } from '../tipos';
 import { GraficoEnPantalla, TIPOS_GRAFICO } from './Graficos';
 import { acentoObjeto, PALETAS_DIFUSO } from './Objetos';
+import { EfectosGraficos } from './ElegirMedios';
 
 const ANCHO = 120;
 
@@ -82,6 +83,8 @@ export function PanelGraficos() {
         {ia.pensando ? 'Tu Claude está mirando…' : 'Gráficos con IA'}
       </button>
       {aviso && <p className="ayuda">{aviso}</p>}
+      <EfectosGraficos />
+      <h4>Emojis</h4>
       <p className="ayuda">Pulsa uno para ponerlo en el cabezal. Luego lo editas en la pestaña Texto y lo arrastras en el visor.</p>
       <div className="segmentado">
         {(['', 'si', 'neg', 'difuso'] as const).map((u) => (

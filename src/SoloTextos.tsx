@@ -27,7 +27,24 @@ export function SoloTextos() {
     (window as any).__pintar = (t: number, k: number) =>
       new Promise((res) => {
         flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa }));
-        requestAnimationFrame(() => res(true));
+        // Vídeos e imágenes de los efectos: al fotograma exacto antes de fotografiar.
+        const esperas = [...document.querySelectorAll<HTMLVideoElement | HTMLImageElement>('[data-efecto]')].map(
+          (el) =>
+            new Promise<void>((ok) => {
+              const fin = setTimeout(ok, 3000);
+              const listo = () => (clearTimeout(fin), ok());
+              if (el instanceof HTMLImageElement) return el.complete ? listo() : el.addEventListener('load', listo, { once: true });
+              const ir = () => {
+                const obj = Number(el.dataset.t || 0) % (el.duration || 1e9);
+                if (Math.abs(el.currentTime - obj) < 0.01 && el.readyState >= 2) return listo();
+                el.addEventListener('seeked', () => requestAnimationFrame(() => listo()), { once: true });
+                el.currentTime = obj;
+              };
+              if (el.readyState >= 1) ir();
+              else el.addEventListener('loadedmetadata', ir, { once: true });
+            }),
+        );
+        Promise.all(esperas).then(() => requestAnimationFrame(() => res(true)));
       });
   }, []);
   if (!estado) return null;

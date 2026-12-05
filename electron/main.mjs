@@ -248,6 +248,16 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
     if (process.env.VITE_DEV_URL) await win.loadURL(`${process.env.VITE_DEV_URL}#capa-textos`);
     else await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'), { hash: 'capa-textos' });
     for (let i = 0; i < 50 && !(await win.webContents.executeJavaScript('!!window.__pintar')); i++) await new Promise((r) => setTimeout(r, 100));
+    // Imágenes y vídeos que salen dentro de los efectos (muro, órbita, tarjeta, sello).
+    const urls = {};
+    for (const c of subs) {
+      for (const id of String(c.grafico?.datos?.medios || '').split(',').filter(Boolean)) {
+        const m = proyecto.medios[id];
+        if (!m || urls[id]) continue;
+        urls[id] = servidor.url(m.tipo === 'video' ? await proxy(m, () => {}) : m.ruta);
+      }
+    }
+    await win.webContents.executeJavaScript(`window.__urlsMedios = ${JSON.stringify(urls)}`);
     await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(parte)}, ${JSON.stringify(capa)})`);
     const salida = path.join(dir, `subtitulos${parte === 'negativo' ? '-negativo' : ''}${capa ? `-${capa}` : ''}.mov`);
     const ff = spawn(FFMPEG, ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-', '-c:v', 'qtrle', '-pix_fmt', 'argb', salida], { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -314,11 +324,15 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
 }
 
 /** Siluetas de la persona para los tramos con subtítulos (texto detrás del cuerpo). */
+/** Efectos de Gráficos que van (en parte) detrás de la persona. */
+const efectoPersona = (c) => c.grafico && ['muro', 'orbita'].includes(c.grafico.tipo);
+
 async function siluetasExport(proyecto) {
   const pista = proyecto.pistas.find((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta);
   // Como en la vista previa: solo los bloques con alguna parte detrás de la persona.
   const detras = (c) => !!(c.estilo ?? proyecto.estilos.subtitulo).detras && c.texto && c.diseno && c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
-  const subs = pista ? proyecto.clips.filter((c) => c.pista === pista.id && detras(c)) : [];
+  const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
+  const subs = proyecto.clips.filter((c) => (pista && c.pista === pista.id && detras(c)) || (efectoPersona(c) && !ocultas.has(c.pista)));
   const tramos = tramosArriba(proyecto, rangosDe(subs));
   const siluetas = {};
   for (const tr of tramos) {
@@ -343,7 +357,7 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
   const sub = proyecto.estilos?.subtitulo || {};
   const hayGraficos = proyecto.clips.some((c) => c.grafico);
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
-  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras);
+  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c));
   const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
   const capas = sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo)
     ? async (dir) => {

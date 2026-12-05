@@ -4,6 +4,7 @@
 // que la exportación (que fotografía esta capa) sale igual que la vista previa.
 import type { Clip, Grafico, TipoGrafico } from '../tipos';
 import { Objeto, OBJETOS } from './Objetos';
+import { Efecto, esEfecto } from './Efectos';
 
 const SERIF = '"Hoefler Text", "Baskerville", Georgia, serif';
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -14,7 +15,7 @@ const lim = (x: number) => Math.max(0, Math.min(1, x));
 const suave = (x: number) => 1 - Math.pow(1 - lim(x), 3);
 
 /** Cómo es cada tipo: nombre, duración, datos de ejemplo y altura (0-1) por defecto. */
-type DefGrafico = { nombre: string; dur: number; y: number; datos: Record<string, string>; campos: [string, string][]; antiguo?: boolean; objeto?: boolean };
+type DefGrafico = { nombre: string; dur: number; y: number; datos: Record<string, string>; campos: [string, string][]; antiguo?: boolean; objeto?: boolean; efecto?: boolean };
 // Los objetos dibujados quedan para los vídeos que ya los llevan; el catálogo ahora son emojis.
 const obj = (nombre: string, texto: string): DefGrafico => ({ nombre, dur: 2.5, y: 0.3, datos: { texto }, campos: [['texto', 'Texto debajo (opcional)']], objeto: true, antiguo: true });
 /** Cómo es cada tipo. Los `antiguo` siguen funcionando en los vídeos pero ya no salen en el catálogo. */
@@ -72,6 +73,12 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
       ['hace', 'Cuándo'],
     ],
   },
+  flash: { nombre: 'Flash', dur: 0.35, y: 0.5, datos: {}, campos: [], efecto: true },
+  destello: { nombre: 'Destello de luz', dur: 0.9, y: 0.5, datos: {}, campos: [], efecto: true },
+  muro: { nombre: 'Muro detrás de la persona', dur: 3, y: 0.3, datos: { medios: '', tipos: '' }, campos: [], efecto: true },
+  orbita: { nombre: 'Órbita alrededor de la persona', dur: 4, y: 0.42, datos: { medios: '', tipos: '' }, campos: [], efecto: true },
+  tarjeta: { nombre: 'Tarjeta', dur: 2.5, y: 0.3, datos: { medios: '', tipos: '', x: '0' }, campos: [['x', 'Sitio en horizontal (-40 izquierda … 40 derecha)']], efecto: true },
+  sello: { nombre: 'Sello de logo', dur: 2, y: 0.14, datos: { medios: '', tipos: '', x: '25' }, campos: [['x', 'Sitio en horizontal (-40 izquierda … 40 derecha)']], efecto: true },
   pildora: {
     nombre: 'Etiqueta con icono',
     dur: 2.5,
@@ -340,8 +347,9 @@ function Pildora({ g, local, dur, k }: { g: Grafico; local: number; dur: number;
 }
 
 /** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px. */
-export function GraficoEnPantalla({ c, local, ancho, tinte }: { c: Clip; local: number; ancho: number; tinte?: string }) {
+export function GraficoEnPantalla({ c, local, ancho, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
   const g = c.grafico!;
+  if (esEfecto(g)) return <Efecto c={c} local={local} ancho={ancho} capa={capa} fijo={fijo} />;
   const k = (ancho / 1080) * (g.escala ?? 1);
   const y = g.y ?? TIPOS_GRAFICO[g.tipo]?.y ?? 0.5;
   const props = { g, local, dur: c.dur, k };
