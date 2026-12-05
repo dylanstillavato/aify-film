@@ -410,6 +410,17 @@ ipcMain.handle('medios:proxyLook', async (_e, id, medio, look) => {
   return true;
 });
 const KIT = path.join(BOVEDA, 'resources/sold-out/_kit');
+// SFX generados en @Film (sintetizados de cero): se guardan aquí y salen los primeros en Sonidos.
+const GENERADOS = path.join(BOVEDA, 'resources/film/sfx-generados');
+ipcMain.handle('sonidos:guardar', async (_e, nombre, datos) => {
+  fs.mkdirSync(GENERADOS, { recursive: true });
+  const base = `${new Date().toISOString().slice(0, 10)}-${String(nombre || 'sfx').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sfx'}`;
+  let n = 1;
+  while (fs.existsSync(path.join(GENERADOS, `${base}-${n}.wav`))) n++;
+  const ruta = path.join(GENERADOS, `${base}-${n}.wav`);
+  fs.writeFileSync(ruta, Buffer.from(datos));
+  return { ruta, url: servidor.url(ruta) };
+});
 ipcMain.handle('sonidos:listar', async () => {
   const grupos = [];
   const leer = (dir, nombre) => {
@@ -417,6 +428,8 @@ ipcMain.handle('sonidos:listar', async () => {
     const archivos = fs.readdirSync(dir).filter((f) => /\.(mp3|wav|m4a|aac|aif|aiff|ogg|flac)$/i.test(f));
     if (archivos.length) grupos.push({ nombre, archivos: archivos.map((f) => ({ nombre: f.replace(/\.[^.]+$/, ''), ruta: path.join(dir, f), url: servidor.url(path.join(dir, f)) })) });
   };
+  leer(GENERADOS, 'SFX · Generados');
+  if (grupos[0]) grupos[0].archivos.reverse(); // los últimos, arriba
   const camilo = path.join(KIT, 'sfx/libreria-camilo');
   if (fs.existsSync(camilo)) for (const d of fs.readdirSync(camilo).sort()) if (fs.statSync(path.join(camilo, d)).isDirectory()) leer(path.join(camilo, d), `SFX · ${d.replace(/^\d+\s*/, '')}`);
   leer(path.join(KIT, 'musica'), 'Música');

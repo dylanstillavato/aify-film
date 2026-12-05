@@ -171,6 +171,7 @@ declare global {
       elegirLook(): Promise<string | null>;
       proxyLook(id: string, m: Medio, look: string): Promise<boolean>;
       sonidos(): Promise<{ nombre: string; archivos: { nombre: string; ruta: string; url: string }[] }[]>;
+      guardarSonido(nombre: string, datos: ArrayBuffer): Promise<{ ruta: string; url: string }>;
       urlFuente(ruta: string | null): Promise<string | null>;
       proponer(prompt: string): Promise<any>;
       iaDisponible(): Promise<boolean>;

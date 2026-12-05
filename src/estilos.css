@@ -1837,3 +1837,32 @@ html.captura #raiz {
 .rejilla-graficos.emojis .tarjeta-grafico {
   padding: 3px;
 }
+
+.generador-sfx {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  margin: 8px 0 12px;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  background: #0002;
+}
+.generador-sfx .segmentado.anims {
+  grid-template-columns: repeat(3, 1fr);
+}
+.generador-sfx .fila-botones .buscar {
+  flex: 1;
+  margin: 0;
+}
+.generador-sfx .campo {
+  grid-template-columns: 62px minmax(0, 1fr) 46px;
+}
+.generador-sfx .campo .valor {
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+}
+.generador-sfx .campo-texto {
+  grid-template-columns: 62px minmax(0, 1fr);
+}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { colocarRuta } from '../acciones';
 import { almacen, reloj } from '../estado';
+import { promptSfx, renderizar, TIPOS_SFX, type Receta, type TipoSfx } from '../sintesis';
 
 type Grupo = { nombre: string; archivos: { nombre: string; ruta: string; url: string }[] };
 
@@ -11,11 +12,14 @@ export function PanelSonidos() {
   const [sonando, setSonando] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
+  const [generar, setGenerar] = useState(false);
+  const cargar = (abrir?: string) =>
     window.film2.sonidos().then((g) => {
       setGrupos(g);
-      setAbierto(g[0]?.nombre ?? null);
+      setAbierto(abrir ?? g[0]?.nombre ?? null);
     });
+  useEffect(() => {
+    cargar();
     return () => audio.current?.pause();
   }, []);
 
@@ -35,11 +39,22 @@ export function PanelSonidos() {
   };
 
   if (!grupos) return <div className="vacio">Cargando…</div>;
-  if (!grupos.length) return <div className="vacio">No encuentro la librería de sonidos (resources/sold-out/_kit/sfx/libreria-camilo).</div>;
   const f = filtro.toLowerCase();
 
   return (
     <div className="panel-sonidos">
+      <button className={generar ? 'boton-sec' : 'boton'} onClick={() => setGenerar(!generar)}>
+        {generar ? 'Cerrar el generador' : 'Generar SFX de cero'}
+      </button>
+      {generar && (
+        <GeneradorSfx
+          alGuardar={(ruta) => {
+            anadir(ruta, false);
+            cargar('SFX · Generados');
+          }}
+        />
+      )}
+      {!grupos.length && <div className="vacio">No encuentro la librería de sonidos (resources/sold-out/_kit/sfx/libreria-camilo).</div>}
       <input className="buscar" placeholder="Buscar sonido" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
       <p className="ayuda">Arrástralo a A2/A3, o «+» para ponerlo en el cabezal (música en A2, efectos en A3).</p>
       {grupos.map((g) => {
@@ -77,6 +92,113 @@ export function PanelSonidos() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Generador de SFX: tipo + tono, brillo, cola y duración (o descrito a tu Claude), escuchar y guardar. */
+function GeneradorSfx({ alGuardar }: { alGuardar: (ruta: string) => void }) {
+  const [rc, setRc] = useState<Receta>({ tipo: 'whoosh', dur: TIPOS_SFX.whoosh.dur, tono: 0.5, brillo: 0.5, cola: 0.15, semilla: 1 });
+  const [nombre, setNombre] = useState('whoosh');
+  const [desc, setDesc] = useState('');
+  const [estado, setEstado] = useState<string | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const url = useRef<string | null>(null);
+
+  const escuchar = async (r = rc) => {
+    const datos = await renderizar(r);
+    if (url.current) URL.revokeObjectURL(url.current);
+    url.current = URL.createObjectURL(new Blob([datos], { type: 'audio/wav' }));
+    audio.current?.pause();
+    audio.current = new Audio(url.current);
+    audio.current.volume = 0.8;
+    audio.current.play();
+  };
+  const poner = (c: Partial<Receta>, oir = false) => {
+    const r = { ...rc, ...c };
+    setRc(r);
+    if (oir) escuchar(r);
+  };
+  const deslizador = (k: 'tono' | 'brillo' | 'cola', n: string, izq: string, der: string) => (
+    <label className="campo" title={`${izq} → ${der}`}>
+      <span>{n}</span>
+      <input type="range" min={0} max={1} step={0.01} value={rc[k]} onChange={(e) => poner({ [k]: Number(e.target.value) })} onPointerUp={() => escuchar()} />
+      <span className="valor">{Math.round(rc[k] * 100)}</span>
+    </label>
+  );
+  return (
+    <div className="generador-sfx">
+      <div className="segmentado anims">
+        {(Object.keys(TIPOS_SFX) as TipoSfx[]).map((t) => (
+          <button
+            key={t}
+            className={rc.tipo === t ? 'activo' : ''}
+            title={TIPOS_SFX[t].ayuda}
+            onClick={() => {
+              setNombre(TIPOS_SFX[t].nombre.toLowerCase());
+              poner({ tipo: t, dur: TIPOS_SFX[t].dur }, true);
+            }}
+          >
+            {TIPOS_SFX[t].nombre}
+          </button>
+        ))}
+      </div>
+      <label className="campo">
+        <span>Duración</span>
+        <input type="range" min={0.04} max={4} step={0.01} value={rc.dur} onChange={(e) => poner({ dur: Number(e.target.value) })} onPointerUp={() => escuchar()} />
+        <span className="valor">{rc.dur.toFixed(2)} s</span>
+      </label>
+      {deslizador('tono', 'Tono', 'grave', 'agudo')}
+      {deslizador('brillo', 'Brillo', 'apagado', 'brillante')}
+      {deslizador('cola', 'Eco', 'seco', 'mucho eco')}
+      <div className="fila-botones">
+        <button className="boton-sec" onClick={() => escuchar()}>
+          ▶ Escuchar
+        </button>
+        <button className="boton-sec" title="Mismo tipo y ajustes, otra variación" onClick={() => poner({ semilla: rc.semilla + 1 }, true)}>
+          Otra versión
+        </button>
+      </div>
+      <div className="fila-botones">
+        <input className="buscar" placeholder="O descríbelo…" value={desc} onChange={(e) => setDesc(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget.nextElementSibling as HTMLButtonElement)?.click()} />
+        <button
+          className="boton-sec"
+          disabled={!desc.trim() || estado === 'pensando'}
+          onClick={async () => {
+            setEstado('pensando');
+            try {
+              const r = await window.film2.proponer(promptSfx(desc));
+              if (!r || !(r.tipo in TIPOS_SFX)) throw new Error('No ha devuelto un tipo válido.');
+              const lim = (x: unknown, a: number, b: number, d: number) => (Number.isFinite(Number(x)) ? Math.max(a, Math.min(b, Number(x))) : d);
+              const nueva: Receta = { tipo: r.tipo, dur: lim(r.dur, 0.04, 4, TIPOS_SFX[r.tipo as TipoSfx].dur), tono: lim(r.tono, 0, 1, 0.5), brillo: lim(r.brillo, 0, 1, 0.5), cola: lim(r.cola, 0, 1, 0.15), semilla: rc.semilla + 1 };
+              setRc(nueva);
+              setNombre(String(r.nombre || desc).slice(0, 40));
+              setEstado(null);
+              escuchar(nueva);
+            } catch (e) {
+              setEstado(`No se pudo: ${(e as Error).message}`);
+            }
+          }}
+        >
+          {estado === 'pensando' ? 'Pensando…' : 'Con tu Claude'}
+        </button>
+      </div>
+      <label className="campo campo-texto">
+        <span>Nombre</span>
+        <input value={nombre} onChange={(e) => setNombre(e.target.value)} />
+      </label>
+      <button
+        className="boton"
+        onClick={async () => {
+          const datos = await renderizar(rc);
+          const { ruta } = await window.film2.guardarSonido(nombre, datos);
+          setEstado(`Guardado en SFX · Generados y puesto en el cabezal.`);
+          alGuardar(ruta);
+        }}
+      >
+        Guardar y poner en el cabezal
+      </button>
+      {estado && estado !== 'pensando' && <p className="ayuda">{estado}</p>}
     </div>
   );
 }
