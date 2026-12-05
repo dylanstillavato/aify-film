@@ -14,6 +14,7 @@ const PALETA_POR_EMOJI = Object.keys(PALETAS_DIFUSO);
 
 /** Catálogo de emojis (los del iPhone; con «Un color» salen en silueta). */
 const EMOJIS: [string, string][] = [
+  ['🇪🇸', 'España'], ['🇲🇦', 'Marruecos'], ['🌍', 'mundo'], ['🌎', 'mundo (América)'], ['🌏', 'mundo (Asia)'], ['✈️', 'avión'],
   ['🔍', 'lupa'], ['💻', 'portátil'], ['📱', 'móvil'], ['🏠', 'casa'], ['🔑', 'llave'], ['💡', 'bombilla'],
   ['⏰', 'reloj'], ['💰', 'dinero'], ['💶', 'billete'], ['📍', 'ubicación'], ['✅', 'hecho'], ['❌', 'no'],
   ['📈', 'sube'], ['📉', 'baja'], ['❤️', 'corazón'], ['🔥', 'fuego'], ['🚀', 'cohete'], ['⭐', 'estrella'],

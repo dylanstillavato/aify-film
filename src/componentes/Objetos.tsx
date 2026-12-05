@@ -393,7 +393,10 @@ export const PALETAS_DIFUSO: Record<string, { nombre: string; arriba: string; ab
   rubi: { nombre: 'Rubí', arriba: '#1c0009', abajo: '#3d0016', icono: '#FF3B6B' },
 };
 
-export const emojiNegativo = (g?: Grafico) => g?.tipo === 'emoji' && g.datos.unicolor === 'neg';
+/** Banderas y mundos: su dibujo es su color, así que van siempre como en el iPhone. */
+export const emojiConSuColor = (e?: string) => /\p{Regional_Indicator}|[\u{1F30D}-\u{1F30F}]/u.test(e || '');
+
+export const emojiNegativo = (g?: Grafico) => g?.tipo === 'emoji' && g.datos.unicolor === 'neg' && !emojiConSuColor(g.datos.emoji);
 
 export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number; dur: number; k: number; tinte?: string }) {
   const id = useId().replace(/:/g, '');
@@ -402,9 +405,10 @@ export function Objeto({ g, local, dur, k, tinte }: { g: Grafico; local: number;
   if (!esEmoji && !def) return null;
   // Emoji: como en el iPhone, o de un solo color (silueta del color elegido).
   // Negativo: silueta (el color lo pone la capa del negativo con `tinte`; suelto, su color).
-  const neg = esEmoji && g.datos.unicolor === 'neg';
-  const unicolor = esEmoji && (g.datos.unicolor === 'si' || neg);
-  const difuso = esEmoji && g.datos.unicolor === 'difuso';
+  const modo = esEmoji && !emojiConSuColor(g.datos.emoji) ? g.datos.unicolor : '';
+  const neg = esEmoji && modo === 'neg';
+  const unicolor = esEmoji && (modo === 'si' || neg);
+  const difuso = esEmoji && modo === 'difuso';
   const ac = tinte || g.acento || (esEmoji ? (neg ? '#1E78FF' : unicolor ? '#FFFFFF' : '#F2E14C') : def!.acento);
   const e = tramo(local, 0, 0.55);
   const fuera = tramo(local, dur - 0.3, dur);
