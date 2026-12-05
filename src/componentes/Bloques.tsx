@@ -247,6 +247,17 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
                 marginRight: !l.unaAUna && j < palabras.length - 1 ? '0.22em' : 0,
                 ...(neg
                   ? { color: typeof tinte === 'string' ? tinte : tinte ? tinteDe(l) : '#FFFFFF' }
+                  : l.liquido
+                  ? {
+                      // Texto líquido: cristal irisado con un reflejo que se desliza.
+                      backgroundImage: 'linear-gradient(115deg, #ffffff 0%, #dce6ff 18%, #9fb8ff 34%, #f6e8ff 50%, #ffffff 62%, #b9ccff 78%, #ffffff 100%)',
+                      backgroundSize: '260% 100%',
+                      backgroundPosition: `${(local * 60) % 260}% 0`,
+                      WebkitBackgroundClip: 'text',
+                      backgroundClip: 'text',
+                      color: 'transparent',
+                      opacity: Number(en.opacity ?? 1) * quita * 0.94,
+                    }
                   : degradado
                   ? {
                       backgroundImage: `linear-gradient(100deg, ${l.color}, ${l.color2}, ${l.color})`,

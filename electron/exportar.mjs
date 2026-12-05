@@ -15,9 +15,44 @@ import os from 'node:os';
 import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
-import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro } from '../shared/modelo.mjs';
+import { filtrosColor } from '../shared/modelo.mjs';
+import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
+
+/**
+ * Rampa de velocidad: setpts que lleva cada fotograma del bruto (T, en s desde el principio del
+ * clip) a su sitio en el montaje. Tramos rectos entre 64 puntos de la curva.
+ */
+export function remapeoVelocidad(c) {
+  if (!c.velocidad) return null;
+  const K = 64;
+  const pts = Array.from({ length: K + 1 }, (_, i) => ({ s: fuenteEn(c, (c.dur * i) / K) - c.in, t: (c.dur * i) / K }));
+  let e = `${n(pts[K].t)}+(T-${n(pts[K].s)})`;
+  for (let i = K - 1; i >= 0; i--) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const k = (b.t - a.t) / Math.max(1e-6, b.s - a.s);
+    e = `if(lt(T,${n(b.s)}),${n(a.t)}+(T-${n(a.s)})*${n(k)},${e})`;
+  }
+  return `setpts='(${e})/TB'`;
+}
+
+/** Expresión (en t = segundos desde el principio del clip) de una propiedad con keyframes. */
+export function expresionClave(c, prop, base) {
+  const ks = (c.claves?.[prop] || []).map((k) => ({ t: localDeFuente(c, k.t), v: k.v, curva: k.curva }));
+  if (!ks.length) return n(c[prop] ?? base);
+  let e = n(ks[ks.length - 1].v);
+  for (let i = ks.length - 2; i >= 0; i--) {
+    const a = ks[i];
+    const b = ks[i + 1];
+    const d = Math.max(1e-4, b.t - a.t);
+    const u = `clip((t-${n(a.t)})/${n(d)},0,1)`;
+    const curva = b.curva === 'lineal' ? u : `(${u})*(${u})*(3-2*(${u}))`;
+    e = `if(lt(t,${n(b.t)}),${n(a.v)}+(${n(b.v - a.v)})*${curva},${e})`;
+  }
+  return `if(lt(t,${n(ks[0].t)}),${n(ks[0].v)},${e})`;
+}
 
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
 export function leerLook(ruta) {
@@ -50,14 +85,20 @@ export function entradaVideo(ruta, desde, d) {
   };
 }
 
-function capaPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entradas, filtros, sig }) {
+/**
+ * Máscara de la persona (gris, del tamaño del lienzo) para los tramos con texto detrás del cuerpo.
+ * Los píxeles de la persona salen del vídeo ya montado, no de otra lectura del bruto: con dos
+ * lecturas, el paso de 29,97 a 30 fps elegía a veces fotogramas distintos y la persona salía
+ * doble al moverse (fantasma).
+ */
+function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entradas, filtros, sig }) {
   const par = (x) => Math.round(x / 2) * 2;
   const segs = [];
   let t = 0;
   const hueco = (d) => {
     if (d < 0.5 / fps) return;
     const et = `pg${sig()}`;
-    filtros.push(`color=c=black@0:s=${W}x${H}:r=${fps}:d=${n(d)},format=yuva420p,setsar=1[${et}]`);
+    filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(d)},format=gray,setsar=1[${et}]`);
     segs.push(et);
   };
   let alguno = false;
@@ -70,7 +111,8 @@ function capaPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entrada
     const b = aF(tr.b);
     const m = proyecto.medios[c.medio];
     const s = siluetas[`${m.clave}-r${(((c.rot ?? 0) % 360) + 360) % 360}`];
-    if (!s || b - a < 1 / fps) continue;
+    // Clips con keyframes o rampa: sin recorte de la persona (el texto va por delante ahí).
+    if (!s || b - a < 1 / fps || c.velocidad || tieneClaves(c)) continue;
     hueco(a - t);
     const d = b - a;
     const desde = c.in + (a - c.start);
@@ -94,20 +136,13 @@ function capaPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entrada
       `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
       `scale=${Math.floor(cw / 2) * 2}:${Math.floor(ch / 2) * 2}:flags=bicubic`,
     ];
-    const iv = entradas.length;
-    const ev = entradaVideo(m.ruta, desde, d);
-    entradas.push(ev.args);
     const im = entradas.length;
     entradas.push(['-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${s.w}x${s.h}`, '-framerate', String(s.fps), '-i', s.ruta]);
-    const look = c.look ? leerLook(c.look) : null;
-    const v = `pv${sig()}`;
-    const mk = `pm${sig()}`;
     const et = `ps${sig()}`;
-    filtros.push(`[${iv}:v]${ev.pre},fps=${fps},${look ? `${look},` : ''}${geo.join(',')},format=yuv420p[${v}]`);
     // La silueta es pequeña (256 px): se escala al tamaño del bruto, con un poco de suavizado.
-    filtros.push(`[${im}:v]trim=start=${n(desde)}:duration=${n(d + 0.2)},setpts=PTS-STARTPTS,framerate=fps=${fps}:interp_start=0:interp_end=255,scale=${m.ancho}:${m.alto}:flags=bicubic,${geo.join(',')},gblur=sigma=1.2,format=gray[${mk}]`);
     filtros.push(
-      `[${v}][${mk}]alphamerge,format=yuva420p,pad=${W}:${H}:${Math.max(0, px)}:${Math.max(0, py)}:color=black@0,setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(d)},setpts=PTS-STARTPTS[${et}]`,
+      `[${im}:v]trim=start=${n(desde)}:duration=${n(d + 0.2)},setpts=PTS-STARTPTS,framerate=fps=${fps}:interp_start=0:interp_end=255,scale=${m.ancho}:${m.alto}:flags=bicubic,${geo.join(',')},gblur=sigma=1.2,format=gray,` +
+        `pad=${W}:${H}:${Math.max(0, px)}:${Math.max(0, py)}:color=black,setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(d)},setpts=PTS-STARTPTS[${et}]`,
     );
     segs.push(et);
     alguno = true;
@@ -191,10 +226,36 @@ export function construirGrafo(proyecto, op = {}) {
       }
       const ent = entrada(c, true);
       const i = typeof ent === 'number' ? ent : ent.i;
+      const pre = typeof ent === 'number' ? 'setpts=PTS-STARTPTS' : ent.pre;
+      const remapeo = remapeoVelocidad(c);
+      if (tieneClaves(c)) {
+        // Zoom y posición con keyframes: se escala cada fotograma a su tamaño y se coloca encima
+        // de un fondo del lienzo (overlay recorta lo que sale).
+        const cubrir0 = Math.max(W / g.ancho, H / g.alto);
+        const esc = expresionClave(c, 'escala', 1);
+        const ex = expresionClave(c, 'x', 0);
+        const ey = expresionClave(c, 'y', 0);
+        const [sc, bg] = [`kc${k++}`, `kb${k++}`];
+        filtros.push(
+          `[${i}:v]` +
+            [pre, remapeo, `fps=${fps}`, look, ...filtrosColor(c.color), ...filtrosGiro(c),
+              `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
+              `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
+        );
+        filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n(c.dur)},format=${pix},setsar=1[${bg}]`);
+        filtros.push(
+          `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=duration=${n(c.dur)},setpts=PTS-STARTPTS[${et}]`,
+        );
+        segs.push(et);
+        t = fin(c);
+        continue;
+      }
       const cadena = [
-        typeof ent === 'number' ? 'setpts=PTS-STARTPTS' : ent.pre,
+        pre,
+        remapeo,
         `fps=${fps}`,
         look,
+        ...filtrosColor(c.color),
         ...filtrosGiro(c),
         // Recortar en el bruto lo que se verá y escalar solo eso (un b-roll con zoom no pasa por 4K).
         `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
@@ -230,6 +291,14 @@ export function construirGrafo(proyecto, op = {}) {
   }
   // Subtítulos fotografiados de la vista previa (bloques) y la persona por delante.
   const extras = op.limpia ? null : op.extras;
+  // Copia del vídeo montado (sin textos) de la que sale la persona que va por delante.
+  let fuentePersona = null;
+  if (extras?.persona?.tramos?.length) {
+    const [a, b] = [`vm${k++}`, `vp${k++}`];
+    filtros.push(`[${vfinal}]split[${a}][${b}]`);
+    vfinal = a;
+    fuentePersona = b;
+  }
   const ponerTextos = (mov) => {
     if (!mov) return;
     const i = entradas.length;
@@ -259,12 +328,13 @@ export function construirGrafo(proyecto, op = {}) {
   ponerTextos(extras?.textosMov);
   ponerNegativo(extras?.negativoMov);
   if (extras?.persona?.tramos?.length) {
-    const capa = capaPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++ });
-    if (capa) {
-      const et = `pe${k++}`;
+    const mascara = mascaraPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++ });
+    if (mascara) {
+      const [capa, et] = [`pc${k++}`, `pe${k++}`];
+      filtros.push(`[${fuentePersona}]format=yuva420p[${capa}x];[${capa}x][${mascara}]alphamerge[${capa}]`);
       filtros.push(`[${vfinal}][${capa}]overlay=0:0:format=auto[${et}]`);
       vfinal = et;
-    }
+    } else filtros.push(`[${fuentePersona}]nullsink`);
   }
   // Lo marcado «delante de la persona», encima de la silueta.
   ponerTextos(extras?.textosDelanteMov);
@@ -298,7 +368,7 @@ export function construirGrafo(proyecto, op = {}) {
       const et = `a${k++}`;
       filtros.push(
         `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
-          `volume=${n(c.volumen ?? 1)}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
+          `${c.claves?.volumen?.length ? `volume='${expresionClave(c, 'volumen', 1)}':eval=frame` : `volume=${n(c.volumen ?? 1)}`}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
       (porPapel[pista.papel] || porPapel.sfx).push(et);
     }
@@ -318,12 +388,14 @@ export function construirGrafo(proyecto, op = {}) {
   if (porPapel.musica.length) {
     let musica = mezclar(porPapel.musica, `mmus${k++}`);
     if (voz && proyecto.ducking !== false) {
-      // La música baja sola mientras hay voz (unos 10 dB) y vuelve en los silencios.
+      // La música baja sola mientras hay voz y vuelve en los silencios. Como mucho 6 dB (mix=0.5
+      // deja la mitad sin comprimir): con 10-15 dB, en un vídeo hablado de principio a fin la
+      // música desaparecía en la exportación aunque en la vista previa se oyera bien.
       const llave = `llave${k++}`;
       const v2 = `v${k++}`;
       filtros.push(`[${voz}]asplit=2[${v2}][${llave}]`);
       const dk = `duck${k++}`;
-      filtros.push(`[${musica}][${llave}]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350:makeup=1[${dk}]`);
+      filtros.push(`[${musica}][${llave}]sidechaincompress=threshold=0.03:ratio=4:attack=40:release=400:makeup=1:mix=0.5[${dk}]`);
       voz = v2;
       musica = dk;
     }

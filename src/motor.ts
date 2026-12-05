@@ -8,7 +8,7 @@ import { FORMATOS } from '../shared/modelo.mjs';
 // Mac vaya cargado. Sin voz bajo el cabezal manda el reloj. Si el activo aún no puede
 // reproducir al arrancar, el reloj espera.
 
-import { fin } from '../shared/modelo.mjs';
+import { colorNeutro, encuadreEn, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
 import type { Clip, EstadoMedio, Proyecto } from './tipos';
 
 interface Ranura {
@@ -87,18 +87,21 @@ class MotorPista {
       if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
         if (this.img.src !== url(activo)) this.img.src = url(activo)!;
         this.img.style.opacity = '1';
-        colocarMedio(this.img, activo, asp);
+        colocarMedio(this.img, encuadreEn(activo, t - activo.start), asp);
       } else this.img.style.opacity = '0';
     }
 
     const usaMedio = (c: Clip | null) => !!c && p.medios[c.medio]?.tipo !== 'imagen' && !!url(c);
     let rActivo: Ranura | null = null;
     if (usaMedio(activo)) {
-      const esperado = activo!.in + (t - activo!.start);
+      // Con rampa de velocidad, el bruto avanza a otro ritmo (misma duración en el montaje).
+      const esperado = fuenteEn(activo!, t - activo!.start);
+      const ritmo = this.esVideo && activo!.velocidad ? velocidadEn(activo!, t - activo!.start) : 1;
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
       const el = rActivo.el;
       if (el.readyState < 2 || el.seeking) listo = false;
+      if (Math.abs(el.playbackRate - ritmo) > 0.01) el.playbackRate = Math.min(16, Math.max(0.0625, ritmo));
       if (reproduciendo) {
         const desvio = Math.abs(el.currentTime - esperado);
         if (el.paused) {
@@ -116,14 +119,16 @@ class MotorPista {
       if (this.esVideo) {
         const v = el as HTMLVideoElement;
         v.style.opacity = oculta ? '0' : '1';
-        colocarMedio(v, activo!, asp);
+        colocarMedio(v, encuadreEn(activo!, t - activo!.start), asp);
       } else {
         el.muted = muda;
         // Fundidos de entrada y salida del clip.
         const local = t - activo!.start;
         const fe = activo!.fundidoEntra ? Math.min(1, Math.max(0, local / activo!.fundidoEntra)) : 1;
         const fs = activo!.fundidoSale ? Math.min(1, Math.max(0, (activo!.dur - local) / activo!.fundidoSale)) : 1;
-        el.volume = Math.max(0, Math.min(1, (activo!.volumen ?? 1) * ganancia * fe * fs));
+        // Volumen con keyframes: el de este instante.
+        const vol = activo!.claves?.volumen?.length ? valorEn(activo!, 'volumen', esperado) : (activo!.volumen ?? 1);
+        el.volume = Math.max(0, Math.min(1, vol * ganancia * fe * fs));
       }
     }
     for (const r of this.ranuras) {
@@ -165,6 +170,9 @@ export function colocarMedio(el: HTMLElement, c: Clip, asp: number) {
   // translate en % de la propia caja: se pasa a % del lienzo.
   const tx = ((c.x ?? 0) * 100 * 100) / w;
   const ty = ((c.y ?? 0) * 100 * 100) / h;
+  // Color manual: filtro SVG del clip (lo pinta <DefsColor/> en el visor).
+  const filtro = colorNeutro(c.color) ? '' : `url(#color-${c.id})`;
+  if (el.style.filter !== filtro) el.style.filter = filtro;
   el.style.transform = `translate(${tx}%, ${ty}%) rotate(${r}deg) scale(${(c.espejoH ? -1 : 1) * (c.escala ?? 1)}, ${(c.espejoV ? -1 : 1) * (c.escala ?? 1)})`;
 }
 

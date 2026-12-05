@@ -3,6 +3,7 @@ import { duracionProyecto, palabrasDelMontaje } from '../../shared/modelo.mjs';
 import { generarSubtitulos, ponerTitulo } from '../acciones';
 import { almacen, ia, textos, useEstado, useIa, useTextos } from '../estado';
 import type { Proyecto } from '../tipos';
+import './ia.css';
 
 const ESPERA = 5000; // ms sin cambios antes de pedir propuestas nuevas
 
@@ -80,8 +81,6 @@ export function PanelIA() {
   const proyecto = useEstado((e) => e.proyecto);
   const [disponible, setDisponible] = useState<boolean | null>(null);
   const [copiado, setCopiado] = useState(false);
-  const modo = proyecto.modoSubtitulos || { modo: 'n-palabras', palabras: 3 };
-  const [n, setN] = useState(modo.palabras || 3);
   const hayTexto = textoDelMontaje(proyecto).length > 0;
 
   useEffect(() => {
@@ -102,30 +101,13 @@ export function PanelIA() {
       </div>
       {!hayTexto && <p className="ayuda">Transcribe el montaje en la pestaña Texto: las propuestas salen de lo que se dice.</p>}
       {error && <div className="aviso">{error}</div>}
+      {pensando && <Pensando />}
 
-      <h4>Subtítulos</h4>
-      <div className="segmentado">
-        {(
-          [
-            ['palabra', 'Palabra a palabra'],
-            ['n-palabras', `De ${n} en ${n}`],
-            ['frase', 'Por frase'],
-          ] as const
-        ).map(([m, et]) => (
-          <button key={m} className={modo.modo === m ? 'activo' : ''} disabled={!hayTexto} onClick={() => generarSubtitulos(m, n)}>
-            {et}
-          </button>
-        ))}
-      </div>
-      <label className="campo">
-        <span>Palabras</span>
-        <input type="range" min={2} max={8} step={1} value={n} onChange={(e) => setN(Number(e.target.value))} />
-        <span className="valor">{n}</span>
-      </label>
-      <p className="ayuda">Se crean en T1 con las correcciones y las palabras destacadas de abajo. Doble clic en uno para retocarlo.</p>
+      <GenerarSubtitulos />
 
       <h4>Ganchos {propuestas && <span className="tenue mini">· {new Date(propuestas.cuando).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>}</h4>
       {pensando && !propuestas && <div className="esqueleto" />}
+      {!pensando && !propuestas && hayTexto && <p className="ayuda">Pulsa «Proponer ahora»: Claude lee lo que se dice y te da 5 ganchos, el caption, las palabras para destacar y correcciones de la transcripción.</p>}
       {propuestas?.hooks.map((h, i) => (
         <button key={i} className="propuesta" title="Ponerlo en T2 al principio" onClick={() => ponerTitulo(h)}>
           {h}
@@ -185,5 +167,52 @@ export function PanelIA() {
         </>
       )}
     </div>
+  );
+}
+
+/** Aviso visible mientras Claude piensa (tarda 20-40 s): si no, parece que el botón no hace nada. */
+function Pensando() {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    const id = setInterval(() => setS(Math.round((Date.now() - t0) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="aviso-pensando">
+      <span className="punto-pensando" /> Claude está leyendo el montaje… {s} s <span className="tenue">(suele tardar 20-40 s)</span>
+    </div>
+  );
+}
+
+/** Generar los subtítulos de todo el montaje (palabra a palabra, de N en N o por frase). */
+export function GenerarSubtitulos() {
+  const proyecto = useEstado((e) => e.proyecto);
+  const modo = proyecto.modoSubtitulos || { modo: 'n-palabras', palabras: 3 };
+  const [n, setN] = useState(Math.max(2, modo.palabras || 3));
+  const hayTexto = textoDelMontaje(proyecto).length > 0;
+  return (
+    <>
+      <h4>Subtítulos</h4>
+      <div className="segmentado">
+        {(
+          [
+            ['palabra', 'Palabra a palabra'],
+            ['n-palabras', `De ${n} en ${n}`],
+            ['frase', 'Por frase'],
+          ] as const
+        ).map(([m, et]) => (
+          <button key={m} className={modo.modo === m ? 'activo' : ''} disabled={!hayTexto} onClick={() => generarSubtitulos(m, n)}>
+            {et}
+          </button>
+        ))}
+      </div>
+      <label className="campo">
+        <span>Palabras</span>
+        <input type="range" min={2} max={8} step={1} value={n} onChange={(e) => setN(Number(e.target.value))} />
+        <span className="valor">{n}</span>
+      </label>
+      <p className="ayuda">Se crean en T1 a partir de la transcripción. Doble clic en uno para retocarlo.</p>
+    </>
   );
 }

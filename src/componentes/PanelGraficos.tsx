@@ -22,6 +22,11 @@ const EMOJIS: [string, string][] = [
   ['🤯', 'alucinar'], ['😱', 'sorpresa'], ['🤔', 'pensar'], ['👇', 'abajo'], ['👉', 'derecha'], ['⚠️', 'atención'],
 ];
 
+const PILDORAS: [string, string][] = [
+  ['🏥', 'hospital.'], ['🎓', 'escuelas.'], ['🏖️', 'playa.'], ['🚇', 'metro.'], ['🛒', 'súper.'], ['🌳', 'parque.'],
+  ['🏋️', 'gimnasio.'], ['⛳', 'golf.'], ['✈️', 'aeropuerto.'], ['🏊', 'piscina.'], ['🚗', 'garaje.'], ['☀️', 'terraza.'],
+];
+
 function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, string> }) {
   const def = TIPOS_GRAFICO[tipo];
   const [t, setT] = useState(0);
@@ -86,6 +91,15 @@ export function PanelGraficos() {
         ))}
       </div>
       <p className="ayuda">Cualquier otro: ponlo y cambia el emoji en la pestaña Texto.</p>
+      <h4>Etiquetas con icono</h4>
+      <p className="ayuda">Un punto que se abre en píldora (como en los reels inmobiliarios). Pon varias seguidas y muévelas a izquierda o derecha en la pestaña Texto.</p>
+      <div className="rejilla-graficos">
+        {PILDORAS.map(([icono, texto]) => (
+          <button key={texto} className="tarjeta-grafico" onClick={() => anadirGrafico('pildora', undefined, { icono, texto, x: '0' })} title={`Poner «${texto}» en el cabezal`}>
+            <Muestra tipo="pildora" datos={{ icono, texto, x: '0' }} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
