@@ -1,0 +1,34 @@
+/* Línea de trozos ya exportados (debajo de la regla) */
+.linea-trozos {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  cursor: pointer;
+}
+.linea-trozos .trozo {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.linea-trozos .trozo.listo {
+  background: #3ecf8e;
+}
+.linea-trozos .trozo.haciendo {
+  background: #f5b841;
+  animation: trozo-haciendo 1s ease-in-out infinite alternate;
+}
+.linea-trozos.apagada .trozo {
+  background: rgba(255, 255, 255, 0.06);
+}
+@keyframes trozo-haciendo {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}

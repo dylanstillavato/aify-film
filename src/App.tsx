@@ -16,6 +16,7 @@ import { Linea } from './componentes/Linea';
 import { Ordenar } from './componentes/Ordenar';
 import { Inicio } from './componentes/Inicio';
 import { Visor } from './componentes/Visor';
+import { usePausaTrozos } from './componentes/Trozos';
 import type { Formato } from './tipos';
 
 export function App() {
@@ -38,6 +39,7 @@ export function App() {
   }, [tipoSel]);
   const [izquierda, setIzquierda] = useState<'medios' | 'sonidos' | 'graficos' | 'color'>('medios');
   useIAAutomatica();
+  usePausaTrozos();
   // Lo que hay bajo el cabezal se prepara antes (como mucho una vez cada 300 ms).
   useEffect(() => {
     let espera = 0;

@@ -91,10 +91,11 @@ export function entradaVideo(ruta, desde, d) {
  * lecturas, el paso de 29,97 a 30 fps elegía a veces fotogramas distintos y la persona salía
  * doble al moverse (fantasma).
  */
-function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entradas, filtros, sig }) {
+function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entradas, filtros, sig, origen = 0 }) {
   const par = (x) => Math.round(x / 2) * 2;
   const segs = [];
-  let t = 0;
+  // Con `origen` (exportación por trozos) la tira empieza en ese segundo del montaje.
+  let t = origen;
   const hueco = (d) => {
     if (d < 0.5 / fps) return;
     const et = `pg${sig()}`;
@@ -149,7 +150,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
     t = b;
   }
   if (!alguno) return null;
-  hueco(total - t);
+  hueco(origen + total - t);
   const tira = `pt${sig()}`;
   filtros.push(`${segs.map((x) => `[${x}]`).join('')}concat=n=${segs.length}:v=1:a=0[${tira}]`);
   return tira;
@@ -158,7 +159,12 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
 export function construirGrafo(proyecto, op = {}) {
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const fps = proyecto.fps;
-  const total = Math.max(duracionProyecto(proyecto), 1 / fps);
+  // Trozo (exportación por trozos): solo [a, b) del montaje, con el segundo `a` en el 0.
+  const ventana = op.ventana || null;
+  const A = ventana ? ventana.a : 0;
+  const total = ventana ? ventana.b - ventana.a : Math.max(duracionProyecto(proyecto), 1 / fps);
+  const B = A + total;
+  const fr = (x) => Math.round(x * fps + 1e-6);
   const entradas = []; // arrays de args
   const filtros = [];
   const medio = (c) => proyecto.medios[c.medio];
@@ -182,10 +188,10 @@ export function construirGrafo(proyecto, op = {}) {
   // ── Vídeo ─────────────────────────────────────────────
   const capas = [];
   let k = 0;
-  pistasVideoAbajoArriba(proyecto).forEach((pista) => {
+  if (!op.soloAudio) pistasVideoAbajoArriba(proyecto).forEach((pista) => {
     if (pista.oculta) return;
     const clips = proyecto.clips
-      .filter((c) => c.pista === pista.id && medio(c) && medio(c).tipo !== 'audio')
+      .filter((c) => c.pista === pista.id && medio(c) && medio(c).tipo !== 'audio' && fin(c) > A + 0.5 / fps && c.start < B - 0.5 / fps)
       .sort((a, b) => a.start - b.start);
     if (!clips.length) return;
     // La pista de abajo es opaca (negro); las de encima, transparentes donde no hay clip.
@@ -193,16 +199,48 @@ export function construirGrafo(proyecto, op = {}) {
     const fondo = base ? 'black' : 'black@0';
     const pix = base ? 'yuv420p' : 'yuva420p';
     const segs = [];
-    let t = 0;
-    const hueco = (d) => {
-      if (d < 0.5 / fps) return;
+    // Todo en fotogramas exactos: cada clip y cada hueco ocupan justo sus fotogramas del montaje
+    // (con segundos, los redondeos se sumaban y la imagen se iba un fotograma por detrás).
+    let tf = fr(A);
+    const hueco = (hasta) => {
+      const N = hasta - tf;
+      if (N <= 0) return;
       const et = `g${k++}`;
-      filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n(d)},format=${pix},setsar=1[${et}]`);
+      // d a medio fotograma del final: salen justo N (con trim, concat cerraba el hueco un fotograma
+      // tarde y el clip siguiente se retrasaba).
+      filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((N - 0.5) / fps)},format=${pix},setsar=1[${et}]`);
       segs.push(et);
+      tf = hasta;
     };
     const par = (x) => Math.round(x / 2) * 2;
-    for (const c of clips) {
-      hueco(c.start - t);
+    for (const c0 of clips) {
+      // En un trozo, el clip se corta a lo que cae dentro. Los normales se piden ya cortados al
+      // bruto; los de rampa o keyframes (dependen del segundo del clip) se montan enteros y se
+      // recortan después (`tras`).
+      const f0 = fr(c0.start);
+      const entero = Math.max(1, fr(fin(c0)) - f0);
+      const fIni = Math.max(f0, tf);
+      const fFin = Math.min(fr(fin(c0)), fr(B));
+      const N = fFin - fIni;
+      if (N <= 0) continue;
+      const corteF = fIni - f0;
+      let c = c0;
+      let tras = '';
+      let finalF = N; // fotogramas que salen de la cadena del clip
+      let salto = 0;
+      if (corteF > 0 || N < entero) {
+        if (c0.velocidad || tieneClaves(c0)) {
+          tras = `,trim=start_frame=${corteF}:end_frame=${corteF + N},setpts=PTS-STARTPTS`;
+          finalF = entero;
+        } else {
+          // Se lee desde el mismo punto del bruto que la exportación entera y se saltan
+          // fotogramas después del cambio de fps: así salen justo los mismos (empezar en
+          // otro punto de un bruto a 29,97 cambiaba qué fotograma se repetía).
+          c = { ...c0, dur: (corteF + N + 1) / fps };
+          salto = corteF;
+        }
+      }
+      hueco(fIni);
       const m = medio(c);
       const look = c.look ? leerLook(c.look) : null;
       const et = `s${k++}`;
@@ -220,8 +258,7 @@ export function construirGrafo(proyecto, op = {}) {
       const ch = Math.min(sh - cy, H - Math.max(0, py));
       if (cw < 2 || ch < 2) {
         // Clip fuera del lienzo: no se ve nada.
-        hueco(c.dur);
-        t = fin(c);
+        hueco(fFin);
         continue;
       }
       const ent = entrada(c, true);
@@ -242,18 +279,19 @@ export function construirGrafo(proyecto, op = {}) {
               `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
               `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
         );
-        filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n(c.dur)},format=${pix},setsar=1[${bg}]`);
+        filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
         filtros.push(
-          `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=duration=${n(c.dur)},setpts=PTS-STARTPTS[${et}]`,
+          `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`,
         );
         segs.push(et);
-        t = fin(c);
+        tf = fFin;
         continue;
       }
       const cadena = [
         pre,
         remapeo,
         `fps=${fps}`,
+        salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null,
         look,
         ...filtrosColor(c.color),
         ...filtrosGiro(c),
@@ -264,21 +302,34 @@ export function construirGrafo(proyecto, op = {}) {
         `pad=${W}:${H}:${Math.max(0, px)}:${Math.max(0, py)}:color=${fondo}`,
         'setsar=1',
         `tpad=stop_mode=clone:stop_duration=1`,
-        `trim=duration=${n(c.dur)}`,
+        `trim=end_frame=${finalF}`,
         'setpts=PTS-STARTPTS',
-      ].filter(Boolean).join(',');
+      ].filter(Boolean).join(',') + tras;
       filtros.push(`[${i}:v]${cadena}[${et}]`);
       segs.push(et);
-      t = fin(c);
+      tf = fFin;
     }
-    hueco(total - t);
+    hueco(fr(B));
     const tira = `t${k++}`;
-    filtros.push(`${segs.map((s) => `[${s}]`).join('')}concat=n=${segs.length}:v=1:a=0[${tira}]`);
+    // Cada pista en fotogramas enteros (1/fps): con bases de tiempo distintas, overlay cogía el
+    // fotograma anterior de la pista de encima y sus clips entraban un fotograma tarde.
+    filtros.push(`${segs.map((s) => `[${s}]`).join('')}concat=n=${segs.length}:v=1:a=0,settb=1/${fps},setpts=N[${tira}]`);
     capas.push(tira);
   });
 
+  // Tramos de la persona recortados al trozo (los segundos siguen siendo los del montaje).
+  const enVentana = (x) =>
+    !x || !ventana
+      ? x
+      : {
+          ...x,
+          tramos: x.tramos.map((tr) => ({ ...tr, a: Math.max(tr.a, A), b: Math.min(tr.b, B) })).filter((tr) => tr.b - tr.a > 0.5 / fps),
+          clips: x.clips?.map((c) => ({ start: c.start - A, dur: c.dur })),
+        };
   let vfinal;
-  if (!capas.length) {
+  if (op.soloAudio) {
+    // Solo la mezcla de audio (exportación por trozos): el vídeo sale de los trozos.
+  } else if (!capas.length) {
     vfinal = 'vnegro';
     filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(total)}[${vfinal}]`);
   } else {
@@ -290,11 +341,12 @@ export function construirGrafo(proyecto, op = {}) {
     }
   }
   // Subtítulos fotografiados de la vista previa (bloques) y la persona por delante.
-  const extras = op.limpia ? null : op.extras;
+  const extras0 = op.limpia || op.soloAudio ? null : op.extras;
+  const extras = extras0 && { ...extras0, flash: enVentana(extras0.flash), persona: enVentana(extras0.persona) };
   // Flash en la persona: su silueta se aclara hasta el blanco con la curva del fogonazo
   // (sube en 0,04 s y se apaga). Solo se calcula dentro de cada flash.
   if (extras?.flash?.tramos?.length) {
-    const masc = mascaraPersona(proyecto, extras.flash, { W, H, fps, total, entradas, filtros, sig: () => k++ });
+    const masc = mascaraPersona(proyecto, extras.flash, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A });
     if (masc) {
       const curva = extras.flash.clips
         .map(({ start: s, dur: d }) => `between(T,${n(s)},${n(s + d)})*if(lt(T-${n(s)},0.04),(T-${n(s)})/0.04,pow(max(0,1-(T-${n(s)}-0.04)/${n(Math.max(0.05, d - 0.04))}),2))`)
@@ -344,7 +396,7 @@ export function construirGrafo(proyecto, op = {}) {
   ponerTextos(extras?.textosMov);
   ponerNegativo(extras?.negativoMov);
   if (extras?.persona?.tramos?.length) {
-    const mascara = mascaraPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++ });
+    const mascara = mascaraPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A });
     if (mascara) {
       const [capa, et] = [`pc${k++}`, `pe${k++}`];
       filtros.push(`[${fuentePersona}]format=yuva420p[${capa}x];[${capa}x][${mascara}]alphamerge[${capa}]`);
@@ -361,19 +413,23 @@ export function construirGrafo(proyecto, op = {}) {
   const textos = proyecto.clips
     .filter((c) => pistasTexto.has(c.pista) && c.texto)
     .map((c) => ({ ...c, rol: proyecto.pistas.find((t) => t.id === c.pista)?.papel || 'subtitulo' }));
-  if (!op.limpia && textos.length && op.dirTmp) {
+  if (!op.limpia && !op.soloAudio && textos.length && op.dirTmp) {
     const estilos = proyecto.estilos;
     const ass = path.join(op.dirTmp, 'textos.ass');
     fs.writeFileSync(ass, construirAss(textos, estilos, W, H));
     const fuentes = prepararFuentes(estilos, path.join(op.dirTmp, 'fuentes'));
     const esc = (x) => x.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
     quemar = `,ass=filename='${esc(ass)}':fontsdir='${esc(fuentes)}'`;
+    // En un trozo, libass ve los segundos del montaje y se vuelve a poner a 0 después.
+    if (A > 0) quemar = `,setpts=PTS+${n(A)}/TB${quemar},setpts=PTS-STARTPTS`;
   }
-  filtros.push(`[${vfinal}]format=yuv420p${quemar},setsar=1[vout]`);
+  // Fotogramas numerados uno a uno: con tiempos que no caían justos, el codificador (-r) repetía
+  // alguno y desde ahí todo salía un fotograma tarde.
+  if (!op.soloAudio) filtros.push(`[${vfinal}]format=yuv420p${quemar},setsar=1,settb=1/${fps},setpts=N[vout]`);
 
   // ── Audio ─────────────────────────────────────────────
   // En la copia limpia solo suenan las pistas de voz (sonido de cámara), sin música ni efectos.
-  const pistasAudio = proyecto.pistas.filter((p) => p.tipo === 'audio' && !p.muda && (!op.limpia || p.papel === 'voz'));
+  const pistasAudio = op.soloVideo ? [] : proyecto.pistas.filter((p) => p.tipo === 'audio' && !p.muda && (!op.limpia || p.papel === 'voz'));
   const porPapel = { voz: [], musica: [], sfx: [] };
   for (const pista of pistasAudio) {
     for (const c of proyecto.clips.filter((c) => c.pista === pista.id)) {
@@ -419,7 +475,9 @@ export function construirGrafo(proyecto, op = {}) {
   }
   if (voz) finales.push(voz);
   if (porPapel.sfx.length) finales.push(mezclar(porPapel.sfx, `msfx${k++}`));
-  if (!finales.length) filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[aout]`);
+  if (op.soloVideo) {
+    // Trozo: sin audio (se mezcla entero al unir).
+  } else if (!finales.length) filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[aout]`);
   else {
     // Volumen final como el de Instagram/TikTok: −14 LUFS y nunca por encima de −1,5 dB (sin saturar).
     const final = `${finales.length === 1 ? `[${finales[0]}]` : `${finales.map((x) => `[${x}]`).join('')}amix=inputs=${finales.length}:normalize=0:duration=longest,`}`;
@@ -484,13 +542,16 @@ export function exportar(proyecto, { salida, salidaLimpia, onProgreso, rapido = 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-'));
   let hijo = null;
   let cancelado = false;
-  const peso = salidaLimpia ? 0.8 : 1; // la limpia va por hardware: ~20 % del tiempo
+  const peso = !salida ? 0 : salidaLimpia ? 0.8 : 1; // la limpia va por hardware: ~20 % del tiempo
   const promesa = (async () => {
-    const extras = capas ? await capas(tmp) : null;
-    if (cancelado) throw new Error('Exportación cancelada');
-    const a = argsFfmpeg(proyecto, { salida, scriptGrafo: path.join(tmp, 'grafo.txt'), rapido, extras });
-    fs.writeFileSync(path.join(tmp, 'args.json'), JSON.stringify(a.args, null, 1));
-    await pasada(a.args, a.total, (x) => onProgreso?.(x * peso), (h) => (hijo = h));
+    // Sin `salida`, solo la copia limpia (el final ya salió por trozos).
+    if (salida) {
+      const extras = capas ? await capas(tmp) : null;
+      if (cancelado) throw new Error('Exportación cancelada');
+      const a = argsFfmpeg(proyecto, { salida, scriptGrafo: path.join(tmp, 'grafo.txt'), rapido, extras });
+      fs.writeFileSync(path.join(tmp, 'args.json'), JSON.stringify(a.args, null, 1));
+      await pasada(a.args, a.total, (x) => onProgreso?.(x * peso), (h) => (hijo = h));
+    }
     if (salidaLimpia && !cancelado) {
       const b = argsFfmpeg(proyecto, { salida: salidaLimpia, scriptGrafo: path.join(tmp, 'grafo-limpio.txt'), limpia: true });
       await pasada(b.args, b.total, (x) => onProgreso?.(peso + x * (1 - peso)), (h) => (hijo = h));
@@ -507,4 +568,49 @@ export function exportar(proyecto, { salida, salidaLimpia, onProgreso, rapido = 
       hijo?.kill('SIGTERM');
     },
   };
+}
+
+// ── Exportación por trozos ──────────────────────────────
+// Cada trozo es [a, b) del montaje, solo vídeo, con el mismo codificador que el final: se
+// pegan sin recodificar (concat con -c copy) y el audio se mezcla entero aparte.
+
+/** Exporta el vídeo (sin audio) de un trozo a `salida`. Devuelve { promesa, cancelar }. */
+export function exportarTrozo(proyecto, { ventana, salida, rapido = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
+  const g = construirGrafo(proyecto, { dirTmp, extras, ventana, soloVideo: true });
+  const script = path.join(dirTmp, `grafo-${ventana.fa}.txt`);
+  fs.writeFileSync(script, g.grafo);
+  const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
+  for (const e of g.entradas) args.push(...e);
+  args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido));
+  args.push('-frames:v', String(ventana.fb - ventana.fa), '-video_track_timescale', String(proyecto.fps * 1000), salida);
+  let hijo = null;
+  const promesa = pasada(args, g.total, onProgreso, (h) => {
+    hijo = h;
+    if (prioridadBaja) {
+      try {
+        os.setPriority(h.pid, 15);
+      } catch {}
+    }
+  });
+  return { promesa, cancelar: () => hijo?.kill('SIGTERM') };
+}
+
+/** Mezcla de audio del montaje entero (AAC) en `salida`. */
+export function exportarAudio(proyecto, { salida, dirTmp, onProgreso, alHijo }) {
+  const g = construirGrafo(proyecto, { dirTmp, soloAudio: true });
+  const script = path.join(dirTmp, 'grafo-audio.txt');
+  fs.writeFileSync(script, g.grafo);
+  const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
+  for (const e of g.entradas) args.push(...e);
+  args.push(...argsGrafo(script), '-map', '[aout]', '-vn', ...CODIF_AUDIO, '-t', n(g.total), salida);
+  return pasada(args, g.total, onProgreso, alHijo || (() => {}));
+}
+
+/** Pega los trozos (sin recodificar) con el audio y deja el final listo para Instagram. */
+export function unirTrozos(trozos, audio, { salida, total, dirTmp, alHijo }) {
+  const lista = path.join(dirTmp, 'trozos.txt');
+  fs.writeFileSync(lista, trozos.map((t) => `file '${t.replace(/'/g, "'\\''")}'`).join('\n') + '\n');
+  const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-f', 'concat', '-safe', '0', '-i', lista, '-i', audio,
+    '-map', '0:v', '-map', '1:a', '-c', 'copy', '-t', n(total), '-movflags', '+faststart', salida];
+  return pasada(args, total, null, alHijo || (() => {}));
 }

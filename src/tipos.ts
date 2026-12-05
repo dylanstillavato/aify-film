@@ -247,8 +247,12 @@ declare global {
       cancelarExportacion(): Promise<boolean>;
       mostrarEnFinder(ruta: string): Promise<void>;
       alProgresoMedio(fn: (d: { id: string } & EstadoMedio) => void): () => void;
-      alProgresoExport(fn: (d: { pct: number }) => void): () => void;
+      alProgresoExport(fn: (d: { pct: number; paso?: string }) => void): () => void;
       alMenu(fn: (id: string) => void): () => void;
+      alTrozos(fn: (d: { activo: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] }) => void): () => void;
+      trozosEstado(): Promise<{ activo: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] } | undefined>;
+      trozosPausar(si: boolean): Promise<void>;
+      trozosActivar(si: boolean): Promise<void>;
     };
   }
 }

@@ -6,6 +6,7 @@ import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
+import { LineaTrozos } from './Trozos';
 import './claves.css';
 
 const CAB = 156;
@@ -411,7 +412,9 @@ export function Linea() {
         <div className="linea-contenido" ref={contenido} style={{ width: CAB + anchoCont }}>
           <div className="fila fila-regla" style={{ height: REGLA }}>
             <div className="cab esquina" />
-            <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla} />
+            <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla}>
+              <LineaTrozos zoom={zoom} />
+            </Regla>
           </div>
           {proyecto.pistas.map((pista) => (
             <div className={`fila fila-${pista.tipo}`} key={pista.id} style={{ height: ALTO[pista.tipo] }}>
@@ -731,7 +734,7 @@ function etiquetaRegla(t: number, paso: number, fps: number) {
   return paso < 1 && f ? `${base}+${f}` : base;
 }
 
-function Regla({ zoom, fps, ancho, scroll, onPointerDown }: { zoom: number; fps: number; ancho: number; scroll: React.RefObject<HTMLDivElement | null>; onPointerDown: (e: React.PointerEvent) => void }) {
+function Regla({ zoom, fps, ancho, scroll, onPointerDown, children }: { zoom: number; fps: number; ancho: number; scroll: React.RefObject<HTMLDivElement | null>; onPointerDown: (e: React.PointerEvent) => void; children?: React.ReactNode }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const el = scroll.current!;
@@ -776,6 +779,7 @@ function Regla({ zoom, fps, ancho, scroll, onPointerDown }: { zoom: number; fps:
   return (
     <div className="regla" style={{ width: ancho }} onPointerDown={onPointerDown}>
       <canvas ref={ref} className="regla-lienzo" />
+      {children}
     </div>
   );
 }

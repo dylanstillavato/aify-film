@@ -24,6 +24,10 @@ contextBridge.exposeInMainWorld('film', {
   alProgresoMedio: escuchar('medio:progreso'),
   alProgresoExport: escuchar('exportar:progreso'),
   alMenu: escuchar('menu'),
+  alTrozos: escuchar('trozos:estado'),
+  trozosEstado: () => ipcRenderer.invoke('trozos:estado'),
+  trozosPausar: (si) => ipcRenderer.invoke('trozos:pausar', si),
+  trozosActivar: (si) => ipcRenderer.invoke('trozos:activar', si),
 });
 
 contextBridge.exposeInMainWorld('film2', {
