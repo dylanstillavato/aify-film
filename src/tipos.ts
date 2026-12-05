@@ -211,7 +211,8 @@ declare global {
       genCoste(op: PedidoGen): Promise<number | null>;
       genGenerar(op: PedidoGen, rutaProyecto: string | null): Promise<{ ruta?: string; error?: string }>;
       genCancelar(): Promise<void>;
-      genCuenta(): Promise<void>;
+      genCuenta(proveedor?: Proveedor): Promise<void>;
+      genClave(k: string): Promise<boolean>;
       plantillas(): Promise<{ global: string[]; plantillas: Plantilla[] }>;
       guardarPlantilla(id: string, cambios: Partial<Plantilla>): Promise<{ ok: boolean; copia: string }>;
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
@@ -288,5 +289,7 @@ export type AnimTexto = { entra?: Entrada; sale?: Salida; tEntra?: number; tSale
 
 /** Vídeo con IA (Higgsfield). */
 export type ModeloGen = { id: string; nombre: string; nota: string; resolucion: string; imagen: boolean; formatos: string[] };
-export type EstadoGen = { instalado: boolean; sesion?: boolean; creditos?: number; plan?: string; error?: string; modelos: ModeloGen[] };
-export type PedidoGen = { modelo: string; prompt: string; duracion: number; formato: string; imagen?: string | null };
+export type Proveedor = 'byteplus' | 'higgsfield';
+export type ModeloBytePlus = { id: string; nombre: string; nota: string; resolucion: string; precio: number };
+export type EstadoGen = { instalado: boolean; sesion?: boolean; creditos?: number; plan?: string; error?: string; modelos: ModeloGen[]; byteplus: { clave: boolean; modelos: ModeloBytePlus[] } };
+export type PedidoGen = { proveedor: Proveedor; modelo: string; prompt: string; duracion: number; formato: string; imagen?: string | null };
