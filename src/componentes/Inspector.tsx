@@ -6,7 +6,7 @@ import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarC
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
 import { EditorEstilo } from './PanelPlantilla';
-import { editarEstiloClip, estiloATodos } from '../acciones';
+import { editarEstiloClip, escalarTexto, estiloATodos } from '../acciones';
 import { useEffect, useState } from 'react';
 import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, editarGrafico, borrarSeleccion } from '../acciones';
 import { cambiar, useEstado, useMedios, useReloj } from '../estado';
@@ -217,6 +217,16 @@ function EstiloDeTexto({ clip, rol }: { clip: Clip; rol: 'subtitulo' | 'titulo' 
     <>
       <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado.</p>
       <h4 className="seccion-editor">Estilo de este texto{clip.estilo ? '' : ` (el de todos los ${rol === 'titulo' ? 'títulos' : 'subtítulos'})`}</h4>
+      <label className="campo" title="Agranda o encoge este texto tal cual, sin cambiar la letra ni cómo se parten las líneas. Doble clic: 100 %">
+        <span>Escala</span>
+        <input type="range" min={0.3} max={3} step={0.01} value={clip.escala ?? 1} onChange={(x) => escalarTexto(clip.id, Number(x.target.value))} onDoubleClick={() => escalarTexto(clip.id, 1)} />
+        <span className="valor">{Math.round((clip.escala ?? 1) * 100)}%</span>
+      </label>
+      <div className="fila-botones">
+        <button className="boton-sec mini" onClick={() => escalarTexto(clip.id, clip.escala ?? 1, true)}>
+          Esta escala a todos los {rol === 'titulo' ? 'títulos' : 'subtítulos'}
+        </button>
+      </div>
       <EditorEstilo rol={rol} e={e} editar={(c) => editarEstiloClip(clip.id, rol, c)} />
       <div className="fila-botones">
         <button className="boton-sec" title="Este estilo pasa a todos los textos de su pista (tamaño incluido; la altura de la pista se queda)" onClick={() => estiloATodos(clip.id, rol, 'pista')}>

@@ -221,6 +221,8 @@ declare global {
       limpiarVoz(m: Medio, rutaProyecto: string | null): Promise<{ ruta?: string; url?: string; ia?: boolean; error?: string }>;
       plantillas(): Promise<{ global: string[]; plantillas: Plantilla[] }>;
       guardarPlantilla(id: string, cambios: Partial<Plantilla>): Promise<{ ok: boolean; copia: string }>;
+      crearPlantilla(plantilla: Partial<Plantilla> & { id: string; nombre: string }): Promise<{ ok: boolean; id: string }>;
+      borrarPlantilla(id: string): Promise<{ ok: boolean }>;
       clientesAify(): Promise<{ id: string; nombre: string; redes?: string[] }[]>;
       programar(op: any): Promise<{ ok: boolean; post_id?: string; resumen?: string; error?: string | null }>;
       alProgresoAify(fn: (d: { paso: string }) => void): () => void;

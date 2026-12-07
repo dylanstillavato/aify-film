@@ -136,7 +136,8 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
     if (parte === 'negativo') return null;
     if (capa && (capa === 'delante') !== !!c.delante) return null;
     const n = Math.floor(local * proyecto.fps + 1e-6);
-    const pop = e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1;
+    // Escala de este texto (como el zoom de un clip): la letra y el corte de líneas no cambian, solo crece o encoge.
+    const pop = (e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1) * (c.escala ?? 1);
     const texto = e.animacion?.includes('karaoke') ? <Karaoke c={c} e={e} local={local} /> : <TextoConDestacadas texto={c.texto!} e={e} />;
     if (e.caja?.franja)
       return (

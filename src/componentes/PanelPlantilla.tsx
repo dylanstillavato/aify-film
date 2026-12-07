@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { aplicarPlantilla, editarEstilo, guardarEnPlantilla } from '../acciones';
+import { aplicarPlantilla, borrarPlantilla, crearPlantilla, editarEstilo, guardarEnPlantilla } from '../acciones';
 import { cambiar, useEstado } from '../estado';
 import type { EstiloTexto, Plantilla } from '../tipos';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
@@ -140,17 +140,49 @@ export function PanelPlantilla() {
   }, []);
   const actual = datos?.plantillas.find((p) => p.id === proyecto.plantilla);
   const seleccionAlgo = useEstado((e) => e.seleccion.length > 0);
+  const recargar = () => {
+    cache = null;
+    cargarPlantillas().then(setDatos);
+  };
+  const [nueva, setNueva] = useState('');
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [borrando, setBorrando] = useState<string | null>(null);
 
   return (
     <div className="panel-plantilla">
       {/* Con algo seleccionado, primero la plantilla de ese tramo (antes estaba en el panel Clip). */}
-      {actual && <GuardarEnPlantilla id={actual.id} nombre={actual.nombre} alGuardar={() => { cache = null; cargarPlantillas().then(setDatos); }} />}
+      {actual && <GuardarEnPlantilla id={actual.id} nombre={actual.nombre} alGuardar={recargar} />}
+      <div className="guardar-plantilla">
+        <label className="campo campo-texto">
+          <span>Nueva</span>
+          <input type="text" placeholder="Nombre de la plantilla" value={nueva} onChange={(e) => setNueva(e.target.value)} />
+        </label>
+        <button
+          className="boton-sec"
+          disabled={!nueva.trim()}
+          title="Guarda el estilo de este montaje (subtítulos, gancho, color, sonidos, música) como plantilla nueva"
+          onClick={async () => {
+            try {
+              await crearPlantilla(nueva.trim());
+              setAviso(`Plantilla «${nueva.trim()}» guardada y puesta en este montaje.`);
+              setNueva('');
+              recargar();
+            } catch (e: any) {
+              setAviso(`No se pudo guardar: ${e?.message || e}`);
+            }
+          }}
+        >
+          Guardar como plantilla nueva
+        </button>
+        {aviso && <div className="aviso">{aviso}</div>}
+      </div>
       {seleccionAlgo && <GaleriaSubtitulos />}
       <GaleriaSubtitulos todo />
       <p className="ayuda">Una plantilla pone el formato, el color de los clips de vídeo, el estilo de subtítulos y títulos, las reglas que sigue la IA y la carpeta de exportar.</p>
       <div className="lista-plantillas">
         {datos?.plantillas.map((pl) => (
-          <button key={pl.id} className={`plantilla${pl.id === proyecto.plantilla ? ' activa' : ''}`} onClick={() => aplicarPlantilla(pl, datos.global)}>
+          <div key={pl.id} className="fila-plantilla" style={{ display: 'flex', alignItems: 'stretch', gap: 4 }}>
+          <button className={`plantilla${pl.id === proyecto.plantilla ? ' activa' : ''}`} style={{ flex: 1 }} onClick={() => aplicarPlantilla(pl, datos.global)}>
             <span className="muestra" style={{ color: pl.subtitulos.color, background: pl.subtitulos.caja?.color || '#222', fontFamily: pl.subtitulos.fuente }}>
               Aa
             </span>
@@ -163,6 +195,24 @@ export function PanelPlantilla() {
               </span>
             </span>
           </button>
+          <button
+            className="boton-sec mini"
+            title={borrando === pl.id ? 'Pulsa otra vez para borrarla (queda una copia del archivo en userData/copias)' : 'Borrar esta plantilla'}
+            onClick={async () => {
+              if (borrando !== pl.id) return setBorrando(pl.id);
+              setBorrando(null);
+              try {
+                await borrarPlantilla(pl.id);
+                setAviso(`Plantilla «${pl.nombre}» borrada.`);
+                recargar();
+              } catch (e: any) {
+                setAviso(`No se pudo borrar: ${e?.message || e}`);
+              }
+            }}
+          >
+            {borrando === pl.id ? '¿Borrar?' : '×'}
+          </button>
+          </div>
         ))}
       </div>
       {proyecto.plantilla && (
