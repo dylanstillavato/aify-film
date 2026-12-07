@@ -15,7 +15,6 @@ import './visor.css';
 export function Visor() {
   const proyecto = useEstado((e) => e.proyecto);
   const zonaSegura = useEstado((e) => e.zonaSegura);
-  const { t, reproduciendo } = useReloj();
   const capas = useRef(new Map<string, HTMLDivElement>());
   const caja = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLDivElement>(null);
@@ -142,21 +141,7 @@ export function Visor() {
         {!proyecto.clips.length && <div className="lienzo-vacio">Importa brutos y arrástralos a la línea de tiempo</div>}
       </div>
       <div className="visor-controles">
-        <span className="tc">{timecode(t, proyecto.fps)}</span>
-        <div className="transporte">
-          <button title="Punto de edición anterior (↑)" onClick={() => saltarEdicion(-1)}>
-            <Icono n="anterior" />
-          </button>
-          <button className="play" title="Reproducir / pausa (espacio)" onClick={() => {
-            if (!reproduciendo && t >= total - 0.01) reloj.set({ t: 0, reproduciendo: true });
-            else reproducir();
-          }}>
-            <Icono n={reproduciendo ? 'pausa' : 'play'} />
-          </button>
-          <button title="Punto de edición siguiente (↓)" onClick={() => saltarEdicion(1)}>
-            <Icono n="siguiente" />
-          </button>
-        </div>
+        <Transporte total={total} fps={proyecto.fps} />
         <span className="tc tenue">{timecode(total, proyecto.fps)}</span>
         <label className="calidad-vista" title="Resolución de la vista previa: más baja = más fluida en montajes con muchas capas. No cambia la exportación.">
           Vista
@@ -180,5 +165,37 @@ export function Visor() {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Tiempo y botones de reproducción. Es lo único del visor que necesita el reloj en cada fotograma:
+ * antes el visor entero (con todas las capas de texto, persona y negativo) se repintaba 60 veces
+ * por segundo al reproducir, y eso daba tirones en Macs normales.
+ */
+function Transporte({ total, fps }: { total: number; fps: number }) {
+  const { t, reproduciendo } = useReloj();
+  return (
+    <>
+      <span className="tc">{timecode(t, fps)}</span>
+      <div className="transporte">
+        <button title="Punto de edición anterior (↑)" onClick={() => saltarEdicion(-1)}>
+          <Icono n="anterior" />
+        </button>
+        <button
+          className="play"
+          title="Reproducir / pausa (espacio)"
+          onClick={() => {
+            if (!reproduciendo && t >= total - 0.01) reloj.set({ t: 0, reproduciendo: true });
+            else reproducir();
+          }}
+        >
+          <Icono n={reproduciendo ? 'pausa' : 'play'} />
+        </button>
+        <button title="Punto de edición siguiente (↓)" onClick={() => saltarEdicion(1)}>
+          <Icono n="siguiente" />
+        </button>
+      </div>
+    </>
   );
 }
