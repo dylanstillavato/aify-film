@@ -57,6 +57,8 @@ contextBridge.exposeInMainWorld('film2', {
   limpiarVoz: (medio, rutaProyecto) => ipcRenderer.invoke('audio:limpiar', medio, rutaProyecto),
   plantillas: () => ipcRenderer.invoke('plantillas:listar'),
   guardarPlantilla: (id, cambios) => ipcRenderer.invoke('plantillas:guardar', id, cambios),
+  crearPlantilla: (plantilla) => ipcRenderer.invoke('plantillas:crear', plantilla),
+  borrarPlantilla: (id) => ipcRenderer.invoke('plantillas:borrar', id),
   clientesAify: () => ipcRenderer.invoke('aify:clientes'),
   programar: (op) => ipcRenderer.invoke('aify:programar', op),
   alProgresoAify: escuchar('aify:progreso'),

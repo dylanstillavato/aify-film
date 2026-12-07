@@ -924,6 +924,14 @@ export function editarEstiloClip(id: string, rol: 'subtitulo' | 'titulo', cambio
   cambiar((p) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, estilo: { ...(c.estilo ?? p.estilos[rol]), ...cambios } } : c)) }));
 }
 
+/** Escala de un texto (sin tocar su tamaño de letra); `todos` = a todos los de su pista. */
+export function escalarTexto(id: string, escala: number, todos = false) {
+  cambiar((p) => {
+    const pista = p.clips.find((c) => c.id === id)?.pista;
+    return { ...p, clips: p.clips.map((c) => (c.id === id || (todos && c.pista === pista && !c.grafico) ? { ...c, escala } : c)) };
+  });
+}
+
 /** Lo que se copia al «aplicar a todo el texto»: el aspecto, no el tamaño ni la altura de cada pista. */
 const ASPECTO: (keyof EstiloTexto)[] = ['fuente', 'archivoFuente', 'negrita', 'cursiva', 'color', 'colorDestacado', 'mayusculas', 'minusculas', 'contorno', 'sombra', 'brillo', 'caja', 'espaciado', 'escalaDestacado'];
 
@@ -1794,8 +1802,8 @@ async function ponerMusicaDePlantilla(pl: Plantilla) {
 }
 
 /** Guarda el estilo de este montaje (subtítulos, gancho, look, SFX por momento, ducking y música) en una plantilla. */
-export async function guardarEnPlantilla(id: string) {
-  const p = proy();
+/** Lo que una plantilla guarda del montaje abierto. */
+function plantillaDelMontaje(p: Proyecto): Partial<Plantilla> {
   const pista = p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica');
   const mus = pista ? p.clips.filter((c) => c.pista === pista.id).sort((a, b) => a.start - b.start)[0] : undefined;
   const cambios: Partial<Plantilla> = {
@@ -1808,7 +1816,25 @@ export async function guardarEnPlantilla(id: string) {
     ducking: p.ducking !== false,
     ...(mus ? { musica: p.medios[mus.medio]?.ruta ?? null, musicaOp: { volumen: mus.volumen ?? 1, desde: mus.in, entra: mus.start, fundidoEntra: mus.fundidoEntra ?? null, fundidoSale: mus.fundidoSale ?? null } } : {}),
   };
-  return window.film2.guardarPlantilla(id, cambios);
+  return cambios;
+}
+
+export async function guardarEnPlantilla(id: string) {
+  return window.film2.guardarPlantilla(id, plantillaDelMontaje(proy()));
+}
+
+/** Plantilla nueva con el estilo del montaje abierto; queda puesta en este montaje. */
+export async function crearPlantilla(nombre: string) {
+  const p = proy();
+  const base = nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plantilla';
+  const { id } = await window.film2.crearPlantilla({ id: base, nombre, musica: null, reglasIA: p.reglasIA ?? [], ...plantillaDelMontaje(p) });
+  cambiar((x) => ({ ...x, plantilla: id }));
+  return id as string;
+}
+
+export async function borrarPlantilla(id: string) {
+  await window.film2.borrarPlantilla(id);
+  if (proy().plantilla === id) cambiar((x) => ({ ...x, plantilla: null }));
 }
 
 // ── Audio de la voz ──────────────────────────────────────────────

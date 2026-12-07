@@ -412,7 +412,7 @@ function banderasCapas(proyecto) {
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
   const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c));
   const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
-  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo));
+  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo || (c.texto && (c.escala ?? 1) !== 1)));
   // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
   const delante = subDetras && proyecto.clips.some((c) => c.delante || c.grafico || c.diseno?.lineas?.some((l) => l.delante));
   return { capas, subDetras, subNegativo, delante };
@@ -750,6 +750,38 @@ ipcMain.handle('plantillas:guardar', async (_e, id, cambios) => {
   fs.writeFileSync(ruta, JSON.stringify(d, null, 2));
   return { ok: true, copia };
 });
+
+// Plantilla nueva (desde el montaje abierto) y borrar una. Siempre con copia del archivo antes.
+// Si solo existe la de ejemplo (dentro de la app, de solo lectura), se escribe en userData.
+function escribirPlantillas(cambiar) {
+  let ruta = rutaPlantillas();
+  const d = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+  if (ruta.startsWith(AQUI)) ruta = path.join(app.getPath('userData'), 'plantillas.json');
+  else {
+    const dir = path.join(app.getPath('userData'), 'copias');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(ruta, path.join(dir, `plantillas-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+  }
+  const r = cambiar(d);
+  fs.writeFileSync(ruta, JSON.stringify(d, null, 2));
+  return r;
+}
+ipcMain.handle('plantillas:crear', async (_e, plantilla) =>
+  escribirPlantillas((d) => {
+    let id = plantilla.id;
+    for (let i = 2; d.plantillas.some((x) => x.id === id); i++) id = `${plantilla.id}-${i}`;
+    d.plantillas.push({ ...plantilla, id });
+    return { ok: true, id };
+  }),
+);
+ipcMain.handle('plantillas:borrar', async (_e, id) =>
+  escribirPlantillas((d) => {
+    const antes = d.plantillas.length;
+    d.plantillas = d.plantillas.filter((x) => x.id !== id);
+    if (d.plantillas.length === antes) throw new Error(`No encuentro la plantilla «${id}»`);
+    return { ok: true };
+  }),
+);
 
 // ── Fase 6: programar en Aify (con tu Claude y el conector de Aify) ─
 /** Desfase de Madrid para una fecha (en invierno +01:00, en verano +02:00). */
