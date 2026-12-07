@@ -919,6 +919,32 @@ export function editarEstilo(rol: 'subtitulo' | 'titulo', cambios: Partial<Estil
   cambiar((p) => ({ ...p, estilos: { ...p.estilos, [rol]: { ...p.estilos[rol], ...cambios } } }));
 }
 
+/** Estilo solo de este texto (subtítulo o título): parte del suyo o del de su pista. */
+export function editarEstiloClip(id: string, rol: 'subtitulo' | 'titulo', cambios: Partial<EstiloTexto>) {
+  cambiar((p) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, estilo: { ...(c.estilo ?? p.estilos[rol]), ...cambios } } : c)) }));
+}
+
+/** Lo que se copia al «aplicar a todo el texto»: el aspecto, no el tamaño ni la altura de cada pista. */
+const ASPECTO: (keyof EstiloTexto)[] = ['fuente', 'archivoFuente', 'negrita', 'cursiva', 'color', 'colorDestacado', 'mayusculas', 'minusculas', 'contorno', 'sombra', 'brillo', 'caja', 'espaciado', 'escalaDestacado'];
+
+/**
+ * El estilo de este texto pasa a todos: 'pista' = todos los de su papel (subtítulos o títulos), con
+ * tamaño incluido; 'todo' = subtítulos y títulos, solo el aspecto. Los textos dejan su estilo propio.
+ */
+export function estiloATodos(id: string, rol: 'subtitulo' | 'titulo', alcance: 'pista' | 'todo') {
+  cambiar((p) => {
+    const e = p.clips.find((c) => c.id === id)?.estilo ?? p.estilos[rol];
+    const papel = (c: Clip) => (p.pistas.find((t) => t.id === c.pista)?.papel === 'titulo' ? 'titulo' : 'subtitulo');
+    const aspecto = Object.fromEntries(ASPECTO.map((k) => [k, e[k]])) as Partial<EstiloTexto>;
+    const estilos =
+      alcance === 'pista'
+        ? { ...p.estilos, [rol]: { ...e, posicionY: p.estilos[rol].posicionY, duracion: p.estilos[rol].duracion } }
+        : { ...p.estilos, subtitulo: { ...p.estilos.subtitulo, ...aspecto }, titulo: { ...p.estilos.titulo, ...aspecto } };
+    const quitar = (c: Clip) => !!c.estilo && !c.grafico && (alcance === 'todo' || papel(c) === rol);
+    return { ...p, estilos, clips: p.clips.map((c) => (quitar(c) ? { ...c, estilo: undefined } : c)) };
+  });
+}
+
 // ── Fase 3: color ────────────────────────────────────────────────
 export function ponerLook(ids: Set<string> | 'todos', look: string | null) {
   cambiar((p) => ({

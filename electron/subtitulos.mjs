@@ -26,7 +26,7 @@ const escapar = (t) => t.replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/
 
 /** Texto con *destacadas* → ASS con color (y un poco más grande) en esas palabras. */
 export function textoAss(texto, estilo) {
-  let t = estilo.mayusculas ? texto.toUpperCase() : texto;
+  let t = estilo.mayusculas ? texto.toUpperCase() : estilo.minusculas ? texto.toLowerCase() : texto;
   t = escapar(t);
   if (!estilo.colorDestacado) return t.replace(/\*/g, '');
   const base = colorAss(estilo.color);
@@ -57,7 +57,7 @@ function lineaEstilo(nombre, e) {
   const sombra = e.sombra ? Math.max(2, Math.round(e.tamano * 0.05)) : 0;
   return [
     `Style: ${nombre}`,
-    e.fuente || 'Helvetica',
+    e.fuente === 'Sistema' ? 'System Font' : e.fuente || 'Helvetica', // SFNS.ttf se llama así por dentro
     Math.round(e.tamano),
     colorAss(e.color),
     // En karaoke, SecondaryColour = las palabras que aún no se han dicho (al 32 %).
@@ -129,7 +129,7 @@ export function construirAss(textos, estilosBase, W, H) {
       continue;
     }
     if (e.caja) {
-      const liso = escapar((e.mayusculas ? t.texto.toUpperCase() : t.texto).replace(/\*/g, ''));
+      const liso = escapar((e.mayusculas ? t.texto.toUpperCase() : e.minusculas ? t.texto.toLowerCase() : t.texto).replace(/\*/g, ''));
       ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}\\1a&HFF&\\shad0}${liso}`);
       ev.push(`Dialogue: ${capa + 1},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol}-texto,,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}}${cuerpo}`);
       continue;

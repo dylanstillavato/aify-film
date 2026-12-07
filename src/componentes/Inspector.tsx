@@ -5,6 +5,8 @@ import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FOR
 import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
+import { EditorEstilo } from './PanelPlantilla';
+import { editarEstiloClip, estiloATodos } from '../acciones';
 import { useEffect, useState } from 'react';
 import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, editarGrafico, borrarSeleccion } from '../acciones';
 import { cambiar, useEstado, useMedios, useReloj } from '../estado';
@@ -182,7 +184,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             />
           </>
         )}
-        {bloques ? <EditorBloque c={clip} /> : <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado. El estilo se cambia en la pestaña Plantilla.</p>}
+        {bloques ? <EditorBloque c={clip} /> : <EstiloDeTexto clip={clip} rol={rol === 'Título' ? 'titulo' : 'subtitulo'} />}
         <div className="fila-botones">
           <button className="boton-sec" title="Añade un subtítulo nuevo justo antes de este (sin borrar nada)" onClick={() => insertarJunto(id, -1)}>
             + Añadir antes
@@ -204,6 +206,27 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
         </>)}
       </div>
     </div>
+  );
+}
+
+/** Estilo de este texto (fuente, trazo, sombra, mayúsculas…) y botones para llevarlo a todos. */
+function EstiloDeTexto({ clip, rol }: { clip: Clip; rol: 'subtitulo' | 'titulo' }) {
+  const estilos = useEstado((e) => e.proyecto.estilos);
+  const e = clip.estilo ?? estilos[rol];
+  return (
+    <>
+      <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado.</p>
+      <h4 className="seccion-editor">Estilo de este texto{clip.estilo ? '' : ` (el de todos los ${rol === 'titulo' ? 'títulos' : 'subtítulos'})`}</h4>
+      <EditorEstilo rol={rol} e={e} editar={(c) => editarEstiloClip(clip.id, rol, c)} />
+      <div className="fila-botones">
+        <button className="boton-sec" title="Este estilo pasa a todos los textos de su pista (tamaño incluido; la altura de la pista se queda)" onClick={() => estiloATodos(clip.id, rol, 'pista')}>
+          Aplicar a todos los {rol === 'titulo' ? 'títulos' : 'subtítulos'}
+        </button>
+        <button className="boton-sec" title="Fuente, color, trazo, sombra y mayúsculas a subtítulos y títulos (cada pista guarda su tamaño y altura)" onClick={() => estiloATodos(clip.id, rol, 'todo')}>
+          Aplicar a todo el texto
+        </button>
+      </div>
+    </>
   );
 }
 

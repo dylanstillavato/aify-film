@@ -3,6 +3,7 @@ import { aplicarPlantilla, editarEstilo, guardarEnPlantilla } from '../acciones'
 import { cambiar, useEstado } from '../estado';
 import type { EstiloTexto, Plantilla } from '../tipos';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
+import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 
 let cache: { global: string[]; plantillas: Plantilla[] } | null = null;
 export async function cargarPlantillas() {
@@ -10,10 +11,44 @@ export async function cargarPlantillas() {
   return cache;
 }
 
-function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto }) {
-  const ed = (c: Partial<EstiloTexto>) => editarEstilo(rol, c);
+/** La «Sistema» de CapCut: la letra del propio dispositivo, en Mac y iPhone SF Pro (variable, todos los pesos). */
+export const SISTEMA = { fuente: 'Sistema', archivoFuente: '/System/Library/Fonts/SFNS.ttf' };
+
+/** Editor de un estilo de texto. Sin `editar`, cambia el de la pista (`rol`) del proyecto. */
+export function EditorEstilo({ rol, e, editar }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto; editar?: (c: Partial<EstiloTexto>) => void }) {
+  const ed = editar || ((c: Partial<EstiloTexto>) => editarEstilo(rol, c));
+  const fuentesMac = useFuentesMac();
+  const caso = e.mayusculas ? 'mayus' : e.minusculas ? 'minus' : 'normal';
   return (
     <div className="editor-estilo">
+      <label className="campo campo-texto">
+        <span>Fuente</span>
+        <select value={e.fuente} style={{ fontFamily: `"${e.fuente}"` }} onChange={(x) => ed(x.target.value === SISTEMA.fuente ? SISTEMA : { fuente: x.target.value, archivoFuente: null })}>
+          {e.fuente !== SISTEMA.fuente && !RECOMENDADAS.includes(e.fuente) && !fuentesMac.includes(e.fuente) && <option value={e.fuente}>{e.fuente}</option>}
+          <option value={SISTEMA.fuente}>Sistema (la de CapCut)</option>
+          <optgroup label="Recomendadas">
+            {RECOMENDADAS.map((f) => (
+              <option key={f} value={f} style={{ fontFamily: f }}>
+                {f}
+              </option>
+            ))}
+          </optgroup>
+          {fuentesMac.length > 0 && (
+            <optgroup label="Todas las del Mac">
+              {fuentesMac.map((f) => (
+                <option key={f} value={f} style={{ fontFamily: f }}>
+                  {f}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      <div className="segmentado" title="Mayúsculas o minúsculas">
+        <button className={caso === 'normal' ? 'activo' : ''} onClick={() => ed({ mayusculas: false, minusculas: false })}>Normal</button>
+        <button className={caso === 'mayus' ? 'activo' : ''} onClick={() => ed({ mayusculas: true, minusculas: false })}>MAYÚSCULAS</button>
+        <button className={caso === 'minus' ? 'activo' : ''} onClick={() => ed({ mayusculas: false, minusculas: true })}>minúsculas</button>
+      </div>
       <label className="campo">
         <span>Tamaño</span>
         <input type="range" min={14} max={240} step={1} value={e.tamano} onChange={(x) => ed({ tamano: Number(x.target.value) })} />
@@ -34,7 +69,7 @@ function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto 
       </div>
       <div className="fila-casillas">
         <label>
-          <input type="checkbox" checked={e.mayusculas} onChange={(x) => ed({ mayusculas: x.target.checked })} /> Mayúsculas
+          <input type="checkbox" checked={e.negrita !== false} onChange={(x) => ed({ negrita: x.target.checked })} /> Negrita
         </label>
         <label>
           <input type="checkbox" checked={!!e.caja} onChange={(x) => ed({ caja: x.target.checked ? { color: '#000000', opacidad: 0.55 } : null })} /> Caja
@@ -55,6 +90,20 @@ function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto 
           <input type="checkbox" checked={e.brillo} onChange={(x) => ed({ brillo: x.target.checked })} /> Brillo
         </label>
       </div>
+      {e.contorno && (
+        <>
+          <label className="campo">
+            <span>Trazo</span>
+            <input type="range" min={0.5} max={16} step={0.5} value={e.contorno.grosor} onChange={(x) => ed({ contorno: { ...e.contorno!, grosor: Number(x.target.value) } })} />
+            <span className="valor">{e.contorno.grosor}</span>
+          </label>
+          <div className="fila-colores">
+            <label>
+              Color del trazo <input type="color" value={e.contorno.color} onChange={(x) => ed({ contorno: { ...e.contorno!, color: x.target.value } })} />
+            </label>
+          </div>
+        </>
+      )}
       <label className="campo">
         <span>Letras</span>
         <input type="range" min={-0.08} max={0.2} step={0.005} value={e.espaciado ?? 0} onChange={(x) => ed({ espaciado: Number(x.target.value) })} />
@@ -79,7 +128,6 @@ function EditorEstilo({ rol, e }: { rol: 'subtitulo' | 'titulo'; e: EstiloTexto 
           <option value="pop-karaoke">Pop + karaoke</option>
         </select>
       </label>
-      <div className="tenue mini">Fuente: {e.fuente}</div>
     </div>
   );
 }

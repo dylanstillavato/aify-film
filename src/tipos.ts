@@ -112,6 +112,7 @@ export interface EstiloTexto {
   color: string;
   colorDestacado: string | null;
   mayusculas: boolean;
+  minusculas?: boolean; // todo en minúsculas (no a la vez que mayúsculas)
   posicionY: number;
   caja: { color: string; opacidad: number; franja?: boolean } | null; // franja = a todo el ancho (estilo Snapchat)
   contorno: { color: string; grosor: number } | null;
