@@ -396,9 +396,16 @@ input[type='range'] {
 }
 .linea-barra {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 4px 10px;
   padding: 5px 10px;
   border-bottom: 1px solid var(--linea);
+}
+/* Con la ventana estrecha, los botones bajan a otra fila en vez de quedar cortados fuera
+   (así no desaparecen «Igualar volumen» ni «Mejorar voz con IA»). */
+.linea-barra .grupo {
+  flex-wrap: wrap;
 }
 .linea-barra input[type='range'] {
   width: 140px;
