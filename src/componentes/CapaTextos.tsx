@@ -15,7 +15,7 @@ function useFuentes(estilos: EstiloTexto[]) {
   useEffect(() => {
     for (const e of estilos) {
       const f = e.archivoFuente;
-      if (!f || cargadas.has(f) || f.endsWith('.ttc') || f.startsWith('/System/')) continue;
+      if (!f || cargadas.has(f) || f.endsWith('.ttc') || (f.startsWith('/System/') && !f.endsWith('/SFNS.ttf'))) continue;
       cargadas.add(f);
       window.film2.urlFuente(f).then((url) => {
         if (!url) return;
@@ -44,7 +44,7 @@ export function estiloCss(e: EstiloTexto, escala: number): React.CSSProperties {
     fontStyle: e.cursiva ? 'italic' : 'normal',
     letterSpacing: e.espaciado ? `${e.espaciado}em` : undefined,
     color: e.color,
-    textTransform: e.mayusculas ? 'uppercase' : 'none',
+    textTransform: e.mayusculas ? 'uppercase' : e.minusculas ? 'lowercase' : 'none',
     textShadow: sombras.join(',') || undefined,
     WebkitTextStroke: e.contorno ? `${e.contorno.grosor * escala}px ${e.contorno.color}` : undefined,
     paintOrder: 'stroke fill',
@@ -113,7 +113,7 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   // exportan, que la capa fotografiada es la de subtítulos.
   const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!solo || solo === 'subtitulos' || p.papel === 'titulo'));
   const cuerpo = (p: (typeof pistas)[number], c: Clip) => {
-    const e = p.papel === 'titulo' ? est.titulo : (c.estilo ?? est.subtitulo);
+    const e = c.estilo ?? (p.papel === 'titulo' ? est.titulo : est.subtitulo);
     const local = t - c.start;
     if (solo && (p.papel === 'titulo') !== (solo === 'titulos') && !(solo === 'subtitulos' && c.grafico)) return null;
     if (solo === 'titulos' && c.grafico) return null;
