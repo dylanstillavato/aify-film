@@ -1,7 +1,7 @@
 import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
+import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
 import { ajustar, almacen, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
@@ -93,6 +93,20 @@ export function App() {
     [],
   );
 
+  // Proyecto que llega de fuera (doble clic en Finder, `open -a @Film x.aifyfilm` o argumento).
+  useEffect(() => {
+    const abrirRuta = async (ruta: string) => {
+      const e = almacen.get();
+      if (e.ruta === ruta && e.pantalla === 'editor' && !e.guardado && !window.confirm('Este proyecto tiene cambios sin guardar. ¿Volver a cargarlo desde el archivo y perderlos?')) return;
+      if (e.ruta !== ruta && e.pantalla === 'editor' && !e.guardado && !window.confirm('Hay cambios sin guardar en el proyecto abierto (se guarda una copia en el autoguardado). ¿Abrir el otro?')) return;
+      cargarProyecto(await window.film2.leerProyecto(ruta), ruta);
+    };
+    window.film2.porAbrir().then((r) => {
+      if (r) void abrirRuta(r);
+    });
+    return window.film2.alAbrirDeFuera(abrirRuta);
+  }, []);
+
   // Teclado
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
@@ -113,6 +127,9 @@ export function App() {
       else if (cmd && e.altKey && k === 'arrowright') rotarSeleccion(90);
       else if (cmd && e.altKey && (k === 'c' || e.code === 'KeyC')) copiarAjustes();
       else if (cmd && e.altKey && (k === 'v' || e.code === 'KeyV')) pegarAjustes();
+      else if (cmd && !e.altKey && (k === 'c' || e.code === 'KeyC')) hecho = copiarClips();
+      else if (cmd && !e.altKey && (k === 'x' || e.code === 'KeyX')) cortarClips();
+      else if (cmd && !e.altKey && (k === 'v' || e.code === 'KeyV')) pegarClips();
       else if (cmd) hecho = false;
       else if (k === 'b') ajustar({ herramienta: 'cuchilla' });
       else if (k === 'a') ajustar({ herramienta: 'seleccion' });

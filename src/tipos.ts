@@ -196,6 +196,8 @@ export interface Destino {
 declare global {
   interface Window {
     film2: {
+      porAbrir(): Promise<string | null>;
+      alAbrirDeFuera(fn: (ruta: string) => void): () => void;
       textoDisponible(): Promise<boolean>;
       textoCache(m: Medio): Promise<Palabra[] | null>;
       transcribir(m: Medio): Promise<Palabra[]>;
