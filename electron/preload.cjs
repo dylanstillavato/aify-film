@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('film', {
 });
 
 contextBridge.exposeInMainWorld('film2', {
+  porAbrir: () => ipcRenderer.invoke('proyecto:porAbrir'),
+  alAbrirDeFuera: escuchar('proyecto:deFuera'),
   textoDisponible: () => ipcRenderer.invoke('texto:disponible'),
   textoCache: (medio) => ipcRenderer.invoke('texto:cache', medio),
   transcribir: (medio) => ipcRenderer.invoke('texto:transcribir', medio),

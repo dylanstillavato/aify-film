@@ -51,6 +51,33 @@ function enviar(canal, datos) {
   if (ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, datos);
 }
 
+// Abrir un .aifyfilm desde fuera: doble clic en Finder, `open -a @Film proyecto.aifyfilm` o
+// como argumento. Si la interfaz aún no está lista, se guarda y la pide ella al arrancar.
+let porAbrir = process.argv.find((a) => a.endsWith('.aifyfilm')) || process.env.AIFY_FILM_ABRIR || null;
+let interfazLista = false;
+function abrirDeFuera(ruta) {
+  if (!ruta || !fs.existsSync(ruta)) return;
+  anotarReciente(ruta);
+  if (!ventana || !interfazLista) {
+    porAbrir = ruta;
+    return;
+  }
+  if (ventana.isMinimized()) ventana.restore();
+  ventana.focus();
+  enviar('proyecto:deFuera', ruta);
+}
+app.on('open-file', (e, ruta) => {
+  e.preventDefault();
+  abrirDeFuera(ruta);
+});
+ipcMain.handle('proyecto:porAbrir', () => {
+  interfazLista = true;
+  const r = porAbrir && fs.existsSync(porAbrir) ? porAbrir : null;
+  porAbrir = null;
+  if (r) anotarReciente(r);
+  return r;
+});
+
 function crearVentana() {
   pantallaActual = 'inicio';
   ventana = new BrowserWindow({
@@ -67,6 +94,7 @@ function crearVentana() {
       sandbox: false,
     },
   });
+  interfazLista = false;
   if (process.env.VITE_DEV_URL) ventana.loadURL(process.env.VITE_DEV_URL);
   else ventana.loadFile(path.join(AQUI, '..', 'dist', 'index.html'));
   ventana.on('close', (e) => {

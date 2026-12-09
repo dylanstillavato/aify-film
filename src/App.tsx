@@ -93,6 +93,20 @@ export function App() {
     [],
   );
 
+  // Proyecto que llega de fuera (doble clic en Finder, `open -a @Film x.aifyfilm` o argumento).
+  useEffect(() => {
+    const abrirRuta = async (ruta: string) => {
+      const e = almacen.get();
+      if (e.ruta === ruta && e.pantalla === 'editor' && !e.guardado && !window.confirm('Este proyecto tiene cambios sin guardar. ¿Volver a cargarlo desde el archivo y perderlos?')) return;
+      if (e.ruta !== ruta && e.pantalla === 'editor' && !e.guardado && !window.confirm('Hay cambios sin guardar en el proyecto abierto (se guarda una copia en el autoguardado). ¿Abrir el otro?')) return;
+      cargarProyecto(await window.film2.leerProyecto(ruta), ruta);
+    };
+    window.film2.porAbrir().then((r) => {
+      if (r) void abrirRuta(r);
+    });
+    return window.film2.alAbrirDeFuera(abrirRuta);
+  }, []);
+
   // Teclado
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
