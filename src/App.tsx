@@ -1,7 +1,7 @@
 import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
+import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
 import { ajustar, almacen, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
@@ -113,6 +113,9 @@ export function App() {
       else if (cmd && e.altKey && k === 'arrowright') rotarSeleccion(90);
       else if (cmd && e.altKey && (k === 'c' || e.code === 'KeyC')) copiarAjustes();
       else if (cmd && e.altKey && (k === 'v' || e.code === 'KeyV')) pegarAjustes();
+      else if (cmd && !e.altKey && (k === 'c' || e.code === 'KeyC')) hecho = copiarClips();
+      else if (cmd && !e.altKey && (k === 'x' || e.code === 'KeyX')) cortarClips();
+      else if (cmd && !e.altKey && (k === 'v' || e.code === 'KeyV')) pegarClips();
       else if (cmd) hecho = false;
       else if (k === 'b') ajustar({ herramienta: 'cuchilla' });
       else if (k === 'a') ajustar({ herramienta: 'seleccion' });

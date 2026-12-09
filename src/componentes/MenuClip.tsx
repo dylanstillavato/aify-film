@@ -2,6 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   borrarSeleccion,
   copiarAjustes,
+  copiarClips,
+  cortarClips,
+  pegarClips,
+  hayClipsCopiados,
   cortarEnCabezal,
   desenlazar,
   hayAjustesCopiados,
@@ -73,6 +77,10 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
           '-',
         ] as Item[])
       : []),
+    { t: 'Copiar', atajo: '⌘C', fn: () => void copiarClips(), off: n === 0 },
+    { t: 'Cortar', atajo: '⌘X', fn: cortarClips, off: n === 0 },
+    { t: 'Pegar en el cabezal', atajo: '⌘V', fn: pegarClips, off: !hayClipsCopiados() },
+    '-',
     { t: 'Copiar ajustes', atajo: '⌥⌘C', fn: copiarAjustes, off: n !== 1 },
     { t: n > 1 ? `Pegar ajustes en ${n} clips` : 'Pegar ajustes', atajo: '⌥⌘V', fn: pegarAjustes, off: !hayAjustesCopiados() },
     '-',

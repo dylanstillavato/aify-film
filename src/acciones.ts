@@ -1907,3 +1907,79 @@ export async function mejorarVoz(alProgreso?: (hecho: number, total: number) => 
   cambiar((q) => ({ ...q, medios: Object.fromEntries(Object.entries(q.medios).map(([id, m]) => [id, hechos[id] ? { ...m, vozLimpia: hechos[id] } : m])) }));
   return { ok: true, n: Object.keys(hechos).length, ia };
 }
+
+// ── Copiar / pegar clips (⌘C · ⌘X · ⌘V) ──────────────────────────────────────────────────
+// Se copian los clips seleccionados (con su audio o vídeo enlazado) y los medios que usan, así
+// también se pueden pegar en otro proyecto abierto después. Se pegan en el cabezal, cada uno en
+// su pista y a la misma distancia entre ellos; si su pista está ocupada ahí, va a otra del mismo
+// tipo libre (o a una nueva de vídeo/audio).
+let portapapeles: { clips: Clip[]; medios: Record<string, Medio> } | null = null;
+
+export const hayClipsCopiados = () => !!portapapeles?.clips.length;
+
+export function copiarClips() {
+  const p = proy();
+  const sel = enlazados(p.clips, new Set(est().seleccion));
+  const clips = p.clips.filter((c) => sel.has(c.id));
+  if (!clips.length) return false;
+  const medios: Record<string, Medio> = {};
+  for (const c of clips) if (c.medio && p.medios[c.medio]) medios[c.medio] = p.medios[c.medio];
+  portapapeles = { clips: JSON.parse(JSON.stringify(clips)), medios: JSON.parse(JSON.stringify(medios)) };
+  return true;
+}
+
+export function cortarClips() {
+  if (copiarClips()) borrarSeleccion(false);
+}
+
+export function pegarClips() {
+  if (!portapapeles?.clips.length) return;
+  const copia = portapapeles;
+  const nuevosIds: string[] = [];
+  cambiar(
+    (p0) => {
+      let p: Proyecto = { ...p0, medios: { ...p0.medios }, clips: [...p0.clips] };
+      for (const [k, m] of Object.entries(copia.medios)) if (!p.medios[k]) p.medios[k] = m;
+      const t = aFotograma(reloj.get().t, p.fps);
+      const inicio = Math.min(...copia.clips.map((c) => c.start));
+      const enlaces = new Map<string, string>();
+      const destino = new Map<string, string>(); // pista de origen → pista donde se pega
+      const orden = [...copia.clips].sort((a, b) => a.start - b.start);
+      // Primero se decide la pista de cada pista de origen (todo lo de una pista va junto).
+      for (const pid of new Set(orden.map((c) => c.pista))) {
+        const deEsta = orden.filter((c) => c.pista === pid);
+        const tramos = deEsta.map((c) => [aFotograma(t + c.start - inicio, p.fps), aFotograma(t + c.start - inicio, p.fps) + c.dur] as const);
+        const origen = p.pistas.find((x) => x.id === pid);
+        const tipo = origen?.tipo ?? (deEsta[0].texto !== undefined || deEsta[0].grafico ? 'texto' : 'audio');
+        const libre = (id: string) => !p.pistas.find((x) => x.id === id)?.bloqueada && tramos.every(([a, b]) => !ocupada(p, id, a, b)) && ![...destino.values()].includes(id);
+        const candidatas = [
+          ...(origen ? [origen] : []),
+          ...p.pistas.filter((x) => x.tipo === tipo && x.id !== pid && (x.papel ?? null) === (origen?.papel ?? null)),
+          ...p.pistas.filter((x) => x.tipo === tipo && x.id !== pid && (x.papel ?? null) !== (origen?.papel ?? null)),
+        ];
+        let elegida = candidatas.find((x) => libre(x.id))?.id;
+        if (!elegida && (tipo === 'video' || tipo === 'audio')) {
+          const r = nuevaPista(p, tipo, origen ? pid : null);
+          p = r.p;
+          const nueva = p.pistas.find((x) => x.id === r.id)!;
+          if (origen?.papel) p = { ...p, pistas: p.pistas.map((x) => (x.id === nueva.id ? { ...x, papel: origen.papel } : x)) };
+          elegida = r.id;
+        }
+        destino.set(pid, elegida ?? (origen ? pid : candidatas[0]?.id ?? pid));
+      }
+      for (const c of orden) {
+        const id = nuevoId('c');
+        nuevosIds.push(id);
+        let enlace = c.enlace;
+        if (enlace) {
+          if (!enlaces.has(enlace)) enlaces.set(enlace, nuevoId('e'));
+          enlace = enlaces.get(enlace);
+        }
+        p.clips.push({ ...JSON.parse(JSON.stringify(c)), id, pista: destino.get(c.pista)!, start: aFotograma(t + c.start - inicio, p.fps), ...(enlace ? { enlace } : {}) });
+      }
+      return p;
+    },
+    {},
+  );
+  if (nuevosIds.length) ajustar({ seleccion: nuevosIds });
+}
