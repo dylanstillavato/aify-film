@@ -1,8 +1,8 @@
 import { TIPOS_GRAFICO } from './componentes/Graficos';
-import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn } from '../shared/modelo.mjs';
+import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, esConstante, finFuente, inTrasCorte, largoFuente } from '../shared/modelo.mjs';
 import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
-import type { PropAnimable, FormaRampa, ColorManual } from './tipos';
+import type { PropAnimable, ColorManual, Velocidad } from './tipos';
 import { COLOR_NEUTRO } from '../shared/modelo.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
@@ -524,15 +524,15 @@ export async function rellenarHuecos(rangos?: [number, number][]) {
     const m = p.medios[c.medio];
     const ws = m && textos.get()[m.clave];
     if (!ws) continue;
-    const clave = `${m.clave}@${c.in.toFixed(2)}-${c.dur.toFixed(2)}`;
+    const clave = `${m.clave}@${c.in.toFixed(2)}-${largoFuente(c).toFixed(2)}`;
     if (yaRellenados.has(clave)) continue;
-    const dentro = ws.filter((w) => w.s >= c.in && w.s < c.in + c.dur).map((w) => w.s);
-    const marcas = [c.in, ...dentro, c.in + c.dur];
+    const dentro = ws.filter((w) => w.s >= c.in && w.s < finFuente(c)).map((w) => w.s);
+    const marcas = [c.in, ...dentro, finFuente(c)];
     const hueco = marcas.some((x, i) => i > 0 && x - marcas[i - 1] > 1.5);
     if (!hueco) continue;
     yaRellenados.add(clave);
     try {
-      const nuevas = await window.film2.rellenarTexto(m, Math.max(0, c.in - 0.3), c.in + c.dur + 0.3);
+      const nuevas = await window.film2.rellenarTexto(m, Math.max(0, c.in - 0.3), finFuente(c) + 0.3);
       textos.set((t) => ({ ...t, [m.clave]: nuevas }));
       n++;
     } catch {}
@@ -1084,7 +1084,7 @@ export async function brollArriba() {
   const med = medios.get();
   // Persona en cámara (detector de caras del Mac): sin alguien en plano, es b-roll aunque se oiga hablar.
   const v1 = p.clips.filter((c) => c.pista === 'v1' && p.medios[c.medio]?.tipo === 'video');
-  const caras = await window.film2.caras(v1.map((c) => ({ medio: p.medios[c.medio], in: c.in, dur: c.dur })));
+  const caras = await window.film2.caras(v1.map((c) => ({ medio: p.medios[c.medio], in: c.in, dur: largoFuente(c) })));
   const carasDe = new Map(v1.map((c, i) => [c.id, caras[i]]));
   const esHablado = (c: Clip) => {
     const m = p.medios[c.medio];
@@ -1447,7 +1447,7 @@ function nivelVoz(p: Proyecto) {
   for (const c of p.clips.filter((c) => voz.some((t) => t.id === c.pista) && c.medio && (c.volumen ?? 1) > 0)) {
     const pk = medios.get()[c.medio]?.picos;
     if (!pk) continue;
-    for (let i = Math.floor(c.in * 100); i < Math.min(pk.length, Math.ceil((c.in + c.dur) * 100)); i++) {
+    for (let i = Math.floor(c.in * 100); i < Math.min(pk.length, Math.ceil(finFuente(c) * 100)); i++) {
       const a = (pk[i] / 255) ** 2 * (c.volumen ?? 1);
       if (a > 0.01) amps.push(a);
     }
@@ -1677,7 +1677,7 @@ export async function sfxDelVideo() {
           if (!musica.has(c.pista) || c.start >= b || fin(c) <= a) return [c];
           const partes: Clip[] = [];
           if (a - c.start > 0.05) partes.push({ ...c, dur: a - c.start, fundidoSale: 0.04 });
-          if (fin(c) - b > 0.05) partes.push({ ...c, id: nuevoId('c'), start: b, in: c.in + (b - c.start), dur: fin(c) - b, fundidoEntra: 0.01 });
+          if (fin(c) - b > 0.05) partes.push({ ...c, id: nuevoId('c'), start: b, in: inTrasCorte(c, b - c.start), dur: fin(c) - b, fundidoEntra: 0.01 });
           parones++;
           return partes;
         });
@@ -1752,9 +1752,42 @@ export function saltarClave(dir: -1 | 1) {
   if (sig !== undefined) irA(sig);
 }
 
-/** Rampa de velocidad en los clips de vídeo seleccionados (sin cambiar su duración). null = normal. */
-export function ponerVelocidad(forma: FormaRampa | null, lento = 0.3) {
-  editarSeleccion((c) => ({ velocidad: forma ? { forma, lento } : undefined }));
+/**
+ * Velocidad de los clips seleccionados (null = normal).
+ * - Rampa: solo en vídeo, misma duración y mismo tramo del bruto (su sonido va a velocidad normal).
+ * - Constante (`{ forma: 'constante', factor }`): mismo tramo del bruto, la duración cambia
+ *   (dur = tramo / factor) y lo de después en la pista se recorre. El audio enlazado lleva el
+ *   mismo factor para que no se desincronice.
+ */
+export function ponerVelocidad(vel: Velocidad | null) {
+  const p = proy();
+  const tipo = (c: Clip) => tipoPista(p, c);
+  const sel = new Set(est().seleccion.filter((id) => {
+    const c = p.clips.find((x) => x.id === id);
+    return !!c && (tipo(c) === 'video' || tipo(c) === 'audio') && pistaLibre(p, c);
+  }));
+  if (!sel.size) return;
+  const constante = vel?.forma === 'constante';
+  const ids = new Set<string>();
+  for (const id of enlazados(p.clips, sel)) {
+    const c = p.clips.find((x) => x.id === id);
+    if (!c || !pistaLibre(p, c) || tipo(c) === 'texto') continue;
+    // Una rampa no va en el audio; si iba a velocidad constante, vuelve a la normal con su vídeo.
+    if (!constante && vel && tipo(c) === 'audio' && !esConstante(c)) continue;
+    ids.add(id);
+  }
+  cambiar((q) =>
+    ids.size
+      ? {
+          ...q,
+          clips: aplicarVelocidad(q.clips, ids, vel, {
+            fps: q.fps,
+            esAudio: (c: Clip) => tipoPista(q, c) === 'audio',
+            duracionMedio: (c: Clip) => (q.medios[c.medio]?.tipo === 'imagen' ? Infinity : q.medios[c.medio]?.duracion ?? Infinity),
+          }),
+        }
+      : q,
+  );
 }
 
 // ── Color manual ──────────────────────────────────────────────────────
@@ -1856,9 +1889,10 @@ export async function igualarVolumen(alProgreso?: (hecho: number, total: number)
     const m = p.medios[c.medio];
     const ruta = m.vozLimpia || m.ruta;
     // Los clips muy cortos se miden con un poco de margen: loudnorm necesita algo de audio.
-    const extra = Math.max(0, (1.5 - c.dur) / 2);
+    const largo = largoFuente(c);
+    const extra = Math.max(0, (1.5 - largo) / 2);
     const desde = Math.max(0, c.in - extra);
-    const dur = Math.min(m.duracion - desde, c.dur + 2 * extra);
+    const dur = Math.min(m.duracion - desde, largo + 2 * extra);
     const lufs = await window.film2.sonoridad(ruta, desde, dur);
     if (lufs != null) medidas.set(c.id, lufs);
   }

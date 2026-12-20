@@ -1,6 +1,6 @@
 // Modelo de @Film compartido por la interfaz (React) y el proceso principal (exportación).
 // Todo en segundos. Un clip ocupa [start, start + dur) en la línea de tiempo y lee
-// [in, in + dur) de su medio.
+// [in, finFuente(c)) de su medio (= [in, in + dur) salvo con velocidad constante).
 
 /** Formatos de salida. */
 export const FORMATOS = {
@@ -117,7 +117,7 @@ export function sobrescribir(clips, pistaId, desde, hasta, excluir = new Set()) 
     // Trozo de después
     if (fin(c) > hasta + 1e-6) {
       const corte = hasta - c.start;
-      out.push({ ...c, id: c.start < desde - 1e-6 ? nuevoId('c') : c.id, start: hasta, in: c.in + corte, dur: c.dur - corte });
+      out.push({ ...c, id: c.start < desde - 1e-6 ? nuevoId('c') : c.id, start: hasta, in: inTrasCorte(c, corte), dur: c.dur - corte });
     }
   }
   return out;
@@ -127,7 +127,7 @@ export function sobrescribir(clips, pistaId, desde, hasta, excluir = new Set()) 
 export function partir(c, t) {
   if (t <= c.start + 1e-3 || t >= fin(c) - 1e-3) return null;
   const izq = { ...c, dur: t - c.start };
-  const der = { ...c, id: nuevoId('c'), start: t, in: c.in + (t - c.start), dur: fin(c) - t };
+  const der = { ...c, id: nuevoId('c'), start: t, in: inTrasCorte(c, t - c.start), dur: fin(c) - t };
   return [izq, der];
 }
 
@@ -210,7 +210,7 @@ export function quitarRangos(clips, rangos, pistas) {
         if (c.start < a - 1e-6) nuevos.push({ ...c, dur: a - c.start });
         if (f > b + 1e-6) {
           const corte = b - c.start;
-          nuevos.push({ ...c, id: c.start < a - 1e-6 ? nuevoId('c') : c.id, start: a, in: c.in + corte, dur: f - b });
+          nuevos.push({ ...c, id: c.start < a - 1e-6 ? nuevoId('c') : c.id, start: a, in: inTrasCorte(c, corte), dur: f - b });
         }
       }
     }
@@ -246,9 +246,10 @@ export function palabrasDelMontaje(p, textos) {
     if (!ws) continue;
     for (const w of ws) {
       const mitad = (w.s + w.e) / 2;
-      if (mitad < c.in || mitad >= c.in + c.dur) continue;
-      const s = Math.max(c.start, c.start + (w.s - c.in));
-      const e = Math.min(fin(c), c.start + (w.e - c.in));
+      if (mitad < c.in || mitad >= finFuente(c)) continue;
+      const k = factorConstante(c);
+      const s = Math.max(c.start, c.start + (w.s - c.in) / k);
+      const e = Math.min(fin(c), c.start + (w.e - c.in) / k);
       out.push({ s, e, t: w.t, clip: c.id });
     }
   }
@@ -404,11 +405,11 @@ export function hayPersona(r) {
 export function hayVoz(c, { palabras, picos, frase } = {}) {
   // Palabras de verdad: fuera [MÚSICA], [Motor], (risas)…
   const reales = (txt) => txt.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').split(/\s+/).filter((w) => /[a-záéíóúñü]{2,}/i.test(w)).length;
-  if (palabras) return reales(palabras.filter((w) => w.e > c.in && w.s < c.in + c.dur).map((w) => w.t).join(' ')) >= 3;
+  if (palabras) return reales(palabras.filter((w) => w.e > c.in && w.s < finFuente(c)).map((w) => w.t).join(' ')) >= 3;
   if (frase !== undefined && frase !== null) return reales(frase) >= 3;
   if (!picos?.length) return false;
   // Voz: nivel alto que sube y baja (sílabas). Ambiente: plano o casi silencio.
-  const tramo = picos.slice(Math.floor(c.in * 100), Math.ceil((c.in + c.dur) * 100));
+  const tramo = picos.slice(Math.floor(c.in * 100), Math.ceil(finFuente(c) * 100));
   if (tramo.length < 50) return false;
   const v = [];
   for (let i = 0; i + 10 <= tramo.length; i += 10) v.push(Math.max(...tramo.slice(i, i + 10)));
@@ -588,8 +589,10 @@ export function planValido(plan, n) {
 // ── Keyframes y velocidad ─────────────────────────────────────────────
 // Los keyframes van pegados al BRUTO (segundo del archivo), no a la línea de tiempo: cortar,
 // recortar o mover el clip no los descoloca, como en Premiere.
-// La velocidad son rampas que NO cambian la duración del clip ni el tramo del bruto que usa:
-// la velocidad media es 1 (lo que se gana en lo rápido se gasta en lo lento).
+// La velocidad puede ser una rampa, que NO cambia la duración del clip ni el tramo del bruto que
+// usa (la velocidad media es 1: lo que se gana en lo rápido se gasta en lo lento), o constante
+// (`{ forma: 'constante', factor }`, como «Velocidad/duración» de Premiere): el clip lee
+// [in, in + dur·factor) del bruto, así que cambiar el factor cambia su duración.
 
 export const PROPS_ANIMABLES = ['escala', 'x', 'y']; // encuadre (vídeo e imagen)
 /** Todo lo que puede llevar keyframes: el encuadre y el volumen (audio). */
@@ -685,25 +688,102 @@ const interpTabla = (arr, tau) => {
   return arr[i] + (arr[i + 1] - arr[i]) * (x - i);
 };
 
+/** Límites de la velocidad constante (×). */
+export const FACTOR_MIN = 0.1;
+export const FACTOR_MAX = 8;
+export const limitarFactor = (k) => Math.min(FACTOR_MAX, Math.max(FACTOR_MIN, Number(k) || 1));
+export const esConstante = (c) => c?.velocidad?.forma === 'constante';
+export const esRampa = (c) => !!c?.velocidad && c.velocidad.forma !== 'constante' && !!RAMPAS[c.velocidad.forma];
+/** Factor de la velocidad constante del clip (1 si no tiene o si es una rampa). */
+export const factorConstante = (c) => (esConstante(c) ? limitarFactor(c.velocidad.factor) : 1);
+/** Segundos del bruto que usa el clip (con velocidad constante, dur·factor; si no, dur). */
+export const largoFuente = (c) => c.dur * factorConstante(c);
+/** Segundo del bruto donde acaba el clip. */
+export const finFuente = (c) => c.in + largoFuente(c);
+/**
+ * `in` del trozo de después al cortar el clip a `local` segundos de su principio. Con velocidad
+ * constante avanza local·factor; las rampas conservan su comportamiento de siempre (in + local).
+ */
+export const inTrasCorte = (c, local) => c.in + local * factorConstante(c);
+
+/**
+ * Pone la velocidad `vel` (null = normal, una rampa o `{ forma: 'constante', factor }`) a los
+ * clips `ids` sin cambiar el tramo del bruto que leen: cambia su duración (lo que sobra o falta
+ * se recorre en la misma pista: lo de después se adelanta o se retrasa, nada se pisa).
+ * Las rampas solo van en vídeo: los clips de audio con una rampa se quedan a velocidad normal.
+ * `esAudio(c)` dice si un clip es de audio; `duracionMedio(c)`, cuánto dura su bruto.
+ * Devuelve la lista nueva de clips.
+ * @param {any[]} clips
+ * @param {Set<string>} ids
+ * @param {any} vel
+ * @param {{ fps?: number, esAudio?: (c: any) => boolean, duracionMedio?: (c: any) => number }} [op]
+ */
+export function aplicarVelocidad(clips, ids, vel, { fps = 30, esAudio = () => false, duracionMedio = () => Infinity } = {}) {
+  const k = vel?.forma === 'constante' ? limitarFactor(vel.factor) : 1;
+  const nuevos = new Map(); // id → clip nuevo
+  for (const c of clips) {
+    if (!ids.has(c.id)) continue;
+    let v = vel && (vel.forma === 'constante' ? (Math.abs(k - 1) < 1e-4 ? undefined : { forma: 'constante', factor: k }) : esAudio(c) ? undefined : vel);
+    const kv = v?.forma === 'constante' ? k : 1;
+    const largo = largoFuente(c);
+    // Duración en fotogramas enteros, sin pasar del final del tramo del bruto.
+    // Duración en fotogramas enteros (redondeada: cambiar varias veces el factor no va comiendo
+    // bruto), sin pasar del final del medio.
+    let dur = c.dur;
+    if (esConstante(c) || kv !== 1) {
+      dur = Math.max(1 / fps, Math.round((largo / kv) * fps) / fps);
+      if (c.in + dur * kv > duracionMedio(c) + 1e-6) dur = Math.max(1 / fps, Math.floor(((duracionMedio(c) - c.in) / kv) * fps + 1e-6) / fps);
+    }
+    if (!c.velocidad && !v && dur === c.dur) continue; // ya estaba así
+    nuevos.set(c.id, { ...c, velocidad: v || undefined, dur });
+  }
+  if (!nuevos.size) return clips;
+  // Ripple por pista: cada clip de después se mueve lo que han crecido o encogido los de antes.
+  const porPista = new Map();
+  for (const c of clips) (porPista.get(c.pista) || porPista.set(c.pista, []).get(c.pista)).push(c);
+  const movido = new Map(); // id → start nuevo
+  for (const lista of porPista.values()) {
+    if (!lista.some((c) => nuevos.has(c.id))) continue;
+    const orden = [...lista].sort((a, b) => a.start - b.start);
+    let desp = 0;
+    let finCambio = -Infinity;
+    for (const c of orden) {
+      if (desp && c.start >= finCambio - 1e-6) movido.set(c.id, Math.max(0, c.start + desp));
+      const n = nuevos.get(c.id);
+      if (n) {
+        desp += n.dur - c.dur;
+        finCambio = Math.max(finCambio, fin(c));
+      }
+    }
+  }
+  return clips.map((c) => {
+    const n = nuevos.get(c.id) || c;
+    return movido.has(c.id) ? { ...n, start: aFotograma(movido.get(c.id), fps) } : n;
+  });
+}
+
 /** Segundo del bruto que se ve a `local` segundos del principio del clip. */
 export function fuenteEn(c, local) {
+  if (esConstante(c)) return c.in + local * factorConstante(c);
   const tb = c.velocidad ? tablaRampa(c.velocidad) : null;
   if (!tb || c.dur <= 0) return c.in + local;
   return c.in + c.dur * interpTabla(tb.F, local / c.dur);
 }
 /** Velocidad (×) a `local` segundos del principio del clip. */
 export function velocidadEn(c, local) {
+  if (esConstante(c)) return factorConstante(c);
   const tb = c.velocidad ? tablaRampa(c.velocidad) : null;
   if (!tb || c.dur <= 0) return 1;
   return interpTabla(tb.v, local / c.dur);
 }
 /** Lo más rápido y lo más lento de la rampa (para enseñarlo). */
 export function extremosRampa(vel) {
-  const tb = tablaRampa(vel);
+  const tb = vel && vel.forma !== 'constante' ? tablaRampa(vel) : null;
   return tb ? { rapido: tb.rapido, lento: tb.lento } : null;
 }
 /** Inverso de fuenteEn: a qué segundo del clip corresponde el segundo `fuente` del bruto. */
 export function localDeFuente(c, fuente) {
+  if (esConstante(c)) return (fuente - c.in) / factorConstante(c);
   const tb = c.velocidad ? tablaRampa(c.velocidad) : null;
   if (!tb || c.dur <= 0) return fuente - c.in;
   const f = (fuente - c.in) / c.dur;

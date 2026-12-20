@@ -1,7 +1,7 @@
 import { ajustar, almacen } from '../estado';
 import { EditorBloque, EditorEfecto, efectoEnTodos, EntradaSalida } from './EditorBloque';
 import { EditorGrafico } from './PanelGraficos';
-import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FORMATOS, timecode } from '../../shared/modelo.mjs';
+import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FORMATOS, timecode, esConstante, factorConstante, finFuente, largoFuente, limitarFactor, FACTOR_MIN, FACTOR_MAX } from '../../shared/modelo.mjs';
 import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
@@ -92,7 +92,7 @@ export function Inspector() {
         <div className="dato tenue">
           Entra {timecode(clip.start, proyecto.fps)} · dura {clip.dur.toFixed(2)} s
           <br />
-          Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(clip.in + clip.dur, proyecto.fps)}
+          Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(finFuente(clip), proyecto.fps)}
         </div>
         {pista.tipo === 'video' && (
           <>
@@ -110,7 +110,7 @@ export function Inspector() {
               <span className="tenue mini">{clip.rot ? `${clip.rot}°` : ''}</span>
             </div>
             <Encuadre clip={clip} />
-            {medio.tipo === 'video' && <Velocidad clip={clip} />}
+            {medio.tipo === 'video' && <Velocidad clip={clip} video />}
             <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
           </>
         )}
@@ -129,6 +129,7 @@ export function Inspector() {
               ))}
             </div>
             <p className="ayuda">También con los tiradores de las esquinas de arriba del clip en la línea de tiempo.</p>
+            {medio.tipo !== 'imagen' && <Velocidad clip={clip} video={false} />}
           </>
         )}
         {clip.enlace && (
@@ -339,33 +340,144 @@ function Encuadre({ clip }: { clip: Clip }) {
   );
 }
 
-/** Rampas de velocidad: misma duración, mismo tramo del bruto; solo cambia el ritmo. */
-function Velocidad({ clip }: { clip: Clip }) {
+const coma = (x: number, dec = 2) => String(Math.round(x * 10 ** dec) / 10 ** dec).replace('.', ',');
+const leerNumero = (txt: string) => Number(txt.replace(',', '.'));
+// Deslizador del factor en escala logarítmica: ×1 cae en el centro aproximado y ×0,5 y ×2 quedan simétricos.
+const PASOS_LOG = 1000;
+const aLog = (k: number) => Math.round(((Math.log(k) - Math.log(FACTOR_MIN)) / (Math.log(FACTOR_MAX) - Math.log(FACTOR_MIN))) * PASOS_LOG);
+const deLog = (i: number) => Math.exp(Math.log(FACTOR_MIN) + (i / PASOS_LOG) * (Math.log(FACTOR_MAX) - Math.log(FACTOR_MIN)));
+
+/** Número editable con coma: se aplica al pulsar Intro o al salir del campo. */
+function CampoNumero(props: { valor: number; min: number; max: number; dec?: number; prefijo?: string; onAplicar: (v: number) => void; titulo: string }) {
+  const [txt, setTxt] = useState(coma(props.valor, props.dec));
+  useEffect(() => setTxt(coma(props.valor, props.dec)), [props.valor, props.dec]);
+  const aplicar = () => {
+    const v = leerNumero(txt);
+    if (!Number.isFinite(v) || v <= 0) return setTxt(coma(props.valor, props.dec));
+    props.onAplicar(Math.min(props.max, Math.max(props.min, v)));
+  };
+  return (
+    <label className="campo-numero" title={props.titulo}>
+      {props.prefijo}
+      <input
+        inputMode="decimal"
+        value={txt}
+        onChange={(e) => setTxt(e.target.value)}
+        onBlur={aplicar}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          if (e.key === 'Escape') setTxt(coma(props.valor, props.dec));
+          e.stopPropagation(); // que las teclas no lleguen a los atajos de la línea de tiempo
+        }}
+      />
+    </label>
+  );
+}
+
+/**
+ * Velocidad del clip.
+ * - Constante (vídeo y audio): mismo tramo del bruto, cambia la duración; lo de después se recorre.
+ * - Rampas (solo vídeo): misma duración, mismo tramo del bruto; solo cambia el ritmo.
+ */
+function Velocidad({ clip, video }: { clip: Clip; video: boolean }) {
   const v = clip.velocidad;
-  const intensidad = v ? (Object.entries(INTENSIDADES).find(([, l]) => Math.abs(l - v.lento) < 0.01)?.[0] ?? 'media') : 'media';
-  const ext = v ? extremosRampa(v) : null;
+  const rampa = v && v.forma !== 'constante' ? v : null;
+  const constante = esConstante(clip);
+  const factor = factorConstante(clip);
+  const largo = largoFuente(clip);
+  // «Constante» abierto sin factor todavía (a ×1 el clip sigue en Normal).
+  const [abierto, setAbierto] = useState(false);
+  useEffect(() => setAbierto(false), [clip.id]);
+  const verConstante = constante || abierto;
+  // Borradores mientras se arrastra: se aplica al soltar (un solo paso de deshacer y sin recorrer la pista a cada píxel).
+  const [kBorrador, setKBorrador] = useState<number | null>(null);
+  const [lBorrador, setLBorrador] = useState<number | null>(null);
+  const k = kBorrador ?? factor;
+  const lento = lBorrador ?? rampa?.lento ?? INTENSIDADES.media;
+  const ponerFactor = (x: number) => {
+    setKBorrador(null);
+    ponerVelocidad({ forma: 'constante', factor: limitarFactor(x) });
+  };
+  const ponerLento = (x: number) => {
+    setLBorrador(null);
+    if (rampa) ponerVelocidad({ forma: rampa.forma, lento: Math.min(0.95, Math.max(0.05, x)) });
+  };
+  const intensidad = rampa ? Object.entries(INTENSIDADES).find(([, l]) => Math.abs(l - rampa.lento) < 0.005)?.[0] : null;
+  const ext = rampa ? extremosRampa({ forma: rampa.forma, lento }) : null;
   const fmt = (x: number) => `×${x.toFixed(x < 1 ? 2 : 1).replace('.', ',')}`;
+  const soltarK = () => kBorrador !== null && ponerFactor(kBorrador);
+  const soltarL = () => lBorrador !== null && ponerLento(lBorrador);
   return (
     <>
       <h4>Velocidad</h4>
       <div className="rampas">
-        <button className={`boton-sec mini${!v ? ' activo' : ''}`} onClick={() => ponerVelocidad(null)}>
+        <button className={`boton-sec mini${!v && !abierto ? ' activo' : ''}`} onClick={() => (setAbierto(false), ponerVelocidad(null))}>
           Normal
         </button>
-        {(Object.keys(RAMPAS) as FormaRampa[]).map((k) => (
-          <button key={k} className={`boton-sec mini${v?.forma === k ? ' activo' : ''}`} title={RAMPAS[k].nombre} onClick={() => ponerVelocidad(k, v?.lento ?? INTENSIDADES.media)}>
-            <CurvaRampa forma={k} /> {RAMPAS[k].nombre}
-          </button>
-        ))}
+        <button className={`boton-sec mini${verConstante ? ' activo' : ''}`} title="Más rápido o más lento todo el clip: cambia su duración" onClick={() => (rampa ? (setAbierto(true), ponerVelocidad(null)) : setAbierto(true))}>
+          Constante
+        </button>
+        {video &&
+          (Object.keys(RAMPAS) as FormaRampa[]).map((f) => (
+            <button key={f} className={`boton-sec mini${rampa?.forma === f ? ' activo' : ''}`} title={RAMPAS[f].nombre} onClick={() => (setAbierto(false), ponerVelocidad({ forma: f, lento: rampa?.lento ?? INTENSIDADES.media }))}>
+              <CurvaRampa forma={f} /> {RAMPAS[f].nombre}
+            </button>
+          ))}
       </div>
-      {v && (
+      {verConstante && !rampa && (
+        <>
+          <div className="fila-velocidad">
+            <input
+              type="range"
+              min={0}
+              max={PASOS_LOG}
+              step={1}
+              value={aLog(k)}
+              onChange={(e) => setKBorrador(Math.round(deLog(Number(e.target.value)) * 100) / 100)}
+              onPointerUp={soltarK}
+              onKeyUp={soltarK}
+              onBlur={soltarK}
+              onDoubleClick={() => ponerFactor(1)}
+              title="Doble clic: velocidad normal"
+            />
+            <CampoNumero valor={k} min={FACTOR_MIN} max={FACTOR_MAX} prefijo="×" titulo={`Velocidad (×${coma(FACTOR_MIN)} a ×${FACTOR_MAX})`} onAplicar={ponerFactor} />
+          </div>
+          <div className="fila-botones">
+            {[0.5, 1.5, 2].map((x) => (
+              <button key={x} className={`boton-sec mini${Math.abs(factor - x) < 1e-3 && constante ? ' activo' : ''}`} onClick={() => ponerFactor(x)}>
+                ×{coma(x)}
+              </button>
+            ))}
+          </div>
+          <p className="ayuda">
+            Dura {coma(largo / k)} s (usa {coma(largo)} s del bruto). Lo que va detrás en la pista se mueve para que no se pise.
+            {clip.enlace ? ' Su sonido enlazado va a la misma velocidad, sin cambiar el tono.' : ''}
+          </p>
+        </>
+      )}
+      {rampa && (
         <>
           <div className="fila-botones">
             {Object.entries(INTENSIDADES).map(([n, l]) => (
-              <button key={n} className={`boton-sec mini${intensidad === n ? ' activo' : ''}`} onClick={() => ponerVelocidad(v.forma, l)}>
+              <button key={n} className={`boton-sec mini${intensidad === n ? ' activo' : ''}`} onClick={() => ponerLento(l)}>
                 {n[0].toUpperCase() + n.slice(1)}
               </button>
             ))}
+          </div>
+          <div className="fila-velocidad">
+            <input
+              type="range"
+              min={0.05}
+              max={0.95}
+              step={0.01}
+              value={lento}
+              onChange={(e) => setLBorrador(Number(e.target.value))}
+              onPointerUp={soltarL}
+              onKeyUp={soltarL}
+              onBlur={soltarL}
+              title="Lo lento de la rampa"
+            />
+            <CampoNumero valor={lento} min={0.05} max={0.95} prefijo="lento ×" titulo="Lo lento de la rampa (×0,05 a ×0,95)" onAplicar={ponerLento} />
           </div>
           {ext && (
             <p className="ayuda">

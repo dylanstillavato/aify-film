@@ -8,7 +8,7 @@ import { FORMATOS } from '../shared/modelo.mjs';
 // Mac vaya cargado. Sin voz bajo el cabezal manda el reloj. Si el activo aún no puede
 // reproducir al arrancar, el reloj espera.
 
-import { colorNeutro, encuadreEn, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
+import { colorNeutro, encuadreEn, esConstante, factorConstante, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
 import type { Clip, EstadoMedio, Proyecto } from './tipos';
 
 interface Ranura {
@@ -95,14 +95,18 @@ class MotorPista {
     const usaMedio = (c: Clip | null) => !!c && p.medios[c.medio]?.tipo !== 'imagen' && !!url(c);
     let rActivo: Ranura | null = null;
     if (usaMedio(activo)) {
-      // Con rampa de velocidad, el bruto avanza a otro ritmo (misma duración en el montaje).
+      // Con rampa de velocidad, el bruto avanza a otro ritmo (misma duración en el montaje); solo
+      // el vídeo, su sonido sigue a velocidad normal. Con velocidad constante, vídeo y audio a la vez.
       const esperado = fuenteEn(activo!, t - activo!.start);
-      const ritmo = this.esVideo && activo!.velocidad ? velocidadEn(activo!, t - activo!.start) : 1;
+      const ritmo = esConstante(activo) ? factorConstante(activo) : this.esVideo && activo!.velocidad ? velocidadEn(activo!, t - activo!.start) : 1;
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
       const el = rActivo.el;
       if (el.readyState < 2 || el.seeking) listo = false;
-      if (Math.abs(el.playbackRate - ritmo) > 0.01) el.playbackRate = Math.min(16, Math.max(0.0625, ritmo));
+      if (Math.abs(el.playbackRate - ritmo) > 0.01) {
+        el.preservesPitch = true; // la voz acelerada o lenta, sin cambiar de tono
+        el.playbackRate = Math.min(16, Math.max(0.0625, ritmo));
+      }
       if (reproduciendo) {
         const desvio = Math.abs(el.currentTime - esperado);
         if (el.paused) {
@@ -111,7 +115,7 @@ class MotorPista {
         } else if (maestra) {
           // La maestra no se recoloca (eso es lo que cortaba el sonido); solo si has saltado a otro sitio.
           if (desvio > 0.6) this.buscar(rActivo, esperado);
-          else if (!el.seeking && el.readyState >= 2) this.tiempoMaestro = activo!.start + (el.currentTime - activo!.in);
+          else if (!el.seeking && el.readyState >= 2) this.tiempoMaestro = activo!.start + (el.currentTime - activo!.in) / factorConstante(activo);
         } else if (desvio > (this.esVideo ? 0.2 : 0.3)) this.buscar(rActivo, esperado);
       } else {
         if (!el.paused) el.pause();
