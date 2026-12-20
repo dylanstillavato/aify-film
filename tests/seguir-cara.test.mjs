@@ -28,10 +28,24 @@ test('la cara se centra: x = -(u - 0,5) · zoom', () => {
 
 test('cara pegada al borde izquierdo: no se sale de la imagen', () => {
   const c = { id: 'a', in: 0, dur: 2, start: 0 };
-  const r = clavesSeguirCara(c, tray(9, (i, t) => ({ t, cx: 0.02, cy: 0.5, w: 0.1, h: 0.06 })), { zoom: 1.6 }, V);
-  // Con zoom 1,6 la imagen sobra (1,6 - 1) / 2 = 0,3 del lienzo por cada lado.
+  const r = clavesSeguirCara(c, tray(9, (i, t) => ({ t, cx: 0.02, cy: 0.5, w: 0.1, h: 0.06 })), { zoom: 1.6, zoomMax: 1.6 }, V);
+  // Con zoom 1,6 (sin poder acercar más) la imagen sobra (1,6 - 1) / 2 = 0,3 del lienzo por cada lado.
   cerca(valorEn(r, 'x', 1), 0.3);
   for (const k of r.claves.x) assert.ok(k.v <= 0.3 + 1e-9);
+});
+
+test('cara cerca del borde: acerca lo justo para que quede en el centro', () => {
+  const c = { id: 'a', in: 0, dur: 4, start: 0 };
+  // La cara va del centro a 0,2 (borde) y vuelve.
+  const u = (t) => (t < 1 || t > 3 ? 0.5 : 0.2);
+  const r = clavesSeguirCara(c, tray(17, (i, t) => ({ t, cx: u(t), cy: 0.5, w: 0.1, h: 0.06 })), { zoom: 1.6, suavidad: 0 }, V);
+  // En 0,2 hace falta zoom 1 / (1 - 2 · 0,3) = 2,5: la cara cae en el centro.
+  const e = valorEn(r, 'escala', 2);
+  assert.ok(e >= 2.5 - 1e-3 && e <= 2.56 + 1e-3, `escala ${e}`);
+  cerca(0.5 + (0.2 - 0.5) * e + valorEn(r, 'x', 2), 0.5, 0.01);
+  // Lejos del borde vuelve al zoom pedido y nunca enseña nada fuera de la imagen.
+  assert.ok(valorEn(r, 'escala', 0) < 1.7);
+  for (const t of [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]) assert.ok(Math.abs(valorEn(r, 'x', t)) <= (valorEn(r, 'escala', t) - 1) / 2 + 1e-3);
 });
 
 test('bruto horizontal en proyecto vertical: el margen es mucho mayor', () => {

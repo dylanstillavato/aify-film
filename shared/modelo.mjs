@@ -720,10 +720,34 @@ export function clavesSeguirCara(c, muestras, op = {}, aspectos = {}) {
     });
   const ux = liso(mx);
   const uy = liso(my);
-  const { kx, ky } = tamanoEnLienzo(c, aspMedio, aspLienzo, zoom);
+  // Zoom que hace falta para poder centrar la cara: si está cerca del borde del bruto, con el
+  // zoom pedido no hay imagen de sobra y se quedaba torcida. Se acerca lo justo (hasta zoomMax),
+  // empezando un poco antes de llegar al borde y soltándolo despacio.
+  const base = tamanoEnLienzo(c, aspMedio, aspLienzo, 1);
+  const zoomMax = Math.max(zoom, op.zoomMax ?? Math.min(3, zoom * 1.6));
+  const giradas = pts.map((p, i) => puntoGirado(c, ux[i], uy[i]));
+  const hace = giradas.map(([a, b]) => {
+    const nec = (u, k0) => 1 / Math.max(1e-3, 1 - 2 * Math.abs(u - 0.5)) / k0;
+    return Math.min(zoomMax, Math.max(zoom, nec(a, base.kx) * 1.02, nec(b, base.ky) * 1.02));
+  });
+  const ventana = 0.5 + 0.5 * suavidad; // s: se adelanta y se suelta con este margen
+  const maxV = pts.map((p) => Math.max(...pts.map((q, j) => (Math.abs(q.t - p.t) <= ventana ? hace[j] : zoom))));
+  const sigE = 0.25 + 0.5 * suavidad;
+  const esc = pts.map((p) => {
+    let [sw, sv] = [0, 0];
+    for (let j = 0; j < pts.length; j++) {
+      const d = pts[j].t - p.t;
+      if (Math.abs(d) > 3 * sigE) continue;
+      const g = Math.exp((-d * d) / (2 * sigE * sigE));
+      sw += g;
+      sv += g * maxV[j];
+    }
+    return Math.max(zoom, sv / sw);
+  });
   const xy = pts.map((p, i) => {
-    const [a, b] = puntoGirado(c, ux[i], uy[i]);
-    return { t: p.t, x: centrar(a, kx), y: centrar(b, ky) };
+    const [a, b] = giradas[i];
+    const { kx, ky } = tamanoEnLienzo(c, aspMedio, aspLienzo, esc[i]);
+    return { t: p.t, x: centrar(a, kx), y: centrar(b, ky), e: esc[i] };
   });
   // Tramo del bruto que usa el clip: claves de borde a borde, una cada ~0,3-0,5 s.
   const t0 = c.in;
@@ -735,7 +759,7 @@ export function clavesSeguirCara(c, muestras, op = {}, aspectos = {}) {
     }
     return xy[xy.length - 1][k];
   };
-  const paso = 0.3 + 0.2 * suavidad;
+  const paso = 0.15 + 0.25 * suavidad;
   const n = Math.max(1, Math.round((t1 - t0) / paso));
   const r4 = (v) => Math.round(v * 1e4) / 1e4;
   const claves = (k) => {
@@ -753,13 +777,15 @@ export function clavesSeguirCara(c, muestras, op = {}, aspectos = {}) {
   };
   const kx2 = claves('x');
   const ky2 = claves('y');
+  const ke = claves('e');
   const { escala: _e, ...resto } = c.claves || {};
+  const zoomFijo = ke.every((k) => Math.abs(k.v - zoom) < 0.002);
   return {
     ...c,
-    escala: zoom,
+    escala: zoomFijo ? zoom : ke[0].v,
     x: kx2[0].v,
     y: ky2[0].v,
-    claves: { ...resto, x: kx2, y: ky2 },
+    claves: { ...resto, x: kx2, y: ky2, ...(zoomFijo ? {} : { escala: ke }) },
     seguirCara: { zoom, suavidad, antes: c.seguirCara?.antes ?? { escala: c.escala, x: c.x, y: c.y, claves: c.claves } },
   };
 }
