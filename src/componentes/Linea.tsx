@@ -1,7 +1,7 @@
 import { TIPOS_GRAFICO } from './Graficos';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode } from '../../shared/modelo.mjs';
+import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
@@ -41,10 +41,14 @@ function aplicar(p: Proyecto, a: Arrastre): Clip[] {
       }
       return { ...c, start: c.start + a.dx, pista };
     }
-    if (a.tipo === 'izq') return { ...c, start: c.start + a.dx, in: c.in + a.dx, dur: c.dur - a.dx };
+    // Con velocidad constante, cada segundo del montaje son `factor` segundos del bruto.
+    if (a.tipo === 'izq') return { ...c, start: c.start + a.dx, in: c.in + a.dx * factorConstante(c), dur: c.dur - a.dx };
     return { ...c, dur: c.dur + a.dx };
   });
 }
+
+/** «×1,5», «×0,25»: el factor de una velocidad constante. */
+export const formatoFactor = (k: number) => `×${String(Math.round(k * 100) / 100).replace('.', ',')}`;
 
 /** Límite de dx para que ningún clip se salga de su medio ni de 0. */
 function limitar(p: Proyecto, a: Arrastre, dx: number) {
@@ -56,11 +60,11 @@ function limitar(p: Proyecto, a: Arrastre, dx: number) {
     if (a.tipo === 'mover') dx = Math.max(dx, -c.start);
     else if (a.tipo === 'izq') {
       dx = Math.max(dx, -c.start);
-      if (!fija) dx = Math.max(dx, -c.in);
+      if (!fija) dx = Math.max(dx, -c.in / factorConstante(c));
       dx = Math.min(dx, c.dur - f);
     } else {
       dx = Math.max(dx, f - c.dur);
-      if (!fija && m) dx = Math.min(dx, m.duracion - c.in - c.dur);
+      if (!fija && m) dx = Math.min(dx, (m.duracion - finFuente(c)) / factorConstante(c));
     }
   }
   return dx;
@@ -604,7 +608,7 @@ function LineaVolumen({ c, zoom, alto, ancho }: { c: Clip; zoom: number; alto: n
   const n = Math.max(2, Math.min(200, Math.round(ancho / 4)));
   const pts = Array.from({ length: n + 1 }, (_, i) => {
     const local = (c.dur * i) / n;
-    const v = Math.min(1.2, Math.max(0, valorEn(c, 'volumen', c.in + local)));
+    const v = Math.min(1.2, Math.max(0, valorEn(c, 'volumen', fuenteEn(c, local))));
     return `${(local * zoom).toFixed(1)},${(4 + (1 - v / 1.2) * (alto - 10)).toFixed(1)}`;
   }).join(' ');
   return (
@@ -636,7 +640,7 @@ const ClipVista = memo(function ClipVista(props: {
       data-clip={c.id}
       onPointerDown={props.onPointerDown}
       onContextMenu={props.onContextMenu}
-      title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(c.in + c.dur)}` : c.texto ? `${c.texto}\nDoble clic para editar` : ''}
+      title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(finFuente(c))}` : c.texto ? `${c.texto}\nDoble clic para editar` : ''}
       onDoubleClick={
         tipo === 'texto'
           ? () => {
@@ -654,7 +658,11 @@ const ClipVista = memo(function ClipVista(props: {
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
         {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
         {st?.error ? ' · error' : ''}
-        {c.velocidad ? <span className="marca-rampa" title={`Velocidad: ${RAMPAS[c.velocidad.forma]?.nombre}`}> · ⏩ rampa</span> : null}
+        {esConstante(c) ? (
+          <span className="marca-rampa" title={`Velocidad constante ${formatoFactor(factorConstante(c))}`}> · {formatoFactor(factorConstante(c))}</span>
+        ) : c.velocidad ? (
+          <span className="marca-rampa" title={`Velocidad: ${c.velocidad.forma !== 'constante' ? RAMPAS[c.velocidad.forma]?.nombre : ''}`}> · rampa</span>
+        ) : null}
       </div>
       {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       {c.claves && <RombosClaves c={c} zoom={zoom} />}
@@ -713,7 +721,7 @@ function Tira({ tira, c, zoom, alto, ancho }: { tira: NonNullable<EstadoMedio['t
   const n = Math.min(80, Math.ceil(ancho / anchoT));
   const fotos: React.ReactElement[] = [];
   for (let i = 0; i < n; i++) {
-    const t = c.in + (i * anchoT) / zoom;
+    const t = fuenteEn(c, (i * anchoT) / zoom);
     const idx = Math.min(tira.n - 1, Math.floor(t / tira.intervalo));
     fotos.push(
       <div
@@ -750,14 +758,14 @@ function Onda({ picos, c, zoom, alto, ancho }: { picos: number[]; c: Clip; zoom:
     const vol = Math.min(2, c.volumen ?? 1);
     const porPx = c.dur / w;
     for (let x = 0; x < w; x++) {
-      const a = Math.floor((c.in + x * porPx) * 100);
-      const b = Math.max(a + 1, Math.floor((c.in + (x + 1) * porPx) * 100));
+      const a = Math.floor(fuenteEn(c, x * porPx) * 100);
+      const b = Math.max(a + 1, Math.floor(fuenteEn(c, (x + 1) * porPx) * 100));
       let max = 0;
       for (let i = a; i < b && i < picos.length; i++) if (picos[i] > max) max = picos[i];
       const hgt = Math.min(mitad, (max / 255) * mitad * vol);
       g.fillRect(x, mitad - hgt, 1, hgt * 2 || 0.5);
     }
-  }, [picos, c.in, c.dur, c.volumen, w, alto]);
+  }, [picos, c.in, c.dur, c.volumen, c.velocidad, w, alto]);
   return <canvas ref={ref} className="onda" style={{ width: w * (ancho / w), height: alto }} />;
 }
 

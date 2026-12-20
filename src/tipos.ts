@@ -56,7 +56,7 @@ export interface Clip {
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
   claves?: Partial<Record<PropAnimable, Clave[]>>; // keyframes, con t = segundo del BRUTO
-  velocidad?: { forma: FormaRampa; lento: number }; // rampa de velocidad (misma duración y mismo tramo del bruto)
+  velocidad?: Velocidad; // rampa (misma duración y mismo tramo del bruto) o constante (lee in .. in + dur·factor)
   color?: ColorManual; // corrección de color a mano (encima del look)
 }
 
@@ -75,6 +75,7 @@ export interface Clave {
   curva?: 'suave' | 'lineal'; // cómo se llega a este keyframe desde el anterior
 }
 export type FormaRampa = 'rampa' | 'frenada' | 'arranque' | 'pulso';
+export type Velocidad = { forma: FormaRampa; lento: number } | { forma: 'constante'; factor: number };
 
 /** Una línea de un bloque: sus `n` palabras siguientes y cómo se ven. */
 /** Sombra o resplandor exterior de un texto (si no, el de siempre). */

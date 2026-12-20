@@ -14,3 +14,7 @@
 .boton-sec.activo { outline: 1.5px solid #ffd84a; color: #ffd84a; }
 .curva-rampa { flex: none; }
 .linea-volumen { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
+.fila-velocidad { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.fila-velocidad input[type='range'] { flex: 1; min-width: 0; }
+.campo-numero { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: #c8c8cc; white-space: nowrap; }
+.campo-numero input { width: 52px; background: #1c1c1f; border: 1px solid #3a3a40; border-radius: 4px; color: #fff; padding: 2px 4px; font: inherit; text-align: right; }

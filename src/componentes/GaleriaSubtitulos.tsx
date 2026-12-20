@@ -1,7 +1,7 @@
 // Galería de estilos de subtítulos: cada tarjeta es un fotograma del clip (el del medio) con
 // ese estilo ya aplicado a lo que se dice en él. Al pulsarla se generan en ese clip.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { fin, palabrasDelMontaje, planAutomatico } from '../../shared/modelo.mjs';
+import { fin, fuenteEn, palabrasDelMontaje, planAutomatico } from '../../shared/modelo.mjs';
 import { subtitulosConEstilo } from '../acciones';
 import { textos, useEstado, useIa } from '../estado';
 import { colocarMedio } from '../motor';
@@ -53,7 +53,7 @@ function Tarjeta({ pl, clip, frase, url, alPulsar, activa }: { pl: Plantilla; cl
     if (!sub.detras || !im || !im.complete || !im.naturalWidth) return;
     const s = silueta(proyecto, clip);
     if (!s) return;
-    const tf = clip.in + clip.dur / 2;
+    const tf = fuenteEn(clip, clip.dur / 2);
     pintarPersona(g, cv.current.width, cv.current.height, clip, im, im.naturalWidth, im.naturalHeight, s, tf);
   });
   return (
@@ -94,7 +94,7 @@ export function GaleriaSubtitulos({ todo = false }: { todo?: boolean }) {
     proyecto.clips.find((c) => seleccion.includes(c.id) && proyecto.medios[c.medio]?.tipo === 'video') ||
     proyecto.clips.filter((c) => c.pista === 'v1' && proyecto.medios[c.medio]?.tipo === 'video').sort((a, b) => a.start - b.start)[0];
   const medio = clip ? proyecto.medios[clip.medio] : null;
-  const mitad = clip ? clip.in + clip.dur / 2 : 0;
+  const mitad = clip ? fuenteEn(clip, clip.dur / 2) : 0;
   useEffect(() => {
     setUrl(null);
     if (medio) window.film2.fotograma(medio, Math.round(mitad * 10) / 10).then(setUrl);

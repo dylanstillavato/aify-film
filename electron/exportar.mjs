@@ -16,7 +16,7 @@ import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
-import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves } from '../shared/modelo.mjs';
+import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 
@@ -26,6 +26,8 @@ const n = (x) => Number(x).toFixed(4);
  */
 export function remapeoVelocidad(c) {
   if (!c.velocidad) return null;
+  // Velocidad constante: cada fotograma del bruto, a T/factor.
+  if (esConstante(c)) return Math.abs(factorConstante(c) - 1) < 1e-6 ? null : `setpts='(T/${n(factorConstante(c))})/TB'`;
   const K = 64;
   const pts = Array.from({ length: K + 1 }, (_, i) => ({ s: fuenteEn(c, (c.dur * i) / K) - c.in, t: (c.dur * i) / K }));
   let e = `${n(pts[K].t)}+(T-${n(pts[K].s)})`;
@@ -36,6 +38,26 @@ export function remapeoVelocidad(c) {
     e = `if(lt(T,${n(b.s)}),${n(a.t)}+(T-${n(a.s)})*${n(k)},${e})`;
   }
   return `setpts='(${e})/TB'`;
+}
+
+/**
+ * Cadena de atempo para cambiar la velocidad del audio sin cambiar el tono: cada etapa entre
+ * 0,5 y 2 (lo que atempo hace sin artefactos). [] si no cambia nada.
+ */
+export function cadenaAtempo(factor) {
+  let k = Number(factor) || 1;
+  if (Math.abs(k - 1) < 1e-6) return [];
+  const out = [];
+  while (k > 2 + 1e-9) {
+    out.push(2);
+    k /= 2;
+  }
+  while (k < 0.5 - 1e-9) {
+    out.push(0.5);
+    k /= 0.5;
+  }
+  if (Math.abs(k - 1) > 1e-6) out.push(k);
+  return out.map((x) => `atempo=${Number(x.toFixed(6))}`);
 }
 
 /** Expresión (en t = segundos desde el principio del clip) de una propiedad con keyframes. */
@@ -172,8 +194,9 @@ export function construirGrafo(proyecto, op = {}) {
   const entrada = (c, deVideo = false) => {
     const m = medio(c);
     const idx = entradas.length;
+    // Con velocidad constante se lee el tramo entero del bruto (dur·factor).
     if (deVideo && m.tipo !== 'imagen') {
-      const ev = entradaVideo(m.ruta, c.in, c.dur);
+      const ev = entradaVideo(m.ruta, c.in, largoFuente(c));
       entradas.push(ev.args);
       return { i: idx, pre: ev.pre };
     }
@@ -182,7 +205,7 @@ export function construirGrafo(proyecto, op = {}) {
     } else {
       // Audio: la voz limpia con IA si la hay (mismo tiempo que el bruto).
       const fuente = m.vozLimpia && fs.existsSync(m.vozLimpia) ? m.vozLimpia : m.ruta;
-      entradas.push(['-ss', n(c.in), '-t', n(c.dur), '-i', fuente]);
+      entradas.push(['-ss', n(c.in), '-t', n(largoFuente(c)), '-i', fuente]);
     }
     return idx;
   };
@@ -231,7 +254,7 @@ export function construirGrafo(proyecto, op = {}) {
       let finalF = N; // fotogramas que salen de la cadena del clip
       let salto = 0;
       if (corteF > 0 || N < entero) {
-        if (c0.velocidad || tieneClaves(c0)) {
+        if (esRampa(c0) || tieneClaves(c0)) {
           tras = `,trim=start_frame=${corteF}:end_frame=${corteF + N},setpts=PTS-STARTPTS`;
           finalF = entero;
         } else {
@@ -442,6 +465,8 @@ export function construirGrafo(proyecto, op = {}) {
       const et = `a${k++}`;
       filtros.push(
         `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
+          // Velocidad constante: el audio al mismo ritmo que su vídeo, sin cambiar el tono.
+          (esConstante(c) ? [...cadenaAtempo(factorConstante(c)), `atrim=duration=${n(c.dur)}`, 'asetpts=PTS-STARTPTS'].map((x) => `${x},`).join('') : '') +
           `${c.claves?.volumen?.length ? `volume='${expresionClave(c, 'volumen', 1)}':eval=frame` : `volume=${n(c.volumen ?? 1)}`}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
       (porPapel[pista.papel] || porPapel.sfx).push(et);

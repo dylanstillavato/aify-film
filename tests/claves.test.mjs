@@ -54,3 +54,95 @@ test('color manual: neutro no hace nada y la matriz sale igual en vista previa y
   assert.equal(valoresFeColor({ contraste: 1.2 }).split(' ').length, 20);
   assert.match(filtrosColor({ contraste: 1.2 }).join(','), /colorchannelmixer=.*lutrgb=/);
 });
+
+import { aplicarVelocidad, factorConstante, finFuente, largoFuente, palabrasDelMontaje } from '../shared/modelo.mjs';
+import { cadenaAtempo } from '../electron/exportar.mjs';
+
+test('velocidad constante: fuenteEn, localDeFuente y velocidadEn', () => {
+  const c = { id: 'a', in: 4, dur: 2, start: 10, velocidad: { forma: 'constante', factor: 1.5 } };
+  assert.equal(factorConstante(c), 1.5);
+  assert.equal(largoFuente(c), 3);
+  assert.equal(finFuente(c), 7);
+  assert.equal(fuenteEn(c, 0), 4);
+  assert.equal(fuenteEn(c, 2), 7);
+  assert.equal(fuenteEn(c, 1), 5.5);
+  assert.equal(localDeFuente(c, 5.5), 1);
+  assert.equal(velocidadEn(c, 0.3), 1.5);
+  assert.equal(extremosRampa(c.velocidad), null);
+  // Las rampas siguen usando dur como largo del bruto.
+  assert.equal(largoFuente({ in: 0, dur: 3, velocidad: { forma: 'rampa', lento: 0.3 } }), 3);
+});
+
+test('partir un clip a velocidad constante deja el punto de entrada bien', () => {
+  const c = { id: 'a', in: 10, dur: 4, start: 2, velocidad: { forma: 'constante', factor: 2 } };
+  const [izq, der] = partir(c, 3); // 1 s del montaje = 2 s del bruto
+  assert.equal(izq.dur, 1);
+  assert.equal(finFuente(izq), 12);
+  assert.equal(der.in, 12);
+  assert.equal(der.dur, 3);
+  assert.equal(finFuente(der), 18);
+  assert.equal(finFuente(der), finFuente(c));
+});
+
+test('aplicarVelocidad: mismo tramo del bruto, cambia la duración y recorre la pista', () => {
+  const clips = [
+    { id: 'v1', pista: 'v1', in: 0, dur: 4, start: 0, enlace: 'e' },
+    { id: 'a1', pista: 'a1', in: 0, dur: 4, start: 0, enlace: 'e' },
+    { id: 'v2', pista: 'v1', in: 0, dur: 2, start: 4 },
+    { id: 'a2', pista: 'a1', in: 0, dur: 2, start: 5 },
+  ];
+  const esAudio = (c) => c.pista === 'a1';
+  const r = aplicarVelocidad(clips, new Set(['v1', 'a1']), { forma: 'constante', factor: 2 }, { fps: 30, esAudio });
+  const por = Object.fromEntries(r.map((c) => [c.id, c]));
+  assert.equal(por.v1.dur, 2);
+  assert.equal(por.a1.dur, 2);
+  assert.deepEqual(por.a1.velocidad, { forma: 'constante', factor: 2 });
+  assert.equal(finFuente(por.v1), 4);
+  assert.equal(por.v2.start, 2);
+  assert.equal(por.a2.start, 3);
+  // Normal: vuelve a ×1 con el mismo tramo.
+  const n = aplicarVelocidad(r, new Set(['v1', 'a1']), null, { fps: 30, esAudio });
+  const pn = Object.fromEntries(n.map((c) => [c.id, c]));
+  assert.equal(pn.v1.dur, 4);
+  assert.equal(pn.v1.velocidad, undefined);
+  assert.equal(pn.v2.start, 4);
+  assert.equal(pn.a2.start, 5);
+  // Una rampa no va en el audio y deja la duración del tramo.
+  const rr = aplicarVelocidad(r, new Set(['v1', 'a1']), { forma: 'rampa', lento: 0.3 }, { fps: 30, esAudio });
+  const pr = Object.fromEntries(rr.map((c) => [c.id, c]));
+  assert.equal(pr.v1.dur, 4);
+  assert.equal(pr.v1.velocidad.forma, 'rampa');
+  assert.equal(pr.a1.velocidad, undefined);
+  assert.equal(pr.a1.dur, 4);
+  // Sin pasar del final del medio.
+  const lento = aplicarVelocidad([{ id: 'x', pista: 'v1', in: 0, dur: 1, start: 0 }], new Set(['x']), { forma: 'constante', factor: 0.25 }, { fps: 30, duracionMedio: () => 1 });
+  assert.equal(lento[0].dur, 4);
+});
+
+test('palabras de un clip a velocidad constante en su sitio del montaje', () => {
+  const p = {
+    pistas: [{ id: 'a1', tipo: 'audio', papel: 'voz' }],
+    medios: { m: { clave: 'k' } },
+    clips: [{ id: 'c', medio: 'm', pista: 'a1', in: 2, dur: 2, start: 10, velocidad: { forma: 'constante', factor: 2 } }],
+  };
+  const ws = palabrasDelMontaje(p, { k: [{ s: 4, e: 5, t: 'hola' }] });
+  assert.equal(ws.length, 1);
+  assert.equal(ws[0].s, 11);
+  assert.equal(ws[0].e, 11.5);
+});
+
+test('exportar a velocidad constante: setpts y cadena de atempo', () => {
+  const c = { in: 0, dur: 2, velocidad: { forma: 'constante', factor: 2 } };
+  assert.equal(remapeoVelocidad(c), "setpts='(T/2.0000)/TB'");
+  assert.equal(remapeoVelocidad({ in: 0, dur: 2, velocidad: { forma: 'constante', factor: 1 } }), null);
+  assert.deepEqual(cadenaAtempo(0.25), ['atempo=0.5', 'atempo=0.5']);
+  assert.deepEqual(cadenaAtempo(4), ['atempo=2', 'atempo=2']);
+  assert.deepEqual(cadenaAtempo(3), ['atempo=2', 'atempo=1.5']);
+  assert.deepEqual(cadenaAtempo(0.1), ['atempo=0.5', 'atempo=0.5', 'atempo=0.5', 'atempo=0.8']);
+  assert.deepEqual(cadenaAtempo(1), []);
+  for (const k of [0.1, 0.3, 0.7, 1.5, 5, 8]) {
+    const etapas = cadenaAtempo(k).map((x) => Number(x.split('=')[1]));
+    assert.ok(etapas.every((x) => x >= 0.5 && x <= 2), `${k}`);
+    assert.ok(Math.abs(etapas.reduce((a, b) => a * b, 1) - k) < 1e-6, `${k}`);
+  }
+});
