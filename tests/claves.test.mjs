@@ -146,3 +146,29 @@ test('exportar a velocidad constante: setpts y cadena de atempo', () => {
     assert.ok(Math.abs(etapas.reduce((a, b) => a * b, 1) - k) < 1e-6, `${k}`);
   }
 });
+
+import { construirGrafo } from '../electron/exportar.mjs';
+import { proyectoVacio } from '../shared/modelo.mjs';
+
+test('texto detrás de la persona también en clips con keyframes y velocidad constante', () => {
+  const base = proyectoVacio();
+  const pista = base.pistas.find((t) => t.tipo === 'video').id;
+  const medio = { tipo: 'video', clave: 'k', ruta: '/x.mp4', ancho: 1080, alto: 1920, fps: 30 };
+  const siluetas = { 'k-r0': { ruta: '/x.raw', w: 144, h: 256, fps: 15, n: 300 } };
+  const grafo = (clip) => {
+    const p = { ...base, formato: '9:16', fps: 30, medios: { m: medio }, clips: [clip] };
+    return construirGrafo(p, { extras: { persona: { tramos: [{ clip, a: 1.5, b: 4 }], siluetas } } }).grafo;
+  };
+  const c = { id: 'c', pista, medio: 'm', start: 0, dur: 5, in: 2, escala: 1.5, x: 0, y: 0 };
+  // Zoom animado: perspective con el tiempo desplazado al principio del tramo (1,5 s).
+  const zoom = grafo({ ...c, claves: { escala: [{ t: 2, v: 1.2 }, { t: 6, v: 1.8 }] } });
+  assert.match(zoom, /\[ps\d+\]/);
+  assert.match(zoom, /in\/30\+1\.5000/);
+  // Solo posición: overlay por fotograma con t + 1,5; velocidad ×2, la silueta se lee desde 2 + 1,5·2.
+  const mov = grafo({ ...c, velocidad: { forma: 'constante', factor: 2 }, claves: { x: [{ t: 2, v: 0 }, { t: 6, v: 0.2 }] } });
+  assert.match(mov, /trim=start=5\.0000/);
+  assert.match(mov, /setpts='\(T\/2\.0000\)\/TB'/);
+  assert.match(mov, /\(t\+1\.5000\)/);
+  // Las rampas siguen sin recorte.
+  assert.doesNotMatch(grafo({ ...c, velocidad: { forma: 'rampa', lento: 0.3 } }), /\[ps\d+\]/);
+});
