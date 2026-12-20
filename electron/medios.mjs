@@ -392,3 +392,14 @@ export async function fotograma(medio, t) {
   await ejecutar(FFMPEG, ['-hide_banner', '-y', '-ss', t.toFixed(3), '-i', fuente, '-frames:v', '1', '-vf', 'scale=-2:720', '-q:v', '3', f]);
   return fs.existsSync(f) ? f : null;
 }
+
+/** Fotograma pequeño con un look aplicado (para la vista previa de los looks en Color). */
+export async function fotogramaConLook(medio, t, look, filtro) {
+  const base = await fotograma(medio, t);
+  if (!base || !filtro) return base;
+  const h = crypto.createHash('sha1').update(String(look)).digest('hex').slice(0, 10);
+  const f = path.join(CACHE, 'fotogramas', `${medio.clave}-${t.toFixed(2)}-look-${h}.jpg`);
+  if (fs.existsSync(f)) return f;
+  await ejecutar(FFMPEG, ['-hide_banner', '-y', '-i', base, '-vf', `scale=-2:360,${filtro}`, '-frames:v', '1', '-q:v', '4', f]);
+  return fs.existsSync(f) ? f : null;
+}

@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('film2', {
   trayectoriaCara: (medio, desde, dur) => ipcRenderer.invoke('medios:trayectoriaCara', medio, desde, dur),
   silueta: (medio, rot) => ipcRenderer.invoke('medios:silueta', medio, rot),
   fotograma: (medio, t) => ipcRenderer.invoke('medios:fotograma', medio, t),
+  fotogramaLook: (medio, t, look) => ipcRenderer.invoke('medios:fotogramaLook', medio, t, look),
   alProgresoCaras: escuchar('caras:progreso'),
   priorizar: (clave) => ipcRenderer.invoke('medios:priorizar', clave),
   alMini: escuchar('inicio:mini'),
