@@ -583,6 +583,19 @@ function marcarEstiloTramo(rangos: [number, number][], estilo: EstiloTexto) {
 type Seg = { tipo: 'palabras' | 'bloque'; desde: number; hasta: number; diseno?: Diseno };
 type PalabraM = Palabra & { clip: string };
 
+/**
+ * ¿El vídeo que se ve y el clip de voz son la misma toma? Mismo medio, enlazados, o la voz
+ * sacada aparte del mismo archivo (00146.wav con 00146.mp4) y sincronizada con el vídeo.
+ * Si no, lo que se ve es b-roll.
+ */
+function mismaToma(p: Proyecto, video: Clip, voz: Clip | undefined) {
+  if (!voz) return false;
+  if (video.medio === voz.medio) return true;
+  if (video.enlace && video.enlace === voz.enlace) return true;
+  const raiz = (c: Clip) => (p.medios[c.medio]?.nombre || '').replace(/\.[^.]+$/, '').toLowerCase();
+  return !!raiz(video) && raiz(video) === raiz(voz) && Math.abs(video.start - video.in - (voz.start - voz.in)) < 0.1;
+}
+
 /** Palabras del montaje agrupadas por clip de voz, opcionalmente solo dentro de unos tramos. */
 function palabrasPorClip(rangos?: [number, number][]) {
   const corr = ia.get().propuestas?.correcciones || {};
@@ -607,7 +620,7 @@ function palabrasPorClip(rangos?: [number, number][]) {
   const grupos = new Map<string, (PalabraM & { broll?: boolean })[]>();
   for (const w of ws) {
     const a = arriba((w.s + w.e) / 2);
-    const broll = !a || a.medio !== vozDe.get(w.clip)?.medio;
+    const broll = !a || !mismaToma(p, a, vozDe.get(w.clip));
     grupos.set(w.clip, [...(grupos.get(w.clip) || []), { ...w, broll }]);
   }
   return [...grupos.entries()];
