@@ -10,6 +10,7 @@ import { MoverEnVisor } from './MoverEnVisor';
 import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
 import { DefsColor } from './PanelColor';
+import { CamaraVisor } from './Camara';
 import './visor.css';
 
 export function Visor() {
@@ -96,6 +97,7 @@ export function Visor() {
             <div
               key={p.id}
               className="capa"
+              data-camara=""
               style={{ zIndex: i + 1 }}
               ref={(el) => {
                 if (el) capas.current.set(p.id, el);
@@ -127,6 +129,7 @@ export function Visor() {
             </div>
           )}
           {proyecto.clips.some((c) => c.grafico?.tipo === 'flashpersona') && <FlashPersona capas={capas} z={subDetras ? 41 : 39} />}
+          <CamaraVisor lienzo={lienzo} />
           <MoverEnVisor />
           {zonaSegura && proyecto.formato === '9:16' && (
             <div className="zona-segura" style={{ zIndex: 50 }}>

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
+import { filtrosCamara } from '../shared/efectos.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
 import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente } from '../shared/modelo.mjs';
 
@@ -446,13 +447,27 @@ export function construirGrafo(proyecto, op = {}) {
       vfinal = et;
     }
   }
+  // Efectos de cámara (zoom de golpe, temblor, latido, glitch): mueven el vídeo montado, no los
+  // textos; las máscaras de la persona pasan por el mismo movimiento. La copia limpia, sin ellos.
+  const camara = vfinal && !op.limpia ? filtrosCamara(proyecto, { fps, A, B, W }) : { geo: null, rgb: [] };
+  if (camara.geo || camara.rgb.length) {
+    const et = `cam${k++}`;
+    filtros.push(`[${vfinal}]${[camara.geo, ...camara.rgb].filter(Boolean).join(',')},format=yuv420p[${et}]`);
+    vfinal = et;
+  }
+  const moverMascara = (m) => {
+    if (!m || !camara.geo) return m;
+    const et = `mc${k++}`;
+    filtros.push(`[${m}]${camara.geo}[${et}]`);
+    return et;
+  };
   // Subtítulos fotografiados de la vista previa (bloques) y la persona por delante.
   const extras0 = op.limpia || op.soloAudio ? null : op.extras;
   const extras = extras0 && { ...extras0, flash: enVentana(extras0.flash), persona: enVentana(extras0.persona) };
   // Flash en la persona: su silueta se aclara hasta el blanco con la curva del fogonazo
   // (sube en 0,04 s y se apaga). Solo se calcula dentro de cada flash.
   if (extras?.flash?.tramos?.length) {
-    const masc = mascaraPersona(proyecto, extras.flash, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A });
+    const masc = moverMascara(mascaraPersona(proyecto, extras.flash, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A }));
     if (masc) {
       const curva = extras.flash.clips
         .map(({ start: s, dur: d }) => `between(T,${n(s)},${n(s + d)})*if(lt(T-${n(s)},0.04),(T-${n(s)})/0.04,pow(max(0,1-(T-${n(s)}-0.04)/${n(Math.max(0.05, d - 0.04))}),2))`)
@@ -502,7 +517,7 @@ export function construirGrafo(proyecto, op = {}) {
   ponerTextos(extras?.textosMov);
   ponerNegativo(extras?.negativoMov);
   if (extras?.persona?.tramos?.length) {
-    const mascara = mascaraPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A });
+    const mascara = moverMascara(mascaraPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A }));
     if (mascara) {
       const [capa, et] = [`pc${k++}`, `pe${k++}`];
       filtros.push(`[${fuentePersona}]format=yuva420p[${capa}x];[${capa}x][${mascara}]alphamerge[${capa}]`);
