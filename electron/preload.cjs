@@ -77,6 +77,7 @@ contextBridge.exposeInMainWorld('film2', {
   proyectos: () => ipcRenderer.invoke('inicio:proyectos'),
   frasesGuardadas: (rutas) => ipcRenderer.invoke('ordenar:frases', rutas),
   caras: (lista) => ipcRenderer.invoke('medios:caras', lista),
+  trayectoriaCara: (medio, desde, dur) => ipcRenderer.invoke('medios:trayectoriaCara', medio, desde, dur),
   silueta: (medio, rot) => ipcRenderer.invoke('medios:silueta', medio, rot),
   fotograma: (medio, t) => ipcRenderer.invoke('medios:fotograma', medio, t),
   alProgresoCaras: escuchar('caras:progreso'),

@@ -300,6 +300,37 @@ export async function carasEnTramo(medio, desde, dur) {
   });
 }
 
+/**
+ * Dónde está la cara mayor a lo largo del tramo [desde, desde+dur] del medio, unas `fps` veces
+ * por segundo (como mucho 240 fotogramas): [{ t (segundo del bruto), cx, cy, w, h } | null],
+ * en fracción del bruto derecho. Solo el rectángulo, no quién es. En caché por medio y tramo.
+ */
+export async function trayectoriaCara(medio, desde, dur, fps = 4) {
+  const paso = Math.max(1 / fps, dur / 240);
+  const k = `tray-${medio.clave}-${desde.toFixed(2)}-${dur.toFixed(2)}-${paso.toFixed(3)}`;
+  const f = path.join(CACHE, 'caras', `${k}.json`);
+  if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (!fs.existsSync(CARAS) || medio.tipo !== 'video') return null;
+  return enCola(0, medio.clave, async () => {
+    const px = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+    const fuente = fs.existsSync(px) ? px : medio.ruta;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'caras-'));
+    try {
+      // Un solo ffmpeg: un fotograma cada `paso` segundos desde `desde` (el primero, justo en `desde`).
+      await ejecutar(FFMPEG, ['-hide_banner', '-y', '-ss', desde.toFixed(3), '-i', fuente, '-t', dur.toFixed(3), '-vf', `fps=${(1 / paso).toFixed(4)}:start_time=0:round=down,scale=-2:480`, '-q:v', '4', path.join(tmp, '%05d.jpg')]).catch(() => {});
+      const imgs = fs.readdirSync(tmp).filter((x) => x.endsWith('.jpg')).sort().map((x) => path.join(tmp, x));
+      if (!imgs.length) return null;
+      const out = String(await ejecutar(CARAS, imgs));
+      const r = out.trim().split('\n').map((l) => JSON.parse(l));
+      const res = r.map((x, i) => (x.n > 0 && x.cx !== undefined ? { t: +(desde + i * paso).toFixed(3), cx: x.cx, cy: x.cy, w: x.w, h: x.h } : null));
+      fs.writeFileSync(f, JSON.stringify(res));
+      return res;
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+}
+
 // ── Silueta de la persona (texto detrás del cuerpo) ──────────────
 // electron/persona (Vision de macOS): separa a la persona del fondo, sin reconocer a nadie.
 // Se guarda por medio y giro: fotogramas en gris de 8 bits a 15 fps, lado mayor 256 px.
