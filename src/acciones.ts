@@ -981,6 +981,13 @@ export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
 }
 
 // ── Seguir la cara (auto-reframe) ────────────────────────────────
+/** Cambia el zoom (y la suavidad) de TODOS los clips que siguen la cara, a la vez. Un paso de deshacer. */
+export async function seguirCaraEnTodos(op: { zoom: number; suavidad?: number }, alProgreso?: (hecho: number, total: number) => void) {
+  const ids = proy().clips.filter((c) => c.seguirCara).map((c) => c.id);
+  if (!ids.length) return { ok: false, motivo: 'Ningún clip sigue la cara todavía.' };
+  return seguirCara(ids, op, alProgreso);
+}
+
 /**
  * Zoom con la cara siempre en el centro: busca dónde está la cara en cada clip (solo el
  * rectángulo, no quién es) y le pone keyframes de posición suaves. `ids` = los clips a seguir;

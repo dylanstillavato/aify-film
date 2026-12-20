@@ -724,7 +724,8 @@ export function clavesSeguirCara(c, muestras, op = {}, aspectos = {}) {
   // zoom pedido no hay imagen de sobra y se quedaba torcida. Se acerca lo justo (hasta zoomMax),
   // empezando un poco antes de llegar al borde y soltándolo despacio.
   const base = tamanoEnLienzo(c, aspMedio, aspLienzo, 1);
-  const zoomMax = Math.max(zoom, op.zoomMax ?? Math.min(3, zoom * 1.6));
+  // Zoom siempre el mismo (el que se pide): solo acerca más si se pide zoomMax a propósito.
+  const zoomMax = Math.max(zoom, op.zoomMax ?? zoom);
   const giradas = pts.map((p, i) => puntoGirado(c, ux[i], uy[i]));
   const hace = giradas.map(([a, b]) => {
     const nec = (u, k0) => 1 / Math.max(1e-3, 1 - 2 * Math.abs(u - 0.5)) / k0;

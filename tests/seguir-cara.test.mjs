@@ -38,7 +38,7 @@ test('cara cerca del borde: acerca lo justo para que quede en el centro', () => 
   const c = { id: 'a', in: 0, dur: 4, start: 0 };
   // La cara va del centro a 0,2 (borde) y vuelve.
   const u = (t) => (t < 1 || t > 3 ? 0.5 : 0.2);
-  const r = clavesSeguirCara(c, tray(17, (i, t) => ({ t, cx: u(t), cy: 0.5, w: 0.1, h: 0.06 })), { zoom: 1.6, suavidad: 0 }, V);
+  const r = clavesSeguirCara(c, tray(17, (i, t) => ({ t, cx: u(t), cy: 0.5, w: 0.1, h: 0.06 })), { zoom: 1.6, zoomMax: 2.56, suavidad: 0 }, V);
   // En 0,2 hace falta zoom 1 / (1 - 2 · 0,3) = 2,5: la cara cae en el centro.
   const e = valorEn(r, 'escala', 2);
   assert.ok(e >= 2.5 - 1e-3 && e <= 2.56 + 1e-3, `escala ${e}`);
@@ -98,4 +98,13 @@ test('quitar el seguimiento devuelve el encuadre de antes', () => {
   // Volver a seguir conserva el encuadre original.
   const r2 = clavesSeguirCara(r, tray(9, (i, t) => ({ t, cx: 0.5, cy: 0.5, w: 0.2, h: 0.1 })), { zoom: 2 }, V);
   assert.deepEqual(quitarSeguirCara(r2), c);
+});
+
+test('por defecto el zoom es siempre el mismo, aunque la cara vaya al borde', () => {
+  const c = { id: 'a', in: 0, dur: 4, start: 0 };
+  const u = (t) => (t < 1 || t > 3 ? 0.5 : 0.2);
+  const r = clavesSeguirCara(c, tray(17, (i, t) => ({ t, cx: u(t), cy: 0.5, w: 0.1, h: 0.06 })), { zoom: 1.6, suavidad: 0 }, V);
+  assert.equal(r.escala, 1.6);
+  assert.equal(r.claves.escala, undefined);
+  for (const k of r.claves.x) assert.ok(Math.abs(k.v) <= 0.3 + 1e-9);
 });
