@@ -298,6 +298,35 @@ export function construirGrafo(proyecto, op = {}) {
         const ex = expresionClave(c, 'x', 0);
         const ey = expresionClave(c, 'y', 0);
         const [sc, bg] = [`kc${k++}`, `kb${k++}`];
+        if (c.claves?.escala?.length > 1) {
+          // Zoom animado: overlay no admite que el tamaño cambie a mitad (se quedaba con el del
+          // primer fotograma y la posición se iba). Se recorta en cada fotograma la parte del bruto
+          // que se ve (perspective, mismo tamaño siempre) y se lleva al lienzo: mismo encuadre que
+          // escalar y colocar. `t` = in / fps (tras fps, los fotogramas van seguidos desde 0).
+          const Sw = par(g.ancho * cubrir0);
+          const Sh = par(g.alto * cubrir0);
+          const T = (e) => e.replace(/\bt\b/g, `(in/${fps})`);
+          const [e, X, Y] = [T(esc), T(ex), T(ey)];
+          const L = `((${Sw}*(${e})-${W})/2-(${X})*${W})/(${e})`;
+          const A = `((${Sh}*(${e})-${H})/2-(${Y})*${H})/(${e})`;
+          const R = `(${L}+${W}/(${e}))`;
+          const B = `(${A}+${H}/(${e}))`;
+          filtros.push(
+            `[${i}:v]` +
+              [pre, remapeo, `fps=${fps}`, look, ...filtrosColor(c.color), ...filtrosGiro(c),
+                `scale=${Sw}:${Sh}:flags=bicubic`,
+                `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame`,
+                `scale=${W}:${H}:flags=bicubic`,
+                `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
+          );
+          filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
+          filtros.push(
+            `[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`,
+          );
+          segs.push(et);
+          tf = fFin;
+          continue;
+        }
         filtros.push(
           `[${i}:v]` +
             [pre, remapeo, `fps=${fps}`, look, ...filtrosColor(c.color), ...filtrosGiro(c),

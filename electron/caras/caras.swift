@@ -44,9 +44,14 @@ let f = { (v: CGFloat) in String(format: "%.5f", Double(v)) }
 for ruta in CommandLine.arguments.dropFirst() {
   let url = URL(fileURLWithPath: ruta)
   var mejor = Cara(n: 0, area: 0, caja: nil)
-  for o in [CGImagePropertyOrientation.up, .left, .right] {
-    let r = detectar(url, o)
-    if r.area > mejor.area { mejor = r }
+  // Primero la imagen derecha: si ahí hay cara, esa vale (girada, Vision a veces «ve» la misma
+  // cara de lado con una caja mal puesta y ganaba por área). Solo si no, se prueba de lado.
+  mejor = detectar(url, .up)
+  if mejor.n == 0 {
+    for o in [CGImagePropertyOrientation.left, .right] {
+      let r = detectar(url, o)
+      if r.area > mejor.area { mejor = r }
+    }
   }
   var linea = "{\"n\":\(mejor.n),\"area\":\(String(format: "%.5f", mejor.area))"
   if let c = mejor.caja {
