@@ -1,6 +1,6 @@
 // Pestaña Color: corrección a mano de cada clip (encima del look) y «Aplicar a todo el vídeo».
 import { useState } from 'react';
-import { COLOR_NEUTRO, colorNeutro, fin, valoresFeColor } from '../../shared/modelo.mjs';
+import { COLOR_NEUTRO, colorNeutro, fin, fuenteEn, valoresFeColor } from '../../shared/modelo.mjs';
 import { colorATodo, ponerColor } from '../acciones';
 import { ajustar, useEstado, useReloj } from '../estado';
 import type { Clip, ColorManual, Proyecto } from '../tipos';
@@ -65,7 +65,7 @@ export function PanelColor() {
       <div className="dato">
         <b>{medio?.nombre}</b> {nSel > 1 ? <span className="tenue">· y {nSel - 1} clips más seleccionados</span> : !elegido ? <span className="tenue">· el del cabezal</span> : null}
       </div>
-      {medio?.tipo === 'video' && <SelectorLook ids={new Set(nSel ? seleccion : [clip.id])} look={clip.look ?? null} medioId={clip.medio} />}
+      {medio?.tipo === 'video' && <SelectorLook ids={new Set(nSel ? seleccion : [clip.id])} look={clip.look ?? null} medioId={clip.medio} t={fuenteEn(clip, clip.dur / 2)} rot={clip.rot || 0} />}
       <h4>A mano</h4>
       {CONTROLES.map((d) => (
         <label className="campo" key={d.k}>

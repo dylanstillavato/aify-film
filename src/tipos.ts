@@ -140,6 +140,7 @@ export interface EstiloTexto {
 export interface Plantilla {
   id: string;
   nombre: string;
+  tipo?: 'plantilla' | 'estilo'; // 'estilo' = solo un estilo de subtítulos (va abajo, no en la lista de plantillas)
   destinoLinea: string | null;
   formato: Formato;
   look: string | null;
@@ -207,7 +208,7 @@ declare global {
       rellenarTexto(m: Medio, desde: number, hasta: number): Promise<Palabra[]>;
       brollIA(datos: { candidatos: { id: string; medio: Medio; rot: number }[]; frases: string; duracion: number; formato: string }): Promise<{ planos?: Record<string, string>; brolls?: { plano: string; en: number; dur: number; desde?: number; por?: string }[] }>;
       alProgresoTexto(fn: (d: { clave: string; pct: number }) => void): () => void;
-      looks(): Promise<{ nombre: string; ruta: string }[]>;
+      looks(): Promise<{ nombre: string; ruta: string; nota?: string }[]>;
       elegirLook(): Promise<string | null>;
       proxyLook(id: string, m: Medio, look: string): Promise<boolean>;
       sonidos(): Promise<{ nombre: string; archivos: { nombre: string; ruta: string; url: string }[] }[]>;
@@ -243,6 +244,7 @@ declare global {
       priorizar(clave: string): Promise<void>;
       silueta(medio: Medio, rot: number): Promise<{ url: string; w: number; h: number; fps: number; n: number } | null>;
       fotograma(medio: Medio, t: number): Promise<string | null>;
+      fotogramaLook(medio: Medio, t: number, look: string | null): Promise<string | null>;
       caras(lista: { medio: Medio; in: number; dur: number }[]): Promise<({ fotos: number; conCara: number; area: number; max: number } | null)[]>;
       /** Dónde está la cara mayor en el tramo (rectángulo, no quién es), unas 4 veces por segundo. */
       trayectoriaCara(medio: Medio, desde: number, dur: number): Promise<({ t: number; cx: number; cy: number; w: number; h: number } | null)[] | null>;

@@ -15,7 +15,7 @@ import * as byteplus from './byteplus.mjs';
 import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
-import { analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, tiraBroll } from './medios.mjs';
+import { analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
@@ -569,7 +569,14 @@ ipcMain.handle('texto:transcribir', async (_e, medio) => {
 
 // ── Fase 3: color y sonidos ───────────────────────────────────────
 const LOOKS = path.join(BOVEDA, 'resources/looks');
+// Los looks que se enseñan en Color: los de resources/film/looks.json (los que más usas), si existe.
+const LOOKS_ELEGIDOS = path.join(BOVEDA, 'resources/film/looks.json');
 ipcMain.handle('looks:listar', async () => {
+  try {
+    const elegidos = JSON.parse(fs.readFileSync(LOOKS_ELEGIDOS, 'utf8'));
+    const ok = (elegidos.looks || []).map((l) => ({ nombre: l.nombre, ruta: path.isAbsolute(l.archivo) ? l.archivo : path.join(LOOKS, l.archivo), nota: l.nota || '' }));
+    if (ok.length) return ok.filter((l) => fs.existsSync(l.ruta));
+  } catch {}
   if (!fs.existsSync(LOOKS)) return [];
   return fs
     .readdirSync(LOOKS)
@@ -932,6 +939,10 @@ ipcMain.handle('ordenar:frases', async (_e, rutas) => frasesGuardadas(rutas));
 ipcMain.handle('medios:silueta', async (_e, medio, rot) => {
   const r = await siluetaPersona(medio, rot).catch(() => null);
   return r ? { url: servidor.url(r.ruta), w: r.w, h: r.h, fps: r.fps, n: r.n } : null;
+});
+ipcMain.handle('medios:fotogramaLook', async (_e, medio, t, look) => {
+  const r = await fotogramaConLook(medio, t, look, look ? leerLook(look) : null).catch(() => null);
+  return r ? servidor.url(r) : null;
 });
 ipcMain.handle('medios:fotograma', async (_e, medio, t) => {
   const r = await fotograma(medio, t).catch(() => null);

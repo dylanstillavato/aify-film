@@ -242,42 +242,62 @@ function EstiloDeTexto({ clip, rol }: { clip: Clip; rol: 'subtitulo' | 'titulo' 
   );
 }
 
-let looksCache: { nombre: string; ruta: string }[] | null = null;
+let looksCache: { nombre: string; ruta: string; nota?: string }[] | null = null;
 
-export function SelectorLook({ ids, look, medioId }: { ids: Set<string>; look: string | null; medioId: string }) {
+/** Un look con su vista previa: el fotograma del medio del clip con ese color. */
+function MuestraLook({ medioId, t, rot = 0, ruta, nombre, nota, activo, alPulsar }: { medioId: string; t: number; rot?: number; ruta: string | null; nombre: string; nota?: string; activo: boolean; alPulsar: () => void }) {
+  const medio = useEstado((e) => e.proyecto.medios[medioId]);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setUrl(null);
+    if (medio) window.film2.fotogramaLook(medio, t, ruta).then((u) => vivo && setUrl(u));
+    return () => {
+      vivo = false;
+    };
+  }, [medio?.clave, t, ruta]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <button className={`muestra-look${activo ? ' activa' : ''}`} onClick={alPulsar} title={nota || nombre}>
+      <span className="muestra-look-img">{url ? <img src={url} alt="" style={rot % 180 ? { position: 'absolute', width: '177.78%', height: '56.25%', transform: `rotate(${rot}deg)` } : rot ? { transform: `rotate(${rot}deg)` } : undefined} /> : <span className="tenue mini">…</span>}</span>
+      <span className="muestra-look-nombre">{nombre}</span>
+    </button>
+  );
+}
+
+export function SelectorLook({ ids, look, medioId, t = 0, rot = 0 }: { ids: Set<string>; look: string | null; medioId: string; t?: number; rot?: number }) {
   const [looks, setLooks] = useState(looksCache || []);
   const st = useMedios()[medioId];
   useEffect(() => {
     if (!looksCache) window.film2.looks().then((l) => setLooks((looksCache = l)));
   }, []);
-  const opciones = look && !looks.some((l) => l.ruta === look) ? [...looks, { nombre: look.split('/').pop()!, ruta: look }] : looks;
+  const ajeno = look && !looks.some((l) => l.ruta === look) ? { nombre: look.split('/').pop()!.replace(/\.(cube|ffgraph)$/, ''), ruta: look } : null;
   const pct = look ? st?.lookPct?.[look] : undefined;
+  const tq = Math.round(t * 10) / 10;
   return (
     <>
       <h4>Color</h4>
-      <label className="campo campo-texto">
-        <span>Look</span>
-        <select
-          value={look || ''}
-          onChange={async (e) => {
-            let v: string | null = e.target.value || null;
-            if (v === '__elegir') v = await window.film2.elegirLook();
-            if (v !== '__elegir') ponerLook(ids, v);
+      <div className="rejilla-looks">
+        <MuestraLook medioId={medioId} t={tq} rot={rot} ruta={null} nombre="Sin color" activo={!look} alPulsar={() => ponerLook(ids, null)} />
+        {looks.map((l) => (
+          <MuestraLook key={l.ruta} medioId={medioId} t={tq} ruta={l.ruta} nombre={l.nombre} nota={l.nota} activo={look === l.ruta} alPulsar={() => ponerLook(ids, l.ruta)} />
+        ))}
+        {ajeno && <MuestraLook medioId={medioId} t={tq} rot={rot} ruta={ajeno.ruta} nombre={ajeno.nombre} activo alPulsar={() => {}} />}
+      </div>
+      {look && !st?.lookUrl?.[look] && <div className="tenue mini">Preparando la vista previa con color{pct ? ` ${Math.round(pct * 100)}%` : '…'}</div>}
+      <div className="fila-botones">
+        <button className="boton-sec" onClick={() => ponerLook('todos', look)}>
+          Aplicar a todos los clips de vídeo
+        </button>
+        <button
+          className="boton-sec"
+          onClick={async () => {
+            const v = await window.film2.elegirLook();
+            if (v) ponerLook(ids, v);
           }}
         >
-          <option value="">Sin color</option>
-          {opciones.map((l) => (
-            <option key={l.ruta} value={l.ruta}>
-              {l.nombre}
-            </option>
-          ))}
-          <option value="__elegir">Elegir archivo (.cube / .ffgraph)…</option>
-        </select>
-      </label>
-      {look && !st?.lookUrl?.[look] && <div className="tenue mini">Preparando la vista previa con color{pct ? ` ${Math.round(pct * 100)}%` : '…'}</div>}
-      <button className="boton-sec" onClick={() => ponerLook('todos', look)}>
-        Aplicar a todos los clips de vídeo
-      </button>
+          Otro archivo…
+        </button>
+      </div>
     </>
   );
 }
