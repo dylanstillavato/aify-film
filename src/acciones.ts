@@ -1,6 +1,6 @@
 import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, esConstante, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
-import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
+import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad } from './tipos';
 import { COLOR_NEUTRO } from '../shared/modelo.mjs';
@@ -546,7 +546,8 @@ export async function rellenarHuecos(rangos?: [number, number][]) {
  * subtítulos llevan su propio estilo y el resto del vídeo sigue como estaba.
  */
 export async function subtitulosConEstilo(pl: Plantilla, todo = false) {
-  const { modo, palabras, notas: _n, ...sub } = pl.subtitulos;
+  const { modo, palabras, notas: _n, ...resto } = pl.subtitulos;
+  const sub = { ...resto, sonidos: false }; // los textos van sin sonidos (la música y los SFX no son cosa de la plantilla)
   const rangos = todo ? undefined : rangosSeleccion();
   const global = todo || !rangos;
   if (global) cambiar((p) => ({ ...p, estilos: { ...p.estilos, subtitulo: sub as EstiloTexto }, clips: p.clips.map((c) => (c.estilo ? { ...c, estilo: undefined } : c)) }));
@@ -981,16 +982,22 @@ export function ponerLook(ids: Set<string> | 'todos', look: string | null) {
 }
 
 // ── Fase 5: plantillas ───────────────────────────────────────────
-export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
-  const { modo, palabras } = pl.subtitulos;
-  cambiar((p) => conPlantilla(p, pl, reglasGlobales) as Proyecto);
-  pedirProxiesDeColor(proy());
-  ponerMusicaDePlantilla(pl);
-  // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
-  const p = proy();
-  if (p.clips.some((c) => c.pista === pistaDe(p, 'subtitulo')?.id)) generarSubtitulos(modo, palabras || 3);
-  // Zoom con la cara siempre en el centro: solo en los clips con alguien a cámara (el b-roll sin caras no se toca).
+/**
+ * Una plantilla solo cambia el TEXTO: estilo de subtítulos y títulos, y pone los subtítulos con
+ * ese estilo en todo el vídeo (los crea si no hay). No toca música, sonidos, color ni formato.
+ * La de «sigue la cara» además encuadra con la cara en el centro.
+ */
+export async function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
+  const { modo, palabras, notas: _n, ...sub } = pl.subtitulos;
+  cambiar((p) => ({
+    ...p,
+    plantilla: pl.id,
+    reglasIA: [...reglasGlobales, ...(pl.reglasIA || [])],
+    modoSubtitulos: { modo, palabras: palabras || 3 },
+    estilos: { ...p.estilos, subtitulo: { ...sub, sonidos: false } as EstiloTexto, titulo: pl.hook || p.estilos.titulo },
+  }));
   if (pl.seguirCara) void seguirCara(null, { zoom: pl.seguirCara.zoom, suavidad: pl.seguirCara.suavidad });
+  return subtitulosConEstilo(pl, true);
 }
 
 // ── Seguir la cara (auto-reframe) ────────────────────────────────
@@ -1894,25 +1901,6 @@ export function colorATodo(id: string) {
   }));
   if (o.look) pedirProxiesDeColor(proy());
   return n;
-}
-
-/** Música de la plantilla: si el montaje aún no tiene música, la pone en su pista como en la plantilla. */
-async function ponerMusicaDePlantilla(pl: Plantilla) {
-  const p0 = proy();
-  const pista = p0.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica');
-  if (!pl.musica || !pista || p0.clips.some((c) => c.pista === pista.id) || !p0.clips.length) return;
-  const [id] = await importar([pl.musica]).catch(() => [] as string[]);
-  if (!id) return;
-  const o = pl.musicaOp || { volumen: 0.2, desde: 0, entra: 0 };
-  cambiar((p) => {
-    const m = p.medios[id];
-    const total = duracionProyecto(p);
-    const start = Math.min(o.entra || 0, Math.max(0, total - 1));
-    const dur = Math.min(total - start, (m?.duracion ?? total) - (o.desde || 0));
-    if (!m || dur <= 0.1 || p.clips.some((c) => c.pista === pista.id)) return p;
-    const clip: Clip = { id: nuevoId('c'), medio: id, pista: pista.id, start, in: o.desde || 0, dur, volumen: o.volumen, fundidoEntra: o.fundidoEntra || undefined, fundidoSale: o.fundidoSale || undefined };
-    return { ...p, clips: [...p.clips, clip] };
-  });
 }
 
 /** Guarda el estilo de este montaje (subtítulos, gancho, look, SFX por momento, ducking y música) en una plantilla. */
