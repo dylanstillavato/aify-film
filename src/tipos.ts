@@ -58,6 +58,7 @@ export interface Clip {
   claves?: Partial<Record<PropAnimable, Clave[]>>; // keyframes, con t = segundo del BRUTO
   velocidad?: Velocidad; // rampa (misma duración y mismo tramo del bruto) o constante (lee in .. in + dur·factor)
   color?: ColorManual; // corrección de color a mano (encima del look)
+  seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
 }
 
 export interface ColorManual {
@@ -150,6 +151,7 @@ export interface Plantilla {
   musicaOp?: { volumen: number; desde: number; entra: number; fundidoEntra?: number | null; fundidoSale?: number | null }; // cómo va la música
   sfxMomentos?: Proyecto['sfx']; // qué suena en cada momento (SFX del vídeo)
   ducking?: boolean;
+  seguirCara?: { zoom: number; suavidad?: number }; // zoom con la cara siempre en el centro en los clips con alguien a cámara
 }
 
 export interface Palabra {
@@ -242,6 +244,8 @@ declare global {
       silueta(medio: Medio, rot: number): Promise<{ url: string; w: number; h: number; fps: number; n: number } | null>;
       fotograma(medio: Medio, t: number): Promise<string | null>;
       caras(lista: { medio: Medio; in: number; dur: number }[]): Promise<({ fotos: number; conCara: number; area: number; max: number } | null)[]>;
+      /** Dónde está la cara mayor en el tramo (rectángulo, no quién es), unas 4 veces por segundo. */
+      trayectoriaCara(medio: Medio, desde: number, dur: number): Promise<({ t: number; cx: number; cy: number; w: number; h: number } | null)[] | null>;
       alProgresoCaras(fn: (d: { hecho: number; total: number }) => void): () => void;
       frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;
       proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;

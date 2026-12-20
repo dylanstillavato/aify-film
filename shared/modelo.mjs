@@ -643,6 +643,137 @@ export function quitarClave(c, prop, fuente) {
   return { ...c, claves: Object.keys(claves).length ? claves : undefined };
 }
 
+// ── Seguir la cara (auto-reframe) ─────────────────────────────────────
+// Solo se usa DÓNDE hay una cara (el rectángulo de Vision), nunca quién es.
+
+/** Pasa un punto (u, v) del bruto derecho (fracción, origen arriba izq.) a como se ve con el giro y los volteos del clip (como filtrosGiro: primero el giro, luego los volteos). */
+export function puntoGirado(c, u, v) {
+  const r = (((c?.rot ?? 0) % 360) + 360) % 360;
+  let [a, b] = r === 90 ? [1 - v, u] : r === 180 ? [1 - u, 1 - v] : r === 270 ? [v, 1 - u] : [u, v];
+  if (c?.espejoH) a = 1 - a;
+  if (c?.espejoV) b = 1 - b;
+  return [a, b];
+}
+
+/**
+ * Cuánto mide la imagen del clip (ya girada) en anchos y altos del lienzo a una escala dada:
+ * llena el lienzo (cover) y luego se aplica la escala, como en la exportación y la vista previa.
+ * `aspMedio` = ancho/alto del bruto derecho; `aspLienzo` = W/H del proyecto.
+ */
+export function tamanoEnLienzo(c, aspMedio, aspLienzo, escala) {
+  const r = (((c?.rot ?? 0) % 360) + 360) % 360;
+  const a = r === 90 || r === 270 ? 1 / aspMedio : aspMedio;
+  return { kx: escala * Math.max(1, a / aspLienzo), ky: escala * Math.max(1, aspLienzo / a) };
+}
+
+/** x (o y) del clip para que el punto `u` de la imagen quede en el centro, sin enseñar nada fuera de la imagen. */
+function centrar(u, k) {
+  const lim = Math.max(0, (k - 1) / 2);
+  return Math.max(-lim, Math.min(lim, -(u - 0.5) * k));
+}
+
+/**
+ * Keyframes para que la cara siga en el centro del encuadre con zoom (como un auto-reframe).
+ * `muestras` = [{ t (segundo del bruto), cx, cy, w, h } | null] (fracción del bruto derecho).
+ * `op` = { zoom (escala), suavidad 0-1 }. `aspectos` = { medio: ancho/alto, lienzo: W/H }.
+ * Devuelve el clip con escala = zoom y claves de x e y, o null si casi nunca hay cara (b-roll).
+ */
+export function clavesSeguirCara(c, muestras, op = {}, aspectos = {}) {
+  const zoom = Math.max(1, op.zoom ?? 1.6);
+  const suavidad = Math.max(0, Math.min(1, op.suavidad ?? 0.6));
+  const aspMedio = aspectos.medio || 9 / 16;
+  const aspLienzo = aspectos.lienzo || 9 / 16;
+  // Caras demasiado pequeñas (gente al fondo) no cuentan.
+  const vale = (m) => m && Number.isFinite(m.cx) && Number.isFinite(m.cy) && (m.w ?? 1) * (m.h ?? 1) >= 0.0015;
+  const ms = (muestras || []).filter((m) => m && Number.isFinite(m.t)).sort((a, b) => a.t - b.t);
+  const todas = (muestras || []).filter((m) => m === null || Number.isFinite(m?.t));
+  const conCara = ms.filter(vale);
+  if (!conCara.length || conCara.length < Math.max(1, 0.3 * todas.length)) return null;
+  // Huecos: se mantiene la última cara vista (y antes de la primera, la primera).
+  let ultima = conCara[0];
+  const pts = ms.map((m) => {
+    if (vale(m)) ultima = m;
+    return { t: m.t, cx: ultima.cx, cy: ultima.cy };
+  });
+  // Mediana de 3 contra saltos sueltos (otra cara un instante), luego recta local con pesos
+  // gaussianos (sin retraso, y en los bordes no se queda atrás si la cara se va moviendo).
+  const med3 = (arr, k) => arr.map((_, i) => [arr[Math.max(0, i - 1)][k], arr[i][k], arr[Math.min(arr.length - 1, i + 1)][k]].sort((a, b) => a - b)[1]);
+  const mx = med3(pts, 'cx');
+  const my = med3(pts, 'cy');
+  const sigma = 0.15 + suavidad * 1.1; // s
+  const liso = (vals) =>
+    pts.map((p) => {
+      let [sw, st, sv, stt, stv] = [0, 0, 0, 0, 0];
+      for (let j = 0; j < pts.length; j++) {
+        const d = pts[j].t - p.t;
+        if (Math.abs(d) > 3 * sigma) continue;
+        const g = Math.exp((-d * d) / (2 * sigma * sigma));
+        sw += g;
+        st += g * d;
+        sv += g * vals[j];
+        stt += g * d * d;
+        stv += g * d * vals[j];
+      }
+      const den = sw * stt - st * st;
+      const v = den > 1e-9 ? (stt * sv - st * stv) / den : sv / sw;
+      return Math.max(0, Math.min(1, v));
+    });
+  const ux = liso(mx);
+  const uy = liso(my);
+  const { kx, ky } = tamanoEnLienzo(c, aspMedio, aspLienzo, zoom);
+  const xy = pts.map((p, i) => {
+    const [a, b] = puntoGirado(c, ux[i], uy[i]);
+    return { t: p.t, x: centrar(a, kx), y: centrar(b, ky) };
+  });
+  // Tramo del bruto que usa el clip: claves de borde a borde, una cada ~0,3-0,5 s.
+  const t0 = c.in;
+  const t1 = fuenteEn(c, c.dur);
+  const en = (t, k) => {
+    if (t <= xy[0].t) return xy[0][k];
+    for (let i = 0; i < xy.length - 1; i++) {
+      if (t <= xy[i + 1].t) return xy[i][k] + ((xy[i + 1][k] - xy[i][k]) * (t - xy[i].t)) / Math.max(1e-6, xy[i + 1].t - xy[i].t);
+    }
+    return xy[xy.length - 1][k];
+  };
+  const paso = 0.3 + 0.2 * suavidad;
+  const n = Math.max(1, Math.round((t1 - t0) / paso));
+  const r4 = (v) => Math.round(v * 1e4) / 1e4;
+  const claves = (k) => {
+    const ks = Array.from({ length: n + 1 }, (_, i) => ({ t: r4(t0 + ((t1 - t0) * i) / n), v: r4(en(t0 + ((t1 - t0) * i) / n, k)), curva: 'lineal' }));
+    // Fuera las intermedias que no aportan (la cara quieta no necesita claves).
+    const out = [ks[0]];
+    for (let i = 1; i < ks.length - 1; i++) {
+      const a = out[out.length - 1];
+      const b = ks[i + 1];
+      const pre = a.v + ((b.v - a.v) * (ks[i].t - a.t)) / Math.max(1e-6, b.t - a.t);
+      if (Math.abs(pre - ks[i].v) > 0.002) out.push(ks[i]);
+    }
+    if (ks.length > 1) out.push(ks[ks.length - 1]);
+    return out;
+  };
+  const kx2 = claves('x');
+  const ky2 = claves('y');
+  const { escala: _e, ...resto } = c.claves || {};
+  return {
+    ...c,
+    escala: zoom,
+    x: kx2[0].v,
+    y: ky2[0].v,
+    claves: { ...resto, x: kx2, y: ky2 },
+    seguirCara: { zoom, suavidad, antes: c.seguirCara?.antes ?? { escala: c.escala, x: c.x, y: c.y, claves: c.claves } },
+  };
+}
+
+/** Quita el seguimiento de la cara: el clip vuelve al encuadre que tenía antes. */
+export function quitarSeguirCara(c) {
+  if (!c.seguirCara) return c;
+  const { seguirCara, ...resto } = c;
+  const a = seguirCara.antes || {};
+  const out = { ...resto, escala: a.escala, x: a.x, y: a.y, claves: a.claves };
+  for (const k of ['escala', 'x', 'y', 'claves']) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
 /** Formas de las rampas: puntos (τ, w) con w=0 lento y w=1 rápido; entre puntos, curva suave. */
 export const RAMPAS = {
   rampa: { nombre: 'Rápido → lento → rápido', forma: [[0, 1], [0.1, 1], [0.25, 0], [0.75, 0], [0.9, 1], [1, 1]] },

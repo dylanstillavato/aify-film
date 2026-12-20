@@ -15,7 +15,7 @@ import * as byteplus from './byteplus.mjs';
 import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
-import { analizar, carasEnTramo, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, tiraBroll } from './medios.mjs';
+import { analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
@@ -947,6 +947,7 @@ ipcMain.handle('medios:caras', async (_e, lista) => {
     ),
   );
 });
+ipcMain.handle('medios:trayectoriaCara', async (_e, medio, desde, dur) => trayectoriaCara(medio, desde, dur).catch(() => null));
 ipcMain.handle('medios:priorizar', async (_e, clave) => priorizar(clave));
 ipcMain.handle('proyecto:leer', async (_e, ruta) => {
   const json = fs.readFileSync(ruta, 'utf8');

@@ -1,5 +1,5 @@
 import { TIPOS_GRAFICO } from './componentes/Graficos';
-import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, esConstante, finFuente, inTrasCorte, largoFuente } from '../shared/modelo.mjs';
+import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, esConstante, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { aFotograma, conPlantilla, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad } from './tipos';
@@ -976,6 +976,67 @@ export function aplicarPlantilla(pl: Plantilla, reglasGlobales: string[]) {
   // Si ya hay subtítulos, se rehacen con el modo de la plantilla.
   const p = proy();
   if (p.clips.some((c) => c.pista === pistaDe(p, 'subtitulo')?.id)) generarSubtitulos(modo, palabras || 3);
+  // Zoom con la cara siempre en el centro: solo en los clips con alguien a cámara (el b-roll sin caras no se toca).
+  if (pl.seguirCara) void seguirCara(null, { zoom: pl.seguirCara.zoom, suavidad: pl.seguirCara.suavidad });
+}
+
+// ── Seguir la cara (auto-reframe) ────────────────────────────────
+/**
+ * Zoom con la cara siempre en el centro: busca dónde está la cara en cada clip (solo el
+ * rectángulo, no quién es) y le pone keyframes de posición suaves. `ids` = los clips a seguir;
+ * null = los de la pista de vídeo principal. Los clips sin cara casi nunca se quedan como están.
+ * Un solo paso de deshacer.
+ */
+export async function seguirCara(
+  ids: string[] | null,
+  op: { zoom: number; suavidad?: number },
+  alProgreso?: (hecho: number, total: number) => void,
+) {
+  const p = proy();
+  const principal = pistaVideoPrincipal(p);
+  const elegidos = ids ? new Set(ids) : null;
+  const clips = p.clips.filter(
+    (c) => p.medios[c.medio]?.tipo === 'video' && pistaLibre(p, c) && tipoPista(p, c) === 'video' && (elegidos ? elegidos.has(c.id) : c.pista === principal?.id),
+  );
+  if (!clips.length) return { ok: false, motivo: 'No hay clips de vídeo para seguir la cara.' };
+  const { w, h } = FORMATOS[p.formato] || FORMATOS['9:16'];
+  const nuevos = new Map<string, Clip>();
+  for (const [i, c] of clips.entries()) {
+    alProgreso?.(i, clips.length);
+    const m = p.medios[c.medio];
+    // El tramo del bruto que usa el clip (con rampas, el mismo que sin ellas).
+    const desde = c.in;
+    const dur = Math.max(0.1, fuenteEn(c, c.dur) - c.in);
+    const muestras = await window.film2.trayectoriaCara(m, desde, dur);
+    if (!muestras) continue;
+    const r = clavesSeguirCara(c, muestras, { zoom: op.zoom, suavidad: op.suavidad ?? 0.6 }, { medio: m.ancho / m.alto, lienzo: w / h }) as Clip | null;
+    if (r) nuevos.set(c.id, r);
+  }
+  alProgreso?.(clips.length, clips.length);
+  if (!nuevos.size) return { ok: false, motivo: 'No he encontrado a nadie a cámara en esos clips.' };
+  // Se aplica sobre el proyecto de ahora (por si ha cambiado algo mientras se buscaban las caras).
+  cambiar((q) => ({
+    ...q,
+    clips: q.clips.map((c) => {
+      const n = nuevos.get(c.id);
+      return n && c.in === n.in && c.dur === n.dur ? { ...n, start: c.start, pista: c.pista } : c;
+    }),
+  }));
+  return { ok: true, n: nuevos.size, total: clips.length };
+}
+
+/** Quita el seguimiento de la cara de los clips seleccionados (vuelven a su encuadre de antes). */
+export function quitarSeguimientoCara(ids?: string[]) {
+  const sel = new Set(ids ?? est().seleccion);
+  cambiar((p) => {
+    let cambia = false;
+    const clips = p.clips.map((c) => {
+      if (!sel.has(c.id) || !c.seguirCara) return c;
+      cambia = true;
+      return quitarSeguirCara(c) as Clip;
+    });
+    return cambia ? { ...p, clips } : p;
+  });
 }
 
 // ── Orden de capas ───────────────────────────────────────────────
