@@ -137,6 +137,8 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
   const def = TIPOS_GRAFICO[g.tipo];
   const fuentesMac = useFuentesMac();
   const textoOscuro = g.tipo === 'comentario';
+  // Efectos sin letra ni sitio (cámara, glitch, película): solo fuerza y duración.
+  const sinSitio = ['zoomgolpe', 'temblor', 'latido', 'glitch', 'pelicula'].includes(g.tipo);
   const esObjeto = !!def.objeto;
   const conFondo = g.tipo === 'grafica' || g.tipo === 'comentario' || esObjeto;
   const conAcento = g.tipo === 'grafica' || g.tipo === 'titular' || g.tipo === 'etiqueta' || esObjeto;
@@ -145,9 +147,14 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
     <div className="editor-grafico">
       <h4 className="seccion-editor">{def.nombre}</h4>
       {def.campos.map(([k, n]) => (
-        <label key={k} className="campo campo-texto">
-          <span>{n}</span>
-          {k === 'texto' && g.tipo === 'comentario' ? (
+        <label key={k} className={k === 'fuerza' ? 'campo' : 'campo campo-texto'}>
+          <span>{k === 'fuerza' ? 'Fuerza' : n}</span>
+          {k === 'fuerza' ? (
+            <>
+              <input type="range" min={0.5} max={2} step={0.05} value={Number(String(g.datos[k] ?? '1').replace(',', '.')) || 1} onChange={(e) => editar({ datos: { [k]: e.target.value } })} />
+              <span className="valor">{Math.round((Number(String(g.datos[k] ?? '1').replace(',', '.')) || 1) * 100)}%</span>
+            </>
+          ) : k === 'texto' && g.tipo === 'comentario' ? (
             <textarea rows={3} value={g.datos[k] ?? ''} onChange={(e) => editar({ datos: { [k]: e.target.value } })} />
           ) : (
             <input value={g.datos[k] ?? ''} onChange={(e) => editar({ datos: { [k]: e.target.value } })} />
@@ -164,6 +171,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
           ))}
         </div>
       )}
+      {!sinSitio && (<>
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
         <option value="">La suya</option>
@@ -199,12 +207,14 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         </>
       )}
 
-      <h4 className="seccion-editor">Duración y sitio</h4>
+      </>)}
+      <h4 className="seccion-editor">{sinSitio ? 'Duración' : 'Duración y sitio'}</h4>
       <label className="campo">
         <span>Duración</span>
-        <input type="range" min={0.5} max={10} step={0.1} value={c.dur} onChange={(e) => moverClip({ dur: Number(e.target.value) })} />
-        <span className="valor">{c.dur.toFixed(1)} s</span>
+        <input type="range" min={sinSitio ? 0.1 : 0.5} max={Math.max(10, Math.ceil(c.dur))} step={0.05} value={c.dur} onChange={(e) => moverClip({ dur: Number(e.target.value) })} />
+        <span className="valor">{c.dur.toFixed(2)} s</span>
       </label>
+      {!sinSitio && (<>
       <label className="campo">
         <span>Tamaño</span>
         <input type="range" min={0.3} max={2.5} step={0.05} value={g.escala ?? 1} onChange={(e) => editar({ escala: Number(e.target.value) })} />
@@ -220,7 +230,8 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         <input type="range" min={-0.5} max={0.5} step={0.01} value={c.x ?? 0} onChange={(e) => moverClip({ x: Number(e.target.value) })} />
         <span className="valor">{Math.round((c.x ?? 0) * 100)}</span>
       </label>
-      <p className="ayuda">También lo puedes arrastrar en el visor, y estirar el clip en la línea de tiempo.</p>
+      </>)}
+      <p className="ayuda">{sinSitio ? 'Estira o acorta el clip en la línea de tiempo para que dure lo que quieras.' : 'También lo puedes arrastrar en el visor, y estirar el clip en la línea de tiempo.'}</p>
     </div>
   );
 }

@@ -436,13 +436,15 @@ async function siluetasExport(proyecto) {
  */
 function banderasCapas(proyecto) {
   const sub = proyecto.estilos?.subtitulo || {};
-  const hayGraficos = proyecto.clips.some((c) => c.grafico);
+  // Zoom de golpe, temblor y latido no pintan nada en la capa fotografiada (los hace ffmpeg).
+  const pinta = (c) => c.grafico && !['zoomgolpe', 'temblor', 'latido'].includes(c.grafico.tipo);
+  const hayGraficos = proyecto.clips.some(pinta);
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
   const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c));
   const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
   const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo || (c.texto && (c.escala ?? 1) !== 1)));
   // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
-  const delante = subDetras && proyecto.clips.some((c) => c.delante || c.grafico || c.diseno?.lineas?.some((l) => l.delante));
+  const delante = subDetras && proyecto.clips.some((c) => c.delante || pinta(c) || c.diseno?.lineas?.some((l) => l.delante));
   return { capas, subDetras, subNegativo, delante };
 }
 

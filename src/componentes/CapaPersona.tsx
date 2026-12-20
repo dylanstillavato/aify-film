@@ -196,8 +196,8 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
   }, [capas]);
   return (
     <>
-      <canvas ref={fondo} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 39, pointerEvents: 'none' }} />
-      <canvas ref={lienzo} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 41, pointerEvents: 'none' }} />
+      <canvas ref={fondo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 39, pointerEvents: 'none' }} />
+      <canvas ref={lienzo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 41, pointerEvents: 'none' }} />
     </>
   );
 }
@@ -249,5 +249,5 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
       vivo = false;
     };
   }, [capas]);
-  return <canvas ref={lienzo} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: z, pointerEvents: 'none' }} />;
+  return <canvas ref={lienzo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: z, pointerEvents: 'none' }} />;
 }

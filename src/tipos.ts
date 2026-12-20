@@ -285,6 +285,7 @@ export type TipoGrafico =
   | 'cifra' | 'contador' | 'grafica' | 'comentario' | 'etiqueta' | 'titular' // los primeros (ya no salen en el catálogo)
   | 'emoji'
   | 'flash' | 'flashpersona' | 'destello' | 'muro' | 'orbita' | 'tarjeta' | 'sello' // efectos de un clic
+  | 'glitch' | 'zoomgolpe' | 'temblor' | 'latido' | 'pelicula' // efectos de cámara y ambiente
   | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */

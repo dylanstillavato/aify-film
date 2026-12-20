@@ -1,34 +1,153 @@
-// Efectos de un clic: tarjetas para ponerlos y la ventana para elegir qué imágenes o vídeos salen.
-import { useState } from 'react';
+// Efectos de un clic: tarjetas por grupos con su miniatura animada y la ventana para elegir qué
+// imágenes o vídeos salen.
+import { useEffect, useState } from 'react';
 import { anadirGrafico } from '../acciones';
 import { almacen, useMedios } from '../estado';
-import type { TipoGrafico } from '../tipos';
-import { MEDIOS_EFECTO } from './Efectos';
+import type { Clip, TipoGrafico } from '../tipos';
+import { camaraEn } from '../../shared/efectos.mjs';
+import { Efecto, efectoPersona, esCamaraTipo, intensidadFlash, MEDIOS_EFECTO } from './Efectos';
+import { FiltroRgb, transformCamara } from './Camara';
+import { TIPOS_GRAFICO } from './Graficos';
+import { SeguirCaraEfecto } from './SeguirCaraEfecto';
 
-const LISTA: { tipo: TipoGrafico; nombre: string; ayuda: string }[] = [
-  { tipo: 'flash', nombre: 'Flash', ayuda: 'Fogonazo blanco' },
-  { tipo: 'flashpersona', nombre: 'Flash en la persona', ayuda: 'Fogonazo blanco solo sobre la persona' },
-  { tipo: 'destello', nombre: 'Destello de luz', ayuda: 'Luz cálida que cruza' },
-  { tipo: 'muro', nombre: 'Muro detrás', ayuda: '6 imágenes o vídeos detrás de la persona' },
-  { tipo: 'orbita', nombre: 'Órbita', ayuda: '5 tarjetas girando alrededor' },
-  { tipo: 'tarjeta', nombre: 'Tarjeta', ayuda: 'Una imagen o vídeo que entra' },
-  { tipo: 'sello', nombre: 'Sello de logo', ayuda: 'Círculo con tu logo' },
+type DefEfecto = { tipo: TipoGrafico; nombre: string; ayuda: string; quieto: number };
+/** Pocos y buenos, por para qué sirven. `quieto`: segundo que enseña la miniatura parada. */
+const GRUPOS: { nombre: string; ayuda: string; efectos: DefEfecto[] }[] = [
+  {
+    nombre: 'Transiciones',
+    ayuda: 'Ponlos justo en un corte.',
+    efectos: [
+      { tipo: 'flash', nombre: 'Flash', ayuda: 'Fogonazo blanco que se apaga', quieto: 0.06 },
+      { tipo: 'flashpersona', nombre: 'Flash en la persona', ayuda: 'El fogonazo solo sobre quien sale', quieto: 0.06 },
+      { tipo: 'glitch', nombre: 'Glitch', ayuda: 'Colores separados y saltos digitales', quieto: 0.07 },
+    ],
+  },
+  {
+    nombre: 'Énfasis',
+    ayuda: 'En la palabra clave: mueven el vídeo, no los textos.',
+    efectos: [
+      { tipo: 'zoomgolpe', nombre: 'Zoom de golpe', ayuda: 'Acerca al 112 % de un golpe y se queda', quieto: 0.6 },
+      { tipo: 'temblor', nombre: 'Temblor', ayuda: 'Sacudida de cámara que se apaga', quieto: 0.05 },
+      { tipo: 'latido', nombre: 'Latido', ayuda: 'Pulso rápido, para un golpe o un beat', quieto: 0.06 },
+    ],
+  },
+  {
+    nombre: 'Con tus imágenes',
+    ayuda: 'Te deja elegir qué imágenes o vídeos salen.',
+    efectos: [
+      { tipo: 'tarjeta', nombre: 'Tarjeta', ayuda: 'Una imagen o vídeo que entra girando', quieto: 1.2 },
+      { tipo: 'sello', nombre: 'Sello de logo', ayuda: 'Círculo con tu logo', quieto: 1.2 },
+      { tipo: 'muro', nombre: 'Muro detrás', ayuda: 'Seis imágenes detrás de la persona', quieto: 1.4 },
+      { tipo: 'orbita', nombre: 'Órbita', ayuda: 'Tarjetas girando alrededor de la persona', quieto: 1.4 },
+    ],
+  },
+  {
+    nombre: 'Ambiente',
+    ayuda: 'Para dar textura a un tramo o al vídeo entero.',
+    efectos: [
+      { tipo: 'destello', nombre: 'Fuga de luz', ayuda: 'Luz cálida que cruza la imagen', quieto: 0.6 },
+      { tipo: 'pelicula', nombre: 'Película', ayuda: 'Grano, viñeta y un leve parpadeo', quieto: 1 },
+    ],
+  },
 ];
+const LISTA = GRUPOS.flatMap((g) => g.efectos);
+
+const LADO = 132; // px de la miniatura (cuadrada)
+const MEDIOS_MUESTRA = { medios: [0, 1, 2, 3, 4, 5].map((i) => `muestra:${i}`).join(','), tipos: 'i,i,i,i,i,i' };
+
+/** Miniatura de un efecto sobre una escena de ejemplo; se anima al pasar el ratón. */
+function MuestraEfecto({ e, activa }: { e: DefEfecto; activa: boolean }) {
+  const def = TIPOS_GRAFICO[e.tipo];
+  const [t, setT] = useState(e.quieto);
+  useEffect(() => {
+    if (!activa) {
+      setT(e.quieto);
+      return;
+    }
+    let vivo = true;
+    const t0 = performance.now();
+    let ultimo = 0;
+    const paso = (ahora: number) => {
+      if (!vivo) return;
+      requestAnimationFrame(paso);
+      if (ahora - ultimo < 33) return;
+      ultimo = ahora;
+      setT(((ahora - t0) / 1000) % (def.dur + 0.5));
+    };
+    requestAnimationFrame(paso);
+    return () => {
+      vivo = false;
+    };
+  }, [activa, def.dur, e.quieto]);
+  const c: Clip = {
+    id: `muestra-${e.tipo}`,
+    medio: '',
+    pista: 'g',
+    start: 0,
+    in: 0,
+    dur: def.dur,
+    grafico: { tipo: e.tipo, datos: { ...def.datos, ...(MEDIOS_EFECTO[e.tipo] ? MEDIOS_MUESTRA : {}) }, y: def.y, escala: 1 },
+  };
+  const cam = esCamaraTipo(e.tipo) ? camaraEn([c], t) : { e: 1, x: 0, y: 0, rgb: 0 };
+  const flashPersona = e.tipo === 'flashpersona' ? intensidadFlash(t, def.dur) : 0;
+  const idRgb = `rgb-muestra-${e.tipo}`;
+  const persona = efectoPersona(c.grafico);
+  const dentro = t < def.dur;
+  return (
+    <div className="muestra-efecto" style={{ width: '100%', aspectRatio: '1' }}>
+      {cam.rgb !== 0 && <FiltroRgb id={idRgb} desplazamiento={cam.rgb * LADO} />}
+      <div className="escena" style={{ transform: transformCamara(cam) || undefined, filter: cam.rgb ? `url(#${idRgb})` : undefined }}>
+        <div className="escena-ventana" />
+        {persona && dentro && <Efecto c={c} local={t} ancho={LADO} capa="detras" fijo />}
+        <div className="escena-persona">
+          <div className="cabeza" />
+          <div className="cuerpo" />
+          {flashPersona > 0 && (
+            <>
+              <div className="cabeza blanco" style={{ opacity: flashPersona }} />
+              <div className="cuerpo blanco" style={{ opacity: flashPersona }} />
+            </>
+          )}
+        </div>
+      </div>
+      {dentro && !esCamaraTipo(e.tipo) && <Efecto c={c} local={t} ancho={LADO} capa={persona ? 'delante' : undefined} fijo />}
+      {dentro && e.tipo === 'glitch' && <Efecto c={c} local={t} ancho={LADO} fijo />}
+    </div>
+  );
+}
 
 export function EfectosGraficos() {
   const [eligiendo, setEligiendo] = useState<TipoGrafico | null>(null);
+  const [encima, setEncima] = useState<TipoGrafico | null>(null);
   return (
     <>
       <h4>Efectos</h4>
-      <p className="ayuda">Un clic y se pone en el cabezal. Los que llevan imágenes te dejan elegir cuáles.</p>
-      <div className="rejilla-efectos">
-        {LISTA.map((e) => (
-          <button key={e.tipo} className="boton" onClick={() => (MEDIOS_EFECTO[e.tipo] ? setEligiendo(e.tipo) : anadirGrafico(e.tipo))}>
-            <b>{e.nombre}</b>
-            <span>{e.ayuda}</span>
-          </button>
-        ))}
-      </div>
+      <p className="ayuda">Un clic y se pone en el cabezal; luego lo estiras o lo mueves en la línea de tiempo. Pasa el ratón por encima para verlo.</p>
+      <SeguirCaraEfecto />
+      {GRUPOS.map((g) => (
+        <div key={g.nombre} className="grupo-efectos">
+          <div className="grupo-efectos-titulo">
+            <b>{g.nombre}</b>
+            <span>{g.ayuda}</span>
+          </div>
+          <div className="rejilla-efectos">
+            {g.efectos.map((e) => (
+              <button
+                key={e.tipo}
+                className="tarjeta-efecto"
+                title={`Poner «${e.nombre}» en el cabezal`}
+                onPointerEnter={() => setEncima(e.tipo)}
+                onPointerLeave={() => setEncima((x) => (x === e.tipo ? null : x))}
+                onClick={() => (MEDIOS_EFECTO[e.tipo] ? setEligiendo(e.tipo) : anadirGrafico(e.tipo))}
+              >
+                <MuestraEfecto e={e} activa={encima === e.tipo} />
+                <b>{e.nombre}</b>
+                <span>{e.ayuda}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
       {eligiendo && <ElegirMedios tipo={eligiendo} cerrar={() => setEligiendo(null)} />}
     </>
   );

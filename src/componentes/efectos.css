@@ -91,21 +91,152 @@
   text-overflow: ellipsis;
   text-align: left;
 }
+/* Panel de efectos: grupos y tarjetas con miniatura */
+.grupo-efectos {
+  margin: 10px 0 14px;
+}
+.grupo-efectos-titulo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.grupo-efectos-titulo b {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.grupo-efectos-titulo span {
+  font-size: 11px;
+  opacity: 0.6;
+}
 .rejilla-efectos {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
-.rejilla-efectos button {
+.tarjeta-efecto {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   text-align: left;
-  padding: 10px;
+  padding: 5px 5px 8px;
   border-radius: 10px;
+  background: transparent;
+  border: 1px solid var(--linea, #2a2a2e);
+  color: inherit;
+  cursor: pointer;
 }
-.rejilla-efectos button b {
-  display: block;
+.tarjeta-efecto:hover {
+  border-color: #6c5ce7;
+}
+.tarjeta-efecto > b {
   font-size: 13px;
+  padding: 2px 3px 0;
 }
-.rejilla-efectos button span {
+.tarjeta-efecto > span {
   font-size: 11px;
   opacity: 0.7;
+  padding: 0 3px;
+  line-height: 1.3;
+}
+.muestra-efecto {
+  position: relative;
+  overflow: hidden;
+  border-radius: 7px;
+  background: #000;
+}
+/* Escena de ejemplo: una habitación y una persona en silueta */
+.muestra-efecto .escena {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #5b6b7d 0%, #8a8f8a 55%, #6d5a4a 56%, #4a3b30 100%);
+}
+.muestra-efecto .escena-ventana {
+  position: absolute;
+  left: 10%;
+  top: 12%;
+  width: 26%;
+  height: 34%;
+  background: linear-gradient(160deg, #ffe7b0, #f6b46b);
+  box-shadow: inset 0 0 0 3px #3d3a36;
+}
+.muestra-efecto .escena-persona {
+  position: absolute;
+  inset: 0;
+}
+.muestra-efecto .cabeza,
+.muestra-efecto .cuerpo {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #2b2522;
+}
+.muestra-efecto .cabeza {
+  top: 30%;
+  width: 22%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.muestra-efecto .cuerpo {
+  top: 52%;
+  width: 52%;
+  height: 60%;
+  border-radius: 40% 40% 0 0;
+}
+.muestra-efecto .blanco {
+  background: #fff;
+}
+.efecto-franja {
+  position: absolute;
+}
+
+/* Seguir la cara (grupo Encuadre) */
+.seguir-cara-efecto {
+  border: 1px solid var(--linea, #2a2a2e);
+  border-radius: 10px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.seguir-cara-cabecera {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.seguir-cara-cabecera b {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+.seguir-cara-cabecera span {
+  font-size: 11px;
+  opacity: 0.7;
+  line-height: 1.3;
+}
+.muestra-efecto .marco-cara {
+  position: absolute;
+  left: 50%;
+  top: 41%;
+  width: 34%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid #ffd84d;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.seguir-cara-progreso {
+  height: 4px;
+  border-radius: 2px;
+  background: #ffffff18;
+  overflow: hidden;
+}
+.seguir-cara-progreso i {
+  display: block;
+  height: 100%;
+  background: #6c5ce7;
+  transition: width 0.2s;
 }

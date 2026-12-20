@@ -2,7 +2,7 @@ import { ajustar, almacen } from '../estado';
 import { EditorBloque, EditorEfecto, efectoEnTodos, EntradaSalida } from './EditorBloque';
 import { EditorGrafico } from './PanelGraficos';
 import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FORMATOS, timecode, esConstante, factorConstante, finFuente, largoFuente, limitarFactor, FACTOR_MIN, FACTOR_MAX } from '../../shared/modelo.mjs';
-import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave, seguirCara, seguirCaraEnTodos, quitarSeguimientoCara } from '../acciones';
+import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
 import { EditorEstilo } from './PanelPlantilla';
@@ -110,7 +110,7 @@ export function Inspector() {
               <span className="tenue mini">{clip.rot ? `${clip.rot}°` : ''}</span>
             </div>
             <Encuadre clip={clip} />
-            {medio.tipo === 'video' && <SeguirCara clip={clip} seleccion={seleccion} />}
+            {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && <Velocidad clip={clip} video />}
             <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
           </>
@@ -357,60 +357,6 @@ function Encuadre({ clip }: { clip: Clip }) {
             ? 'Con keyframes, lo que cambies (aquí o arrastrando en el visor) se guarda en el cabezal. Entre uno y otro, el movimiento va suave.'
             : 'Para animar: pon el cabezal, pulsa ◆, muévete a otro momento y cambia el zoom o la posición. Doble clic en un deslizador lo devuelve a su valor inicial.'}
       </p>
-    </>
-  );
-}
-
-/** Seguir la cara: zoom con la cara siempre en el centro (keyframes de posición suaves). Solo mira dónde hay una cara, no quién es. */
-function SeguirCara({ clip, seleccion }: { clip: Clip; seleccion: string[] }) {
-  const [zoom, setZoom] = useState(clip.seguirCara?.zoom ?? 1.6);
-  const [suavidad, setSuavidad] = useState(clip.seguirCara?.suavidad ?? 0.6);
-  const [ocupado, setOcupado] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
-  useEffect(() => {
-    setZoom(clip.seguirCara?.zoom ?? 1.6);
-    setSuavidad(clip.seguirCara?.suavidad ?? 0.6);
-    setAviso(null);
-  }, [clip.id]);
-  const seguir = async () => {
-    setOcupado('Buscando la cara…');
-    setAviso(null);
-    try {
-      const r = await seguirCara(seleccion, { zoom, suavidad }, (hecho, total) => setOcupado(`Buscando la cara… ${hecho}/${total}`));
-      setAviso(r.ok ? (r.n === r.total ? null : `Hecho en ${r.n} de ${r.total} clips: en el resto no sale nadie a cámara.`) : r.motivo || null);
-    } finally {
-      setOcupado(null);
-    }
-  };
-  const enTodos = async () => {
-    setOcupado('Cambiando el zoom de todos…');
-    setAviso(null);
-    try {
-      const r = await seguirCaraEnTodos({ zoom, suavidad }, (hecho, total) => setOcupado(`Cambiando el zoom de todos… ${hecho}/${total}`));
-      setAviso(r.ok ? `Zoom ${Math.round(zoom * 100)}% en todos los clips que siguen la cara.` : r.motivo || null);
-    } finally {
-      setOcupado(null);
-    }
-  };
-  return (
-    <>
-      <h4>Seguir la cara</h4>
-      <Deslizador etiqueta="Zoom" valor={zoom} min={1} max={3} paso={0.05} reiniciar={1.6} mostrar={(v) => `${Math.round(v * 100)}%`} onChange={setZoom} />
-      <Deslizador etiqueta="Suavidad" valor={suavidad} min={0} max={1} paso={0.05} reiniciar={0.6} mostrar={(v) => `${Math.round(v * 100)}`} onChange={setSuavidad} />
-      <div className="fila-botones">
-        <button className="boton-sec mini" disabled={!!ocupado} title="Zoom con la cara siempre en el centro del encuadre" onClick={seguir}>
-          {clip.seguirCara ? 'Volver a seguir' : 'Seguir la cara'}
-        </button>
-        <button className="boton-sec mini" disabled={!!ocupado} title="Pone este zoom y esta suavidad en todos los clips que siguen la cara (acercar o alejar todo a la vez)" onClick={enTodos}>
-          Este zoom en todos
-        </button>
-        {clip.seguirCara && (
-          <button className="boton-sec mini" disabled={!!ocupado} title="Vuelve al encuadre de antes" onClick={() => quitarSeguimientoCara(seleccion)}>
-            Quitar seguimiento
-          </button>
-        )}
-      </div>
-      <p className="ayuda">{ocupado || aviso || 'El zoom es siempre el mismo y el encuadre se mueve para que la cara quede en el centro. «Este zoom en todos» acerca o aleja todos los clips a la vez. Solo mira dónde hay una cara, no quién es.'}</p>
     </>
   );
 }

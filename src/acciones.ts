@@ -1676,7 +1676,11 @@ export async function sfxDelVideo() {
         // Contador de dinero: ka-ching al llegar a la cifra.
         if (DINERO.test(JSON.stringify(g.datos))) ev.push({ t: c.start + Math.min(c.dur * 0.8, Number(g.datos.dur) || 1.6), cat: 'caja', que: 'contador de dinero', mom: 'dinero' });
       }
-      else ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}`, mom: 'graficos' });
+      // Efectos: cada uno con su sonido, al empezar (la película es textura: sin sonido).
+      else if (g.tipo === 'glitch') ev.push({ t: c.start, cat: 'glitch', que: 'efecto glitch', mom: 'graficos' });
+      else if (g.tipo === 'zoomgolpe' || g.tipo === 'temblor' || g.tipo === 'latido') ev.push({ t: c.start, cat: 'golpe', que: `efecto ${g.tipo}`, mom: 'graficos' });
+      else if (g.tipo === 'flash' || g.tipo === 'flashpersona') ev.push({ t: c.start, cat: 'flash', que: `efecto ${g.tipo}`, mom: 'graficos' });
+      else if (g.tipo !== 'pelicula') ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}`, mom: 'graficos' });
     } else if (pista.tipo === 'texto' && pista.papel !== 'titulo' && c.diseno && c.texto) {
       const clave = c.diseno.lineas.some((l) => l.tipo === 'clave' || l.tam === 'mega' || l.tam === 'enorme');
       if (DINERO.test(c.texto)) {

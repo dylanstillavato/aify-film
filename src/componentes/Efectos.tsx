@@ -1,20 +1,27 @@
-// Efectos de un clic (pestaña Gráficos → Efectos): flash, destello de luz y los que llevan tus
-// imágenes o vídeos (muro detrás de la persona, órbita alrededor, tarjeta y sello de logo).
+// Efectos de un clic (pestaña Gráficos → Efectos), por grupos: transiciones (flash, glitch),
+// cámara (zoom de golpe, temblor, latido: mueven el vídeo, ver shared/efectos.mjs), los que
+// llevan tus imágenes o vídeos (tarjeta, sello, muro detrás de la persona, órbita) y ambiente
+// (fuga de luz, película).
 // Como el resto de gráficos, dependen solo del tiempo local del clip: la exportación fotografía
 // esta misma capa. Los vídeos de las tarjetas los busca al fotograma exacto la captura
 // (SoloTextos espera a cada `video[data-efecto]` antes de pintar).
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { medios, reloj } from '../estado';
 import type { Clip, Grafico, TipoGrafico } from '../tipos';
+import { EFECTOS_CAMARA } from '../../shared/efectos.mjs';
 import './efectos.css';
 
-export const EFECTOS: TipoGrafico[] = ['flash', 'flashpersona', 'destello', 'muro', 'orbita', 'tarjeta', 'sello'];
+export const EFECTOS: TipoGrafico[] = ['flash', 'flashpersona', 'destello', 'muro', 'orbita', 'tarjeta', 'sello', 'glitch', 'zoomgolpe', 'temblor', 'latido', 'pelicula'];
+/** Efectos que solo mueven el vídeo (no pintan nada encima, salvo las franjas del glitch). */
+export const esCamaraTipo = (t: TipoGrafico) => (EFECTOS_CAMARA as string[]).includes(t);
 /** Efectos que van (todo o en parte) detrás de la persona. */
 export const EFECTOS_PERSONA = new Set<TipoGrafico>(['muro', 'orbita']);
 /** Cuántos medios pide cada efecto (0 = ninguno). */
 export const MEDIOS_EFECTO: Partial<Record<TipoGrafico, number>> = { muro: 6, orbita: 5, tarjeta: 1, sello: 1 };
 
 export const esEfecto = (g?: Grafico) => !!g && EFECTOS.includes(g.tipo);
+/** Gráficos que no pintan nada en la capa fotografiada (cámara pura). */
+export const sinCapa = (g?: Grafico) => !!g && (g.tipo === 'zoomgolpe' || g.tipo === 'temblor' || g.tipo === 'latido');
 export const efectoPersona = (g?: Grafico) => !!g && EFECTOS_PERSONA.has(g.tipo);
 
 const lim = (x: number) => Math.max(0, Math.min(1, x));
@@ -55,6 +62,8 @@ function Medio({ m, t, fijo }: { m: MedioEfecto; t: number; fijo: boolean }) {
       if (Math.abs(v.currentTime - objetivo) > 0.04) v.currentTime = objetivo;
     }
   });
+  // Miniaturas del panel: un color en vez de un medio del proyecto.
+  if (m.id.startsWith('muestra:')) return <div className="efecto-medio" style={{ background: MUESTRAS[Number(m.id.slice(8)) % MUESTRAS.length] }} />;
   if (!url) return <div className="efecto-medio vacio" />;
   return m.video ? (
     <video ref={ref} className="efecto-medio" src={url} muted playsInline preload="auto" data-efecto="" data-t={t.toFixed(3)} />
@@ -62,6 +71,15 @@ function Medio({ m, t, fijo }: { m: MedioEfecto; t: number; fijo: boolean }) {
     <img className="efecto-medio" src={url} alt="" data-efecto="" />
   );
 }
+
+const MUESTRAS = [
+  'linear-gradient(160deg, #f6d365, #fda085)',
+  'linear-gradient(160deg, #84fab0, #8fd3f4)',
+  'linear-gradient(160deg, #a18cd1, #fbc2eb)',
+  'linear-gradient(160deg, #ff9a9e, #fecfef)',
+  'linear-gradient(160deg, #43e97b, #38f9d7)',
+  'linear-gradient(160deg, #fa709a, #fee140)',
+];
 
 type Props = { c: Clip; local: number; ancho: number; capa?: 'detras' | 'delante'; fijo: boolean };
 
@@ -74,20 +92,80 @@ function Flash({ c, local }: Props) {
   return <div className="efecto-lleno" style={{ background: g.acento || '#FFFFFF', opacity: a }} />;
 }
 
+/**
+ * Fuga de luz: dos manchas cálidas que cruzan en diagonal, suben y se apagan. Sin modos de
+ * mezcla: la capa se fotografía sobre transparente y se pega encima del vídeo tal cual, así que
+ * en la vista previa tiene que verse igual que pegada (mezcla normal).
+ */
 function Destello({ c, local }: Props) {
   const g = c.grafico!;
   const p = lim(local / c.dur);
-  const a = Math.sin(Math.PI * p);
+  const a = Math.pow(Math.sin(Math.PI * p), 1.4) * 0.78;
   const col = g.acento || '#FF8A3D';
   return (
     <div
       className="efecto-lleno"
       style={{
-        mixBlendMode: 'screen',
         opacity: a,
-        background: `radial-gradient(60% 45% at ${-20 + 140 * p}% ${30 + 25 * p}%, ${col}ee, ${col}55 45%, transparent 72%), radial-gradient(40% 30% at ${110 - 90 * p}% ${75 - 20 * p}%, #ff3d7f99, transparent 70%)`,
+        background: `radial-gradient(55% 40% at ${-25 + 150 * p}% ${22 + 30 * p}%, ${col}dd, ${col}55 45%, transparent 72%), radial-gradient(45% 32% at ${115 - 95 * p}% ${80 - 25 * p}%, #ff3d7fa0, transparent 70%), linear-gradient(${100 + 40 * p}deg, transparent 30%, #fff3d633 50%, transparent 70%)`,
       }}
     />
+  );
+}
+
+/**
+ * Glitch: lo fuerte (RGB separado y saltos) lo hace la cámara en el vídeo; encima, unas franjas
+ * de color y de ruido que cambian cada 0,05 s (tabla fija, nada al azar).
+ */
+const FRANJAS = [
+  [[12, 3, '#00f0ff'], [58, 1.5, '#ff2bd6'], [81, 4, '#ffffff']],
+  [[33, 2, '#ff2bd6'], [70, 5, '#00f0ff']],
+  [],
+  [[8, 6, '#ffffff'], [45, 2, '#00f0ff'], [64, 1, '#ff2bd6'], [90, 3, '#00f0ff']],
+  [[52, 3, '#ff2bd6']],
+  [[20, 2.5, '#00f0ff'], [76, 2, '#ffffff']],
+  [],
+  [[38, 7, '#ff2bd6'], [86, 1.5, '#00f0ff']],
+  [[15, 1, '#ffffff'], [60, 3, '#00f0ff']],
+  [[28, 2, '#ff2bd6']],
+] as [number, number, string][][];
+function Glitch({ c, local }: Props) {
+  if (local < 0 || local >= c.dur) return null;
+  const i = Math.floor(local / 0.05 + 1e-6) % FRANJAS.length;
+  return (
+    <div className="efecto-lleno">
+      {FRANJAS[i].map(([y, h, col], j) => (
+        <div key={j} className="efecto-franja" style={{ top: `${y}%`, height: `${h}%`, background: col, opacity: col === '#ffffff' ? 0.35 : 0.55, left: `${(j * 37 + i * 13) % 30 - 10}%`, width: `${70 + ((i + j) % 3) * 15}%` }} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Película: grano que cambia 12 veces por segundo, viñeta y un leve parpadeo de luz. El grano es
+ * ruido de SVG con la semilla del fotograma (mismo grano en la vista previa y al exportar).
+ */
+function Pelicula({ c, local, ancho }: Props) {
+  const g = c.grafico!;
+  const fuerte = g.datos.fuerza ? Math.min(2, Math.max(0.3, Number(String(g.datos.fuerza).replace(',', '.')) || 1)) : 1;
+  const semilla = Math.floor(Math.max(0, local) * 12);
+  const entra = Math.min(lim(local / 0.25), lim((c.dur - local) / 0.25));
+  const parpadeo = 0.04 * (0.5 + 0.5 * Math.sin(local * 23)) * (0.5 + 0.5 * Math.sin(local * 7.3 + 1));
+  const id = `grano-${c.id}`;
+  // Tamaño del grano proporcional al lienzo (unos 2,5 px a 1080 de ancho).
+  const fq = (0.4 * 1080) / Math.max(1, ancho);
+  return (
+    <div className="efecto-lleno" style={{ opacity: entra }}>
+      <svg className="efecto-lleno" width="100%" height="100%" style={{ opacity: 0.16 * fuerte }}>
+        <filter id={id} x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency={fq} numOctaves={1} seed={semilla} stitchTiles="stitch" />
+          <feColorMatrix type="saturate" values="0" />
+        </filter>
+        <rect width="100%" height="100%" filter={`url(#${id})`} />
+      </svg>
+      <div className="efecto-lleno" style={{ background: `radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(0,0,0,${0.5 * Math.min(1.4, fuerte)}) 100%)` }} />
+      <div className="efecto-lleno" style={{ background: '#fff4dc', opacity: parpadeo * fuerte }} />
+    </div>
   );
 }
 
@@ -230,6 +308,26 @@ export function Efecto(props: Props) {
 }
 
 function cuerpo(props: Props, tipo: TipoGrafico) {
-  // El flash en la persona lo pinta la capa de la persona (vista previa) y ffmpeg (exportación).
-  return tipo === 'flashpersona' ? null : tipo === 'flash' ? <Flash {...props} /> : tipo === 'destello' ? <Destello {...props} /> : tipo === 'muro' ? <Muro {...props} /> : tipo === 'orbita' ? <Orbita {...props} /> : tipo === 'tarjeta' ? <Tarjeta {...props} /> : <Sello {...props} />;
+  switch (tipo) {
+    // El flash en la persona lo pinta la capa de la persona (vista previa) y ffmpeg (exportación);
+    // zoom de golpe, temblor y latido mueven el vídeo (Visor y exportar.mjs).
+    case 'flash':
+      return <Flash {...props} />;
+    case 'destello':
+      return <Destello {...props} />;
+    case 'muro':
+      return <Muro {...props} />;
+    case 'orbita':
+      return <Orbita {...props} />;
+    case 'tarjeta':
+      return <Tarjeta {...props} />;
+    case 'sello':
+      return <Sello {...props} />;
+    case 'glitch':
+      return <Glitch {...props} />;
+    case 'pelicula':
+      return <Pelicula {...props} />;
+    default:
+      return null;
+  }
 }
