@@ -175,11 +175,15 @@ export function PanelPlantilla() {
         </button>
         {aviso && <div className="aviso">{aviso}</div>}
       </div>
-      <p className="ayuda">Una plantilla pone el formato, el color de los clips de vídeo, el estilo de subtítulos y títulos, las reglas que sigue la IA y la carpeta de exportar.</p>
+      <p className="ayuda">Una plantilla solo pone el texto: el estilo de los subtítulos y títulos, en todo el vídeo. No toca la música, los sonidos ni el color.</p>
       <div className="lista-plantillas">
         {datos?.plantillas.filter((pl) => pl.tipo !== 'estilo').map((pl) => (
           <div key={pl.id} className="fila-plantilla" style={{ display: 'flex', alignItems: 'stretch', gap: 4 }}>
-          <button className={`plantilla${pl.id === proyecto.plantilla ? ' activa' : ''}`} style={{ flex: 1 }} onClick={() => aplicarPlantilla(pl, datos.global)}>
+          <button className={`plantilla${pl.id === proyecto.plantilla ? ' activa' : ''}`} style={{ flex: 1 }} onClick={async () => {
+            setAviso(null);
+            const r: any = await aplicarPlantilla(pl, datos.global);
+            if (r && r.ok === false && r.motivo) setAviso(r.motivo);
+          }}>
             <span className="muestra" style={{ color: pl.subtitulos.color, background: pl.subtitulos.caja?.color || '#222', fontFamily: pl.subtitulos.fuente }}>
               Aa
             </span>
