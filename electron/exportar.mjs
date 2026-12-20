@@ -134,12 +134,68 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
     const b = aF(tr.b);
     const m = proyecto.medios[c.medio];
     const s = siluetas[`${m.clave}-r${(((c.rot ?? 0) % 360) + 360) % 360}`];
-    // Clips con keyframes o rampa: sin recorte de la persona (el texto va por delante ahí).
-    if (!s || b - a < 1 / fps || c.velocidad || tieneClaves(c)) continue;
+    // Rampas: sin recorte de la persona (el texto va por delante ahí). Velocidad constante y
+    // keyframes sí: la silueta pasa por la misma cadena que el vídeo.
+    if (!s || b - a < 1 / fps || esRampa(c)) continue;
     hueco(a - t);
     const d = b - a;
-    const desde = c.in + (a - c.start);
+    const nf = Math.max(1, Math.round(d * fps));
+    // Segundo del bruto en el que empieza el tramo (con velocidad constante, avanza factor× más rápido).
+    const local0 = a - c.start;
+    const desde = fuenteEn(c, local0);
+    const remapeo = remapeoVelocidad(c);
     const g = dimsGiradas(m, c);
+    const im = entradas.length;
+    entradas.push(['-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${s.w}x${s.h}`, '-framerate', String(s.fps), '-i', s.ruta]);
+    const et = `ps${sig()}`;
+    // La silueta es pequeña (256 px): se lleva al tiempo del montaje y se escala al tamaño del bruto.
+    const fuente = [
+      `[${im}:v]trim=start=${n(desde)}:duration=${n(d * factorConstante(c) + 0.2)}`,
+      'setpts=PTS-STARTPTS',
+      remapeo,
+      `framerate=fps=${fps}:interp_start=0:interp_end=255`,
+      `scale=${m.ancho}:${m.alto}:flags=bicubic`,
+      ...filtrosGiro(c),
+    ].filter(Boolean).join(',');
+    if (tieneClaves(c)) {
+      // Keyframes (p. ej. «Seguir la cara»): misma colocación que el vídeo en construirGrafo. Las
+      // expresiones van en segundos del clip y esta tira empieza en el tramo: t → t + local0.
+      const cubrir0 = Math.max(W / g.ancho, H / g.alto);
+      const desplazar = (e, x) => e.replace(/\bt\b/g, x);
+      const tt = `(t+${n(local0)})`;
+      const [sc, bg] = [`pk${sig()}`, `pb${sig()}`];
+      filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n((nf + 2) / fps)},format=gray,setsar=1[${bg}]`);
+      if (c.claves?.escala?.length > 1) {
+        const Sw = par(g.ancho * cubrir0);
+        const Sh = par(g.alto * cubrir0);
+        const T = (e) => desplazar(e, `(in/${fps}+${n(local0)})`);
+        const [e, X, Y] = [T(expresionClave(c, 'escala', 1)), T(expresionClave(c, 'x', 0)), T(expresionClave(c, 'y', 0))];
+        const L = `((${Sw}*(${e})-${W})/2-(${X})*${W})/(${e})`;
+        const A = `((${Sh}*(${e})-${H})/2-(${Y})*${H})/(${e})`;
+        const R = `(${L}+${W}/(${e}))`;
+        const B = `(${A}+${H}/(${e}))`;
+        filtros.push(
+          `${fuente},scale=${Sw}:${Sh}:flags=bicubic,` +
+            `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame,` +
+            `scale=${W}:${H}:flags=bicubic,format=gray,setsar=1[${sc}]`,
+        );
+        filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=gray,gblur=sigma=1.2,setsar=1,trim=end_frame=${nf},setpts=PTS-STARTPTS[${et}]`);
+      } else {
+        const esc = desplazar(expresionClave(c, 'escala', 1), tt);
+        const ex = desplazar(expresionClave(c, 'x', 0), tt);
+        const ey = desplazar(expresionClave(c, 'y', 0), tt);
+        filtros.push(
+          `${fuente},scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic,format=gray[${sc}]`,
+        );
+        filtros.push(
+          `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,format=gray,gblur=sigma=1.2,setsar=1,trim=end_frame=${nf},setpts=PTS-STARTPTS[${et}]`,
+        );
+      }
+      segs.push(et);
+      alguno = true;
+      t = b;
+      continue;
+    }
     const cubrir = Math.max(W / g.ancho, H / g.alto) * (c.escala ?? 1);
     const sw = Math.max(2, par(g.ancho * cubrir));
     const sh = Math.max(2, par(g.alto * cubrir));
@@ -150,21 +206,17 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
     const cw = Math.min(sw - cx, W - Math.max(0, px));
     const ch = Math.min(sh - cy, H - Math.max(0, py));
     if (cw < 2 || ch < 2) {
+      entradas.pop();
       hueco(d);
       t = b;
       continue;
     }
     const geo = [
-      ...filtrosGiro(c),
       `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
       `scale=${Math.floor(cw / 2) * 2}:${Math.floor(ch / 2) * 2}:flags=bicubic`,
     ];
-    const im = entradas.length;
-    entradas.push(['-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${s.w}x${s.h}`, '-framerate', String(s.fps), '-i', s.ruta]);
-    const et = `ps${sig()}`;
-    // La silueta es pequeña (256 px): se escala al tamaño del bruto, con un poco de suavizado.
     filtros.push(
-      `[${im}:v]trim=start=${n(desde)}:duration=${n(d + 0.2)},setpts=PTS-STARTPTS,framerate=fps=${fps}:interp_start=0:interp_end=255,scale=${m.ancho}:${m.alto}:flags=bicubic,${geo.join(',')},gblur=sigma=1.2,format=gray,` +
+      `${fuente},${geo.join(',')},gblur=sigma=1.2,format=gray,` +
         `pad=${W}:${H}:${Math.max(0, px)}:${Math.max(0, py)}:color=black,setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(d)},setpts=PTS-STARTPTS[${et}]`,
     );
     segs.push(et);
