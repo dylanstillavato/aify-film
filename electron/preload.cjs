@@ -90,3 +90,13 @@ contextBridge.exposeInMainWorld('film2', {
   hayAutoguardado: () => ipcRenderer.invoke('inicio:hayAutoguardado'),
   abrirEnFinder: (ruta) => ipcRenderer.invoke('finder:abrir', ruta),
 });
+
+// «Edita con IA»: análisis de brutos, versiones de tu Claude y lo que se aprende.
+contextBridge.exposeInMainWorld('filmEdita', {
+  analizar: (lista) => ipcRenderer.invoke('edita:analizar', lista),
+  cancelar: () => ipcRenderer.invoke('edita:cancelar'),
+  version: (datos) => ipcRenderer.invoke('edita:version', datos),
+  preferencias: () => ipcRenderer.invoke('edita:preferencias'),
+  guardarPreferencias: (prefs) => ipcRenderer.invoke('edita:guardarPreferencias', prefs),
+  alProgreso: escuchar('edita:progreso'),
+});

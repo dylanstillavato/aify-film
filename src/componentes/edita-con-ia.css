@@ -1,0 +1,171 @@
+/* Ventana «Edita con IA» */
+.edita-ia {
+  max-height: 88vh;
+}
+.edita-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.edita-columnas {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) 1.3fr;
+  gap: 18px;
+  min-height: 0;
+  overflow: hidden;
+}
+.edita-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.edita-col h4 {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.edita-col textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: inherit;
+}
+.edita-col input[type='number'] {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: inherit;
+}
+.edita-botones {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.edita-lista {
+  overflow-y: auto;
+  max-height: 64vh;
+  padding-right: 4px;
+}
+.edita-versiones {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.edita-version {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 2px 6px;
+}
+.edita-version.activa {
+  border-color: var(--acento, #3b5bff);
+}
+.edita-version-boton {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  padding: 6px 2px;
+  cursor: pointer;
+  min-width: 0;
+}
+.edita-version-boton span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edita-grupo,
+.edita-bruto {
+  border: 1px solid var(--linea);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.edita-toma {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  gap: 8px;
+  align-items: baseline;
+}
+.edita-toma.usada .edita-texto {
+  color: var(--texto, #e8e8ea);
+}
+.edita-toma:not(.usada) .edita-texto {
+  color: var(--tenue);
+}
+.edita-nota {
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: right;
+}
+.edita-toma.mejor .edita-nota {
+  color: var(--acento, #3b5bff);
+  font-weight: 600;
+}
+.edita-etiqueta {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 6px;
+  color: var(--acento, #3b5bff);
+}
+.edita-etiqueta.en-uso {
+  color: #22c55e;
+}
+.edita-barras {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  font-size: 10px;
+  color: var(--tenue);
+}
+.edita-barras span {
+  position: relative;
+  display: block;
+  padding-top: 6px;
+}
+.edita-barras i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--acento, #3b5bff);
+}
+.edita-momento {
+  font-family: var(--mono);
+  font-size: 11px;
+  margin-right: 8px;
+}
+.inicio-nota {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--linea);
+  background: var(--fondo);
+  color: inherit;
+  margin-bottom: 10px;
+}

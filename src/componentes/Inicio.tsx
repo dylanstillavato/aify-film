@@ -22,6 +22,7 @@ export function Inicio({ ordenar }: { ordenar: () => void }) {
   const [minis, setMinis] = useState<Record<string, string>>({});
   const [filtro, setFiltro] = useState('');
   const [cliente, setCliente] = useState('');
+  const [nota, setNota] = useState('');
   const [seguir, setSeguir] = useState<{ nombre: string; ruta: string | null; guardado: boolean } | null>(null);
 
   useEffect(() => {
@@ -33,7 +34,7 @@ export function Inicio({ ordenar }: { ordenar: () => void }) {
 
   const nuevo = (f: Formato) => {
     nuevoProyecto();
-    cambiar((p) => ({ ...p, formato: f }));
+    cambiar((p) => ({ ...p, formato: f, ...(nota.trim() ? { nota: nota.trim() } : {}) }));
     ajustar({ guardado: true, pantalla: 'editor' });
   };
   const abrirItem = async (ruta: string) => cargarProyecto(await window.film2.leerProyecto(ruta), ruta);
@@ -59,6 +60,7 @@ export function Inicio({ ordenar }: { ordenar: () => void }) {
         <section className="inicio-acciones">
           <div className="accion accion-nuevo">
             <h2>Proyecto nuevo</h2>
+            <textarea className="inicio-nota" rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Qué quiero (opcional): duración, tono, público, qué cortar. Lo usa «Edita con IA»." />
             <div className="formatos-nuevo">
               {(Object.keys(FORMATOS) as Formato[]).map((f) => (
                 <button key={f} onClick={() => nuevo(f)}>

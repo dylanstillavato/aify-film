@@ -19,6 +19,7 @@ import { Inicio } from './componentes/Inicio';
 import { Visor } from './componentes/Visor';
 import { usePausaTrozos } from './componentes/Trozos';
 import type { Formato } from './tipos';
+import { EditaConIA } from './componentes/EditaConIA';
 
 export function App() {
   const proyecto = useEstado((e) => e.proyecto);
@@ -57,6 +58,18 @@ export function App() {
   }, []);
   const [ordenar, setOrdenar] = useState<{ ruta: string; nombre: string; volumen: boolean } | null | false>(false);
   const [usb, setUsb] = useState<{ ruta: string; nombre: string } | null>(null);
+  // «Edita con IA»: se ofrece sola al importar los primeros brutos en un proyecto vacío.
+  const [editaIA, setEditaIA] = useState(false);
+  const nMedios = Object.keys(proyecto.medios).length;
+  const ofrecida = useRef(false);
+  useEffect(() => {
+    if (pantalla !== 'editor') ofrecida.current = false;
+    else if (nMedios === 0) ofrecida.current = false;
+    else if (!ofrecida.current && !proyecto.clips.length && !proyecto.versiones?.length) {
+      ofrecida.current = true;
+      setEditaIA(true);
+    } else ofrecida.current = true;
+  }, [nMedios, pantalla]);
   useEffect(() => window.film2.alUsb((d) => setUsb(d)), []);
 
   // Autoguardado (cada cambio, con 1,5 s de margen)
@@ -220,6 +233,9 @@ export function App() {
         <button className="boton-sec" onClick={() => setOrdenar(null)} title="Separar una carpeta o un USB de brutos en vídeos">
           Ordenar vídeos
         </button>
+        <button className="boton-sec" onClick={() => setEditaIA(true)} title="Tu Claude analiza los brutos y te monta una versión">
+          Edita con IA
+        </button>
         <button className="boton" onClick={() => setExportar(true)}>
           <Icono n="exportar" t={14} /> Exportar
         </button>
@@ -244,6 +260,7 @@ export function App() {
       <div className="separador" onPointerDown={arrastrarSeparador} />
       <Linea />
       {exportar && <Exportar cerrar={() => setExportar(false)} />}
+      {editaIA && <EditaConIA cerrar={() => setEditaIA(false)} />}
       {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
       {avisoUsb}
     </div>

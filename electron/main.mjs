@@ -21,6 +21,7 @@ import { EFECTOS_SILUETA } from '../shared/documental.mjs';
 import { CACHE, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
+import { registrarAnalisis } from './analisis.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -1115,6 +1116,9 @@ function vigilarVolumenes() {
     }, 1500);
   });
 }
+
+// «Edita con IA» (electron/analisis.mjs)
+registrarAnalisis(ipcMain, enviar);
 
 // Exportación sin ventana (pruebas y línea de comandos): AIFY_FILM_EXPORTAR=trabajo.json con
 // { proyecto: ruta .aifyfilm, salida: ruta .mp4, desde?: s, hasta?: s }. Exporta ese tramo con
