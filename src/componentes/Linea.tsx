@@ -10,6 +10,7 @@ import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
 import { LineaTrozos } from './Trozos';
 import './claves.css';
+import { separarSeleccion } from '../acciones';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
@@ -663,14 +664,27 @@ const ClipVista = memo(function ClipVista(props: {
       data-clip={c.id}
       onPointerDown={props.onPointerDown}
       onContextMenu={props.onContextMenu}
-      title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(finFuente(c))}` : c.texto ? `${c.texto}\nDoble clic para editar` : ''}
+      title={
+        m?.compuesto
+          ? `${m.nombre}\nDoble clic para separarlo y editar sus clips (⌘Z lo vuelve a unir)`
+          : m
+            ? `${m.nombre}\n${timecode(c.in)} → ${timecode(finFuente(c))}`
+            : c.texto
+              ? `${c.texto}\nDoble clic para editar`
+              : ''
+      }
       onDoubleClick={
         tipo === 'texto'
           ? () => {
               seleccionar(c.id);
               requestAnimationFrame(() => (document.querySelector('textarea.texto-clip, .editor-bloque .texto-linea') as HTMLInputElement | null)?.focus());
             }
-          : undefined
+          : m?.compuesto
+            ? () => {
+                seleccionar(c.id);
+                separarSeleccion();
+              }
+            : undefined
       }
     >
       {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}

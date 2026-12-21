@@ -123,6 +123,14 @@ export function reproducir(si?: boolean) {
 // ── Transcripciones (por clave de medio) y su progreso ────────────
 export const textos = crearAlmacen<Record<string, Palabra[]>>({});
 /** Medio que se está mirando en el visor (clic en Medios); null = el montaje. */
+/** Aviso corto abajo a la derecha (unir y separar clips). */
+export const avisoClips = crearAlmacen<string | null>(null);
+let tAviso: ReturnType<typeof setTimeout> | undefined;
+export function avisar(texto: string) {
+  avisoClips.set(texto);
+  clearTimeout(tAviso);
+  tAviso = setTimeout(() => avisoClips.set(null), 6000);
+}
 export const vistaMedio = crearAlmacen<string | null>(null);
 /** Palabras seleccionadas de un bloque (en el visor o en su mini línea): se mueven juntas. */
 export const palabrasSel = crearAlmacen<{ clip: string; idx: number[] }>({ clip: '', idx: [] });

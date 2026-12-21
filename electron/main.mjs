@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { despremultiplicar } from '../shared/imagen.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
-import { exportar, leerLook } from './exportar.mjs';
+import { exportar, leerLook, pintarCompuesto } from './exportar.mjs';
 import { crearTrozos } from './trozos.mjs';
 import * as higgsfield from './higgsfield.mjs';
 import * as byteplus from './byteplus.mjs';
@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { libre } from '../shared/transformar.mjs';
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
-import { CACHE, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
+import { CACHE, alPintarCompuesto, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
 import { registrarAnalisis } from './analisis.mjs';
@@ -168,11 +168,20 @@ function destinos() {
   return out;
 }
 
+alPintarCompuesto(pintarCompuesto);
+
 async function prepararMedio(id, medio) {
   const avisar = (cambios) => enviar('medio:progreso', { id, ...cambios });
   if (medio.vozLimpia && fs.existsSync(medio.vozLimpia)) avisar({ urlVoz: servidor.url(medio.vozLimpia) });
   try {
-    if (medio.tipo === 'video') {
+    if (medio.compuesto) {
+      // Clip unido: su montaje de dentro, pintado al tamaño de un proxy (y de ahí la tira y la onda).
+      const p = await proxy(medio, (pct) => avisar({ proxyPct: pct }));
+      avisar({ proxyPct: 1, urlProxy: servidor.url(p) });
+      const conArchivo = { ...medio, ruta: p };
+      tira(conArchivo).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } })).catch(() => {});
+      if (medio.audio) onda(conArchivo).then((picos) => avisar({ picos })).catch(() => {});
+    } else if (medio.tipo === 'video') {
       const t = tira(medio).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } }));
       const o = medio.audio ? onda(medio).then((picos) => avisar({ picos })).catch(() => {}) : null;
       const p = await proxy(medio, (pct) => avisar({ proxyPct: pct }));

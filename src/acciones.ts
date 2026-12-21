@@ -2,10 +2,11 @@ import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
-import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido } from './tipos';
 import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
 import { COLOR_NEUTRO } from '../shared/modelo.mjs';
+import { separarCompuesto, unirClips } from '../shared/compuestos.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
 const est = () => almacen.get();
@@ -259,6 +260,44 @@ export function editarTexto(id: string, texto: string) {
       return { ...c, texto, tiempos, diseno };
     }),
   }));
+}
+
+/** ⌘J: con subtítulos elegidos los une; si no, une los clips de vídeo o audio. */
+export function unirSeleccion() {
+  const p = proy();
+  const sel = new Set(est().seleccion);
+  const texto = new Set(p.pistas.filter((t) => t.tipo === 'texto').map((t) => t.id));
+  if (p.clips.filter((c) => sel.has(c.id) && texto.has(c.pista)).length >= 2) unirSubtitulos();
+  else unirClipsSeleccion();
+}
+
+/** Une los clips elegidos: trozos seguidos del mismo bruto en uno normal; lo demás, en un clip unido. */
+export function unirClipsSeleccion() {
+  const r = unirClips(proy(), new Set(est().seleccion));
+  if (r.error) return avisar(r.error);
+  cambiar(() => r.proyecto as Proyecto, { seleccion: r.ids });
+  if (r.medio) prepararMedio(r.medio, (r.proyecto as Proyecto).medios[r.medio]);
+  if (r.aviso) avisar(r.aviso);
+}
+
+/** Devuelve los clips de dentro de un clip unido, tal cual estaban. */
+export function separarSeleccion() {
+  const p = proy();
+  const c = p.clips.find((x) => est().seleccion.includes(x.id) && p.medios[x.medio]?.compuesto);
+  if (!c) return avisar('Elige un clip unido para separarlo.');
+  const r = separarCompuesto(p, c.id);
+  if (r.error) return avisar(r.error);
+  const q = r.proyecto as Proyecto;
+  cambiar(() => q, { seleccion: r.ids });
+  // Los brutos de dentro que no estuvieran preparados.
+  for (const id of new Set(q.clips.filter((x) => r.ids.includes(x.id)).map((x) => x.medio))) if (!medios.get()[id]) prepararMedio(id, q.medios[id]);
+  avisar('Clip separado: vuelven sus clips como estaban.');
+}
+
+function prepararMedio(id: string, m: Proyecto['medios'][string]) {
+  if (!m || medios.get()[id]?.urlProxy) return;
+  medios.set((s) => ({ ...s, [id]: { proxyPct: 0 } }));
+  window.film.preparar(id, m);
 }
 
 /** Une los subtítulos seleccionados de una misma pista en uno (con sus palabras y tiempos). */

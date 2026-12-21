@@ -14,6 +14,8 @@ export interface Medio {
   clave: string;
   /** Voz limpiada con IA (WAV aparte): la usan las pistas de audio en la vista previa y al exportar. */
   vozLimpia?: string;
+  /** Clip unido: su «bruto» es este pequeño montaje (shared/compuestos.mjs), sin archivo propio. */
+  compuesto?: { version: 1; formato: Formato; fps: number; origen: number; pistas: Pista[]; clips: Clip[]; medios: Record<string, Medio> };
 }
 
 export interface Pista {
