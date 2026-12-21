@@ -18,6 +18,7 @@ import type { Clip, Formato } from '../tipos';
 import { localDeFuente, velocidadEn } from '../../shared/modelo.mjs';
 import { alternarClaveVelocidad, cambiarVelocidadCabezal, curvaClaveVelocidad, quitarClavesVelocidad } from '../acciones';
 import { irA } from '../estado';
+import { OrigenClip } from './Reemplazar';
 
 const db = (v: number) => (v <= 0.0001 ? '-∞' : (20 * Math.log10(v)).toFixed(1));
 
@@ -77,7 +78,7 @@ export function Inspector() {
             <br />
             <b>Atajos</b>
             <br />
-            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · Alt al arrastrar = solo ese clip, sin su enlazado
+            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · Alt al arrastrar un borde = solo ese clip, sin su enlazado · Y deslizar · ⌥ + arrastrar dentro de un clip = deslizar (qué parte del bruto se ve) · ⌥, / ⌥. deslizar un fotograma · ⌥ + soltar un medio encima de un clip = reemplazarlo
           </p>
         </div>
       </div>
@@ -101,6 +102,7 @@ export function Inspector() {
           <br />
           Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(finFuente(clip), proyecto.fps)}
         </div>
+        <OrigenClip clip={clip} />
         {pista.tipo === 'video' && (
           <>
             <h4>Encuadre{clips.length > 1 ? ` · ${clips.filter((c) => c.pista === clip.pista || proyecto.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length} clips` : ''}</h4>

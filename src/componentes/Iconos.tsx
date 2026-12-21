@@ -5,6 +5,7 @@ const RUTAS: Record<string, string> = {
   siguiente: 'M16 5h2v14h-2zM4 5l11 7-11 7z',
   cuchilla: 'M9 3l2 9-6 9h3l4-6 4 6h3l-6-9 2-9h-2l-1.5 7L10 3z',
   flecha: 'M6 3l12 9-6 1 3 7-2 1-3-7-4 4z',
+  deslizar: 'M2 12l4-4v3h4v2H6v3zM22 12l-4 4v-3h-4v-2h4V8zM11 4h2v16h-2z',
   iman: 'M5 4h4v8a3 3 0 006 0V4h4v8a7 7 0 01-14 0zM5 4v3h4V4M15 4v3h4V4',
   ojo: 'M12 6c5 0 9 6 9 6s-4 6-9 6-9-6-9-6 4-6 9-6zm0 3a3 3 0 100 6 3 3 0 000-6z',
   ojoNo: 'M3 4l17 16-1.4 1.4-3.2-3C14.3 18.8 13.2 19 12 19c-5 0-9-7-9-7a17 17 0 014.2-4.6L1.6 5.4zM12 5c5 0 9 7 9 7a17 17 0 01-2.6 3.4L8.6 6C9.6 5.4 10.8 5 12 5z',

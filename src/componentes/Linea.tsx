@@ -11,6 +11,9 @@ import { Icono } from './Iconos';
 import { LineaTrozos } from './Trozos';
 import './claves.css';
 import { separarSeleccion } from '../acciones';
+import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } from '../reemplazo';
+import { medioCompatible } from '../../shared/reemplazar.mjs';
+import { VentanaReemplazar } from './Reemplazar';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
@@ -86,7 +89,8 @@ export function Linea() {
   const [arr, setArr] = useState<Arrastre | null>(null);
   const arrRef = useRef<Arrastre | null>(null);
   arrRef.current = arr;
-  const [fantasma, setFantasma] = useState<{ pista: string; t: number; dur: number } | null>(null);
+  const [fantasma, setFantasma] = useState<{ pista: string; t: number; dur: number; reemplaza?: string } | null>(null);
+  const [infoDesliz, setInfoDesliz] = useState<InfoDeslizar | null>(null);
   const [avisoLinea, setAvisoLinea] = useState<string | null>(null);
   const soloVoz = proyecto.pistas.some((t) => t.tipo === 'video' && t.id !== 'v1' && t.oculta);
   const vozMejorada = useMemo(() => {
@@ -252,6 +256,14 @@ export function Linea() {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const x = e.clientX - r.left;
     const tipo: TipoArrastre = x < BORDE ? 'izq' : x > r.width - BORDE ? 'der' : 'mover';
+    // Deslizar (slip): ⌥ + arrastrar dentro del clip, o la herramienta Deslizar en cualquier sitio
+    // del clip (con ⌥, solo ese clip, sin su enlazado). Cambia qué parte del bruto se ve.
+    const deslizarAqui = pista.tipo !== 'texto' && !e.shiftKey && !e.metaKey && (herramienta === 'deslizar' || (e.altKey && tipo === 'mover'));
+    if (deslizarAqui) {
+      if (!sel.has(c.id)) seleccionar(c.id);
+      if (empezarDeslizar(e, c.id, tiempoDe(e.clientX), zoom, herramienta === 'deslizar' && e.altKey, setInfoDesliz)) return;
+      if (herramienta === 'deslizar') return;
+    }
     if (e.shiftKey || e.metaKey) {
       seleccionar(c.id, true);
       return;
@@ -304,6 +316,13 @@ export function Linea() {
     e.preventDefault();
     const medioId = (window as any).__arrastrandoMedio as string | undefined;
     const m: Medio | undefined = medioId ? proyecto.medios[medioId] : undefined;
+    // Con ⌥ encima de un clip: reemplazarlo (como Reemplazar de Final Cut).
+    const sobre = e.altKey ? clipBajo(e, pista) : null;
+    if (sobre && (!m || medioCompatible(pista.tipo, m))) {
+      e.dataTransfer.dropEffect = 'copy';
+      setFantasma({ pista: pista.id, t: sobre.start, dur: sobre.dur, reemplaza: sobre.id });
+      return;
+    }
     const dur = m ? m.duracion : (window as any).__arrastrandoDur || 3;
     let t = tiempoDe(e.clientX);
     const tp = pegar(t, new Set());
@@ -311,10 +330,25 @@ export function Linea() {
     t = Math.abs(tp - t) <= Math.abs(te - t) ? tp : te;
     setFantasma({ pista: pista.id, t: Math.max(0, t), dur });
   };
+  /** Clip de la pista bajo el puntero (para reemplazarlo al soltar con ⌥). */
+  const clipBajo = (e: React.DragEvent, pista: Pista) => {
+    const el = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('[data-clip]') as HTMLElement | null;
+    const c = el ? proyecto.clips.find((x) => x.id === el.dataset.clip) : null;
+    return c && c.pista === pista.id && !pista.bloqueada ? c : null;
+  };
   const soltarEnCarril = async (e: React.DragEvent, pista: Pista | null) => {
     e.preventDefault();
     const f = fantasma;
     setFantasma(null);
+    // ⌥ al soltar encima de un clip: se reemplaza su medio (y el de su sonido enlazado).
+    const objetivo = pista && e.altKey ? clipBajo(e, pista) : null;
+    if (objetivo) {
+      const ruta = e.dataTransfer.getData('x-ruta');
+      const id = e.dataTransfer.getData('x-medio');
+      const archivo = [...e.dataTransfer.files].map((x) => window.film.rutaDeArchivo(x)).find(Boolean);
+      if (id) return reemplazarCon(id, [objetivo.id]);
+      if (ruta || archivo) return reemplazarConRuta((ruta || archivo)!, [objetivo.id]);
+    }
     const ruta = e.dataTransfer.getData('x-ruta');
     // Al soltar nunca se pisa lo que hay: si está ocupado, va a una pista libre o a una nueva.
     if (ruta) {
@@ -354,6 +388,13 @@ export function Linea() {
           </button>
           <button className={herramienta === 'cuchilla' ? 'activo' : ''} title="Cuchilla (B) · ⌘B corta en el cabezal" onClick={() => ajustar({ herramienta: 'cuchilla' })}>
             <Icono n="cuchilla" />
+          </button>
+          <button
+            className={herramienta === 'deslizar' ? 'activo' : ''}
+            title="Deslizar (Y): arrastra dentro de un clip para cambiar qué parte del bruto se ve, sin moverlo ni cambiar su duración. Con la flecha, ⌥ + arrastrar hace lo mismo; ⌥, y ⌥. un fotograma"
+            onClick={() => ajustar({ herramienta: 'deslizar' })}
+          >
+            <Icono n="deslizar" />
           </button>
           <button className={iman ? 'activo' : ''} title="Imán (N)" onClick={() => ajustar({ iman: !iman })}>
             <Icono n="iman" />
@@ -493,7 +534,9 @@ export function Linea() {
                       onContextMenu={(e) => abrirMenu(e, c, pista)}
                     />
                   ))}
-                {fantasma && fantasma.pista === pista.id && <div className="fantasma" style={{ left: fantasma.t * zoom, width: fantasma.dur * zoom }} />}
+                {fantasma && fantasma.pista === pista.id && (
+                  <div className={`fantasma${fantasma.reemplaza ? ' reemplazo' : ''}`} style={{ left: fantasma.t * zoom, width: fantasma.dur * zoom }} title={fantasma.reemplaza ? 'Suelta para reemplazar este clip' : undefined} />
+                )}
               </div>
             </div>
           ))}
@@ -534,6 +577,14 @@ export function Linea() {
         </div>
       </div>
       {menu && <MenuClip {...menu} cerrar={cerrarMenu} />}
+      <VentanaReemplazar />
+      {infoDesliz && (
+        <div className="info-deslizar" style={{ left: infoDesliz.x + 14, top: infoDesliz.y - 46 }}>
+          <div>Entra {infoDesliz.entra}</div>
+          <div>Sale {infoDesliz.sale}</div>
+          <div className={infoDesliz.tope ? 'tope' : 'tenue'}>{infoDesliz.tope ? `${infoDesliz.delta} · tope del bruto` : infoDesliz.delta}</div>
+        </div>
+      )}
     </div>
   );
 }

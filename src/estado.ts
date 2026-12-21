@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
 import { proyectoVacio } from '../shared/modelo.mjs';
 import type { EstadoMedio, Palabra, Proyecto } from './tipos';
 
-export type Herramienta = 'seleccion' | 'cuchilla';
+export type Herramienta = 'seleccion' | 'cuchilla' | 'deslizar';
 
 export interface Estado {
   pantalla: 'inicio' | 'editor';
