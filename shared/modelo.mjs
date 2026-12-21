@@ -1217,3 +1217,76 @@ export function filtrosColor(k) {
   const o = (i) => `'clip(val+${(x.o[i] * 255).toFixed(3)},0,255)'`;
   return Math.abs(x.o[0]) > 1e-4 ? [mezcla, `lutrgb=r=${o(0)}:g=${o(1)}:b=${o(2)}`] : [mezcla];
 }
+
+// ── Los textos siguen a su vídeo ────────────────────────
+// Un texto, subtítulo, rótulo o gráfico (pistas de texto) es del clip de vídeo que tiene debajo
+// cuando empieza: el de la pista de vídeo más baja con un clip en ese segundo (la principal; si
+// ahí no hay nada, la de encima). Cuando ese vídeo cambia de tiempo (velocidad, mover, recortar,
+// el ripple de lo de antes), el texto se recoloca para seguir sobre los mismos momentos del bruto:
+// su inicio, su final, los tiempos de cada palabra y sus keyframes pasan por el segundo del bruto
+// con el clip de antes y vuelven al montaje con el de después. Un texto que no está sobre ningún
+// vídeo, o que la propia acción ya ha movido, se queda como está.
+
+/** Clip de vídeo dueño del segundo `t` (pistas de vídeo de abajo arriba). */
+function duenoEn(pistasVideo, porPista, t) {
+  for (const pid of pistasVideo) {
+    const c = (porPista.get(pid) || []).find((x) => x.start - 1e-6 <= t && t < fin(x) - 1e-6);
+    if (c) return c;
+  }
+  return null;
+}
+
+/**
+ * Los clips `despues` con los textos recolocados según cómo han cambiado sus vídeos desde `antes`.
+ * `pistas` = las del proyecto; `excluir` = ids de textos que no se tocan (los que se arrastran).
+ */
+export function textosSiguen(antes, despues, pistas, { fps = 30, excluir = new Set() } = {}) {
+  const tipoDe = new Map(pistas.map((t) => [t.id, t.tipo]));
+  const pistasVideo = pistas.filter((t) => t.tipo === 'video').map((t) => t.id).reverse(); // de abajo arriba
+  if (!pistasVideo.length) return despues;
+  const ahora = new Map(despues.map((c) => [c.id, c]));
+  const eraAntes = new Map(antes.map((c) => [c.id, c]));
+  const cambiado = (c) => {
+    const d = ahora.get(c.id);
+    if (!d) return false;
+    return d.start !== c.start || d.dur !== c.dur || d.in !== c.in || d.velocidad !== c.velocidad || d.claves?.velocidad !== c.claves?.velocidad;
+  };
+  const videosAntes = antes.filter((c) => tipoDe.get(c.pista) === 'video');
+  if (!videosAntes.some(cambiado)) return despues;
+  const porPista = new Map();
+  for (const c of videosAntes) (porPista.get(c.pista) || porPista.set(c.pista, []).get(c.pista)).push(c);
+  for (const l of porPista.values()) l.sort((a, b) => a.start - b.start);
+  /** Segundo `t` del montaje de antes → el de después, por el clip de la pista `pid` que lo tiene. */
+  const mapear = (pid, t) => {
+    const lista = porPista.get(pid) || [];
+    const c = lista.find((x) => x.start - 1e-6 <= t && t <= fin(x) + 1e-6) || [...lista].reverse().find((x) => fin(x) <= t + 1e-6);
+    const d = c && ahora.get(c.id);
+    if (!d) return t;
+    if (t > fin(c) + 1e-6) return t + fin(d) - fin(c); // en un hueco: se mueve con el final del clip de antes
+    return d.start + localDeFuente(d, fuenteEn(c, t - c.start));
+  };
+  return despues.map((x) => {
+    const a = eraAntes.get(x.id);
+    if (!a || tipoDe.get(x.pista) !== 'texto' || excluir.has(x.id)) return x;
+    // Lo que la acción ya ha cambiado (borrado con ripple de su pista, recorte de silencios…) no se toca.
+    if (a.start !== x.start || a.dur !== x.dur) return x;
+    const dueno = duenoEn(pistasVideo, porPista, x.start);
+    if (!dueno || !cambiado(dueno)) return x;
+    const pid = dueno.pista;
+    const ini = aFotograma(mapear(pid, x.start), fps);
+    const finN = aFotograma(mapear(pid, fin(x)), fps);
+    if (Math.abs(ini - x.start) < 1e-6 && Math.abs(finN - fin(x)) < 1e-6) return x;
+    const y = { ...x, start: Math.max(0, ini), dur: Math.max(1 / fps, finN - ini) };
+    // Cada palabra sigue cayendo donde se dice.
+    const us = (v) => Math.round(v * 1e6) / 1e6 + 0; // (sin -0)
+    if (Array.isArray(x.tiempos)) y.tiempos = x.tiempos.map((s) => us(Math.max(0, Math.min(y.dur, mapear(pid, x.start + s) - y.start))));
+    // Keyframes del texto (segundos desde su `in`): sobre los mismos momentos del vídeo.
+    if (x.claves) {
+      const base = x.in ?? 0;
+      y.claves = Object.fromEntries(
+        Object.entries(x.claves).map(([k, ks]) => [k, Array.isArray(ks) ? ks.map((q) => ({ ...q, t: us(base + mapear(pid, x.start + q.t - base) - y.start) })) : ks]),
+      );
+    }
+    return y;
+  });
+}
