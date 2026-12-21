@@ -19,6 +19,7 @@ import { libre } from '../shared/transformar.mjs';
 import { analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
+import { registrarAnalisis } from './analisis.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -1064,6 +1065,9 @@ function vigilarVolumenes() {
     }, 1500);
   });
 }
+
+// «Edita con IA» (electron/analisis.mjs)
+registrarAnalisis(ipcMain, enviar);
 
 app.whenReady().then(async () => {
   // Sin empaquetar (npm start), el Dock enseñaría el icono de Electron: se pone el de @Film.
