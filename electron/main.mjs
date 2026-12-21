@@ -731,6 +731,18 @@ ipcMain.handle('ia:proponer', async (_e, prompt) => {
   propuestaEnCurso?.kill('SIGTERM'); // solo vale la última (el montaje ha cambiado)
   return proponer(prompt, { alHijo: (h) => (propuestaEnCurso = h) });
 });
+// Chat de edición: su propio `claude` (no corta ni lo cortan las propuestas automáticas).
+let chatEnCurso = null;
+ipcMain.handle('ia:chat', async (_e, prompt) => {
+  chatEnCurso?.kill('SIGTERM');
+  let mio = null;
+  try {
+    return await proponer(prompt, { alHijo: (h) => (chatEnCurso = mio = h) });
+  } finally {
+    if (chatEnCurso === mio) chatEnCurso = null;
+  }
+});
+ipcMain.handle('ia:chatCancelar', async () => chatEnCurso?.kill('SIGTERM'));
 // ── Audio de la voz: igualar volumen y limpiar con IA ──
 ipcMain.handle('audio:sonoridad', async (_e, ruta, desde, dur) => sonoridad(ruta, desde, dur).catch(() => null));
 ipcMain.handle('audio:hayIA', async () => !!deepFilter());

@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('film2', {
   descargarSonido: (op) => ipcRenderer.invoke('sonidos:descargar', op),
   urlFuente: (ruta) => ipcRenderer.invoke('fuentes:url', ruta),
   proponer: (prompt) => ipcRenderer.invoke('ia:proponer', prompt),
+  chatEdicion: (prompt) => ipcRenderer.invoke('ia:chat', prompt),
+  chatCancelar: () => ipcRenderer.invoke('ia:chatCancelar'),
   iaDisponible: () => ipcRenderer.invoke('ia:disponible'),
   genEstado: () => ipcRenderer.invoke('gen:estado'),
   genCoste: (op) => ipcRenderer.invoke('gen:coste', op),
