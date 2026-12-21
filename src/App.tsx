@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
 import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion } from './acciones';
 import { ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
+import { deslizarSeleccion } from './reemplazo';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
 import { Icono } from './componentes/Iconos';
@@ -145,7 +146,10 @@ export function App() {
       else if (cmd && !e.altKey && (k === 'x' || e.code === 'KeyX')) cortarClips();
       else if (cmd && !e.altKey && (k === 'v' || e.code === 'KeyV')) pegarClips();
       else if (cmd) hecho = false;
+      // ⌥, y ⌥. deslizan el contenido del clip un fotograma (⇧: diez), sin moverlo.
+      else if (e.altKey && (e.code === 'Comma' || e.code === 'Period')) hecho = deslizarSeleccion((e.code === 'Comma' ? -1 : 1) * (e.shiftKey ? 10 : 1));
       else if (k === 'b') ajustar({ herramienta: 'cuchilla' });
+      else if (k === 'y') ajustar({ herramienta: 'deslizar' });
       else if (k === 'a') ajustar({ herramienta: 'seleccion' });
       else if (k === 'n') ajustar({ iman: !almacen.get().iman });
       else if (k === 't' && !cmd) anadirSubtitulo();

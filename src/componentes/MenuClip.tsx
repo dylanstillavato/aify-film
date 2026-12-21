@@ -24,6 +24,7 @@ import {
   insertarJunto,
 } from '../acciones';
 import { almacen } from '../estado';
+import { abrirReemplazar } from '../reemplazo';
 
 type Item = { t: string; atajo?: string; fn: () => void; off?: boolean } | '-';
 
@@ -40,6 +41,9 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
   const nTexto = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'texto').length;
   const nMedia = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo !== 'texto' && p.medios[c.medio]).length;
   const hayUnido = sel.some((c) => p.medios[c.medio]?.compuesto);
+  // El sonido enlazado va con su vídeo: se cuentan los vídeos (o, si no hay, los audios).
+  const nVideo = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length;
+  const nReemplazar = nVideo || nMedia;
 
   useLayoutEffect(() => {
     const r = caja.current!.getBoundingClientRect();
@@ -83,6 +87,7 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
           '-',
         ] as Item[])
       : []),
+    ...(nMedia >= 1 ? ([{ t: nReemplazar > 1 ? `Reemplazar ${nReemplazar} clips…` : 'Reemplazar…', atajo: '⌥ + soltar', fn: () => abrirReemplazar() }, '-'] as Item[]) : []),
     { t: 'Copiar', atajo: '⌘C', fn: () => void copiarClips(), off: n === 0 },
     { t: 'Cortar', atajo: '⌘X', fn: cortarClips, off: n === 0 },
     { t: 'Pegar en el cabezal', atajo: '⌘V', fn: pegarClips, off: !hayClipsCopiados() },

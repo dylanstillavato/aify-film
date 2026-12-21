@@ -1,0 +1,57 @@
+/* Reemplazar clip y deslizar su contenido (slip). */
+.reemplazar-lista {
+  max-height: 320px;
+  padding: 0;
+}
+.reemplazar-medio {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  color: inherit;
+}
+.reemplazar-medio:hover:not(:disabled) {
+  border-color: var(--acento);
+}
+.origen-clip {
+  grid-template-columns: 76px 1fr;
+  grid-template-rows: auto auto;
+}
+.origen-clip .valor {
+  grid-column: 2;
+  text-align: left;
+}
+.origen-controles {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.origen-controles input {
+  width: 72px;
+  font-family: var(--mono);
+}
+.herr-deslizar .clip-video,
+.herr-deslizar .clip-audio {
+  cursor: ew-resize;
+}
+.fantasma.reemplazo {
+  border: 2px solid var(--acento);
+  background: rgba(139, 108, 255, 0.3);
+}
+.info-deslizar {
+  position: fixed;
+  z-index: 120;
+  pointer-events: none;
+  background: rgba(10, 10, 12, 0.92);
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.info-deslizar .tope {
+  color: var(--acento);
+}
