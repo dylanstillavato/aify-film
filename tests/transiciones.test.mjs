@@ -74,3 +74,22 @@ test('exportación: el bruto se lee desde el fotograma que contiene el punto de 
   assert.equal(ev.args[0], '-ss');
   assert.ok(Math.abs(Number(ev.args[1]) - ini) < 1e-3 && Number(ev.args[3]) > 1);
 });
+
+test('la mezcla de audio lleva una base de silencio desde el 0 (amix pierde las entradas que empiezan tarde)', async () => {
+  const { construirGrafo } = await import('../electron/exportar.mjs');
+  const { proyectoVacio } = await import('../shared/modelo.mjs');
+  const base = proyectoVacio();
+  const pa = base.pistas.filter((t) => t.tipo === 'audio');
+  const pista = pa[0] || { id: 'a1', tipo: 'audio', papel: 'voz' };
+  const pistas = pa.length ? base.pistas : [...base.pistas, pista];
+  const m = { tipo: 'audio', clave: 'k', ruta: '/x.wav', duracion: 400, audio: true };
+  const clips = [
+    { id: 'a', pista: pista.id, medio: 'm', start: 280, dur: 5, in: 0 },
+    { id: 'b', pista: pista.id, medio: 'm', start: 288, dur: 2, in: 0 },
+  ];
+  const g = construirGrafo({ ...base, pistas, medios: { m }, clips }, { soloAudio: true }).grafo;
+  const mezcla = g.split(';\n').find((x) => /amix=inputs=3/.test(x));
+  assert.ok(mezcla, g);
+  const sil = mezcla.match(/^\[(sil\d+)\]/)?.[1];
+  assert.ok(sil && g.includes(`anullsrc=r=48000:cl=stereo,atrim=duration=`) && g.includes(`[${sil}]`));
+});

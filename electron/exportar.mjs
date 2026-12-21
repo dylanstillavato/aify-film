@@ -969,9 +969,20 @@ export function construirGrafo(proyecto, op = {}) {
     const fs = Math.min(c.fundidoSale || 0, c.dur);
     return (fe > 0.005 ? `,afade=t=in:st=0:d=${n(fe)}` : '') + (fs > 0.005 ? `,afade=t=out:st=${n(Math.max(0, c.dur - fs))}:d=${n(fs)}` : '');
   }
+  // amix (ffmpeg 6) pierde la mezcla entera si todas sus entradas empiezan tarde (adelay de
+  // minutos: un tramo del final de un montaje largo salía en silencio). Una base de silencio
+  // desde el segundo 0 lo evita y no cambia el volumen (normalize=0).
+  const conBase = (lista) => {
+    const sil = `sil${k++}`;
+    filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[${sil}]`);
+    return [sil, ...lista];
+  };
   const mezclar = (lista, nombre) => {
     if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
-    else filtros.push(`${lista.map((x) => `[${x}]`).join('')}amix=inputs=${lista.length}:normalize=0:duration=longest[${nombre}]`);
+    else {
+      const todas = conBase(lista);
+      filtros.push(`${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest[${nombre}]`);
+    }
     return nombre;
   };
   const finales = [];
@@ -999,7 +1010,8 @@ export function construirGrafo(proyecto, op = {}) {
   } else if (!finales.length) filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[aout]`);
   else {
     // Volumen final como el de Instagram/TikTok: −14 LUFS y nunca por encima de −1,5 dB (sin saturar).
-    const final = `${finales.length === 1 ? `[${finales[0]}]` : `${finales.map((x) => `[${x}]`).join('')}amix=inputs=${finales.length}:normalize=0:duration=longest,`}`;
+    const todas = finales.length === 1 ? finales : conBase(finales);
+    const final = `${todas.length === 1 ? `[${todas[0]}]` : `${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest,`}`;
     const sonoridad = proyecto.sonoridad === false ? '' : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
     // Limitador de picos (el af_lineal de los scripts: ganancia fija y alimiter).
     const limitador = proyecto.limitador ? `,alimiter=limit=${n(proyecto.limitador)}:attack=2:release=60:level=0` : '';
