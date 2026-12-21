@@ -129,7 +129,7 @@ export function Visor() {
               <CapaTextos ancho={anchoLienzo} />
             </div>
           )}
-          {proyecto.clips.some((c) => c.grafico?.tipo === 'flashpersona') && <FlashPersona capas={capas} z={subDetras ? 41 : 39} />}
+          {proyecto.clips.some((c) => c.grafico?.tipo === 'flashpersona' || c.grafico?.tipo === 'siluetanegro' || c.grafico?.tipo === 'siluetaparpadeo') && <FlashPersona capas={capas} z={subDetras ? 41 : 39} />}
           <CamaraVisor lienzo={lienzo} />
           <MoverEnVisor />
           <CajaTransformar />

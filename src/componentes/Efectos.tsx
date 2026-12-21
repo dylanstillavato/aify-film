@@ -10,12 +10,13 @@ import { medios, reloj } from '../estado';
 import type { Clip, Grafico, TipoGrafico } from '../tipos';
 import { EFECTOS_CAMARA } from '../../shared/efectos.mjs';
 import './efectos.css';
+import { Documental, TIPOS_DOCUMENTAL } from './Documental';
 
-export const EFECTOS: TipoGrafico[] = ['flash', 'flashpersona', 'destello', 'muro', 'orbita', 'tarjeta', 'sello', 'glitch', 'zoomgolpe', 'temblor', 'latido', 'pelicula'];
+export const EFECTOS: TipoGrafico[] = ['flash', 'flashpersona', 'destello', 'muro', 'orbita', 'tarjeta', 'sello', 'glitch', 'zoomgolpe', 'temblor', 'latido', 'pelicula', ...TIPOS_DOCUMENTAL];
 /** Efectos que solo mueven el vídeo (no pintan nada encima, salvo las franjas del glitch). */
 export const esCamaraTipo = (t: TipoGrafico) => (EFECTOS_CAMARA as string[]).includes(t);
 /** Efectos que van (todo o en parte) detrás de la persona. */
-export const EFECTOS_PERSONA = new Set<TipoGrafico>(['muro', 'orbita']);
+export const EFECTOS_PERSONA = new Set<TipoGrafico>(['muro', 'orbita', 'cabeza']);
 /** Cuántos medios pide cada efecto (0 = ninguno). */
 export const MEDIOS_EFECTO: Partial<Record<TipoGrafico, number>> = { muro: 6, orbita: 5, tarjeta: 1, sello: 1 };
 
@@ -328,6 +329,7 @@ function cuerpo(props: Props, tipo: TipoGrafico) {
     case 'pelicula':
       return <Pelicula {...props} />;
     default:
+      if ((TIPOS_DOCUMENTAL as readonly string[]).includes(tipo)) return <Documental c={props.c} local={props.local} ancho={props.ancho} capa={props.capa} />;
       return null;
   }
 }
