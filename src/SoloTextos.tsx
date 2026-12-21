@@ -4,7 +4,15 @@
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CapaTextos } from './componentes/CapaTextos';
+import { esperarSiluetas } from './componentes/CapaPersona';
 import type { Proyecto } from './tipos';
+
+/** true si había siluetas por llegar (entonces hay que volver a pintar). */
+async function esperarSiluetasPedidas() {
+  const antes = Date.now();
+  await esperarSiluetas();
+  return Date.now() - antes > 1;
+}
 
 export function SoloTextos() {
   const [estado, setEstado] = useState<{ p: Proyecto; t: number; k: number; parte?: 'normal' | 'negativo'; capa?: 'detras' | 'delante'; titulos?: boolean } | null>(null);
@@ -19,6 +27,7 @@ export function SoloTextos() {
     let titulos = false;
     (window as any).__cargar = (json: string, p?: 'normal' | 'negativo', ca?: 'detras' | 'delante', ti?: boolean) => {
       proyecto = JSON.parse(json);
+      (window as any).__proyectoCaptura = proyecto;
       parte = p || undefined;
       capa = ca || undefined;
       titulos = !!ti;
@@ -27,8 +36,10 @@ export function SoloTextos() {
     // `k` = número de serie: se pinta en el píxel (0,0) para que el proceso principal sepa
     // que el fotograma que recibe es este y no uno anterior.
     (window as any).__pintar = (t: number, k: number) =>
-      new Promise((res) => {
+      new Promise(async (res) => {
         flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos }));
+        // Subtítulos detrás de la cabeza: hace falta la silueta de la persona antes de pintar.
+        if (await esperarSiluetasPedidas()) flushSync(() => setEstado({ p: proyecto!, t, k: k, parte, capa, titulos, otra: Math.random() } as any));
         // Vídeos e imágenes de los efectos: al fotograma exacto antes de fotografiar.
         const esperas = [...document.querySelectorAll<HTMLVideoElement | HTMLImageElement>('[data-efecto]')].map(
           (el) =>

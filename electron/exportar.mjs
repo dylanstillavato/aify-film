@@ -16,9 +16,10 @@ import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
 import { filtrosCamara } from '../shared/efectos.mjs';
+import { BLANCO_SILUETA, FOTOGRAMAS_SILUETA, comandosPasoBajo, expresionCurva, expresionesSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO } from '../shared/documental.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
 import { anclasLocales, libre, matrizLibre, parametrosMedio, puntosPerspectiva, rectVisible, zonaVisible } from '../shared/transformar.mjs';
-import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente } from '../shared/modelo.mjs';
+import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente, valorEn } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 
@@ -195,7 +196,8 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
     const s = siluetas[`${m.clave}-r${(((c.rot ?? 0) % 360) + 360) % 360}`];
     // Rampas: sin recorte de la persona (el texto va por delante ahí). Velocidad constante y
     // keyframes sí: la silueta pasa por la misma cadena que el vídeo.
-    if (!s || b - a < 1 / fps || esRampa(c)) continue;
+    // Un solo fotograma también vale (b − a puede quedar una milésima por debajo de 1/fps).
+    if (!s || b - a < 0.5 / fps || esRampa(c)) continue;
     hueco(a - t);
     const d = b - a;
     const nf = Math.max(1, Math.round(d * fps));
@@ -319,6 +321,11 @@ export function construirGrafo(proyecto, op = {}) {
   const entradas = []; // arrays de args
   const filtros = [];
   const medio = (c) => proyecto.medios[c.medio];
+  // Tratamiento del clip (viñeta, B/N, rojo, oscuro, cromático) como trozo de cadena con su coma.
+  const trato = (c) => {
+    const f = filtrosTrato(c.trato, { W, id: `tr${k++}` });
+    return f.length ? `${f.join(',')},` : '';
+  };
 
   const entrada = (c, deVideo = false) => {
     const m = medio(c);
@@ -420,7 +427,7 @@ export function construirGrafo(proyecto, op = {}) {
             `[${sc}]`,
         );
         filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
-        filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
+        filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,${trato(c)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
         segs.push(et);
         tf = fFin;
         continue;
@@ -470,6 +477,7 @@ export function construirGrafo(proyecto, op = {}) {
                 `scale=${Sw}:${Sh}:flags=bicubic`,
                 `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame`,
                 `scale=${W}:${H}:flags=bicubic`,
+                ...filtrosTrato(c.trato, { W, id: `tr${k++}`, zoom: `(${esc.replace(/\bt\b/g, `(n/${fps})`)})/${n(valorEn(c, 'escala', c.in))}` }),
                 `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
           );
           filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
@@ -488,7 +496,7 @@ export function construirGrafo(proyecto, op = {}) {
         );
         filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
         filtros.push(
-          `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`,
+          `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,${trato(c)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`,
         );
         segs.push(et);
         tf = fFin;
@@ -505,6 +513,7 @@ export function construirGrafo(proyecto, op = {}) {
         // Recortar en el bruto lo que se verá y escalar solo eso (un b-roll con zoom no pasa por 4K).
         `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
         `scale=${Math.floor(cw / 2) * 2}:${Math.floor(ch / 2) * 2}:flags=lanczos`,
+        ...filtrosTrato(c.trato, { W, id: `tr${k++}` }),
         `format=${pix}`,
         `pad=${W}:${H}:${Math.max(0, px)}:${Math.max(0, py)}:color=${fondo}`,
         'setsar=1',
@@ -577,6 +586,30 @@ export function construirGrafo(proyecto, op = {}) {
       filtros.push(`[${vfinal}]format=gbrp[${a}]`);
       filtros.push(`[${masc}]format=gbrp[${b}]`);
       filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}'[${et}]`);
+      vfinal = et;
+    }
+  }
+  // Silueta en negro y parpadeo (vlog documental): en cada fotograma, el fondo por su factor,
+  // la silueta en blanco 242 encima y el rebote de exposición (shared/documental.mjs).
+  if (extras?.silueta?.efectos?.length) {
+    const ex = expresionesSilueta(extras.silueta.efectos, fps, A);
+    if (ex.hay) {
+      const sil = extras.silueta.tramos?.length ? enVentana(extras.silueta) : null;
+      let masc = sil?.tramos?.length ? moverMascara(mascaraPersona(proyecto, sil, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A })) : null;
+      if (!masc) {
+        masc = `sn${k++}`;
+        filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(total)},format=gray,setsar=1[${masc}]`);
+      }
+      const zonas = extras.silueta.efectos
+        .map((c) => `between(n,${Math.round(c.start * fps) - Math.round(A * fps)},${Math.round(c.start * fps) - Math.round(A * fps) + (FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0)})`)
+        .join('+');
+      const [a, b, et] = [`sa${k++}`, `sb${k++}`, `sl${k++}`];
+      // Las dos entradas numeradas igual (un fotograma de cada una por fotograma del trozo): si no,
+      // blend empareja mal la silueta (a 15 fps, interpolada) y N se adelanta.
+      filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
+      filtros.push(`[${masc}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
+      const S = `${ex.S}*B/255`;
+      filtros.push(`[${a}][${b}]blend=all_expr='min(255,(A*${ex.F}*(1-${S})+${BLANCO_SILUETA}*${S})*${ex.K})':enable='${zonas}'[${et}]`);
       vfinal = et;
     }
   }
@@ -661,12 +694,43 @@ export function construirGrafo(proyecto, op = {}) {
       const et = `a${k++}`;
       filtros.push(
         `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
+          (c.audio?.reverso ? 'areverse,asetpts=PTS-STARTPTS,' : '') +
           // Velocidad constante: el audio al mismo ritmo que su vídeo, sin cambiar el tono.
           (esConstante(c) ? [...cadenaAtempo(factorConstante(c)), `atrim=duration=${n(c.dur)}`, 'asetpts=PTS-STARTPTS'].map((x) => `${x},`).join('') : '') +
+          filtrosAudioFx(c) +
           `${c.claves?.volumen?.length ? `volume='${expresionClave(c, 'volumen', 1)}':eval=frame` : `volume=${n(c.volumen ?? 1)}`}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
       (porPapel[pista.papel] || porPapel.sfx).push(et);
     }
+  }
+  // Filtros de audio del clip (vlog documental): paso alto, paso bajo con barrido (tres biquads
+  // con Q 0,5, 1 y 1 = |H| 1/(1+(f/fc)^6), cambiados por asendcmd cada 10 ms), medio/lados y canales.
+  function filtrosAudioFx(c) {
+    const a = c.audio;
+    if (!hayAudioFx(a)) return '';
+    const f = [];
+    if (a.pasoAlto) f.push(`highpass=f=${n(a.pasoAlto)}:p=2`);
+    if (a.pasoBajo?.length) {
+      const ids = Q_PASO_BAJO.map((_, j) => `lowpass@pb${k}x${j}`);
+      const f0 = frecuenciaInicial(a.pasoBajo, c.in);
+      const cmds = comandosPasoBajo(a.pasoBajo, c.in, c.dur, ids);
+      const cambia = cmds.length > ids.length * 2;
+      if (cambia) {
+        const dir = op.dirTmp || os.tmpdir();
+        const ruta = path.join(dir, `pasobajo-${k}.cmd`);
+        fs.writeFileSync(ruta, cmds.join('\n') + '\n');
+        f.push(`asendcmd=f='${ruta.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")}'`);
+      }
+      Q_PASO_BAJO.forEach((q, j) => f.push(`lowpass@pb${k}x${j}=f=${n(f0 ?? 20000)}:p=2:t=q:w=${q}:m=${f0 === null ? 0 : 1}`));
+      k++;
+    }
+    if (a.medio?.length || a.lados?.length) {
+      const M = expresionCurva(a.medio, c.in, 1);
+      const S = expresionCurva(a.lados, c.in, 1);
+      f.push(`aeval=exprs='(val(0)+val(1))/2*(${M})+(val(0)-val(1))/2*(${S})|(val(0)+val(1))/2*(${M})-(val(0)-val(1))/2*(${S})':channel_layout=stereo`);
+    }
+    if (a.canales) f.push(`pan=stereo|c0=${n(a.canales[0])}*c0|c1=${n(a.canales[1])}*c1`);
+    return f.map((x) => `${x},`).join('');
   }
   function fundidos(c) {
     const fe = Math.min(c.fundidoEntra || 0, c.dur);
@@ -705,7 +769,9 @@ export function construirGrafo(proyecto, op = {}) {
     // Volumen final como el de Instagram/TikTok: −14 LUFS y nunca por encima de −1,5 dB (sin saturar).
     const final = `${finales.length === 1 ? `[${finales[0]}]` : `${finales.map((x) => `[${x}]`).join('')}amix=inputs=${finales.length}:normalize=0:duration=longest,`}`;
     const sonoridad = proyecto.sonoridad === false ? '' : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
-    filtros.push(`${final}${finales.length === 1 ? '' : ''}apad,atrim=duration=${n(total)}${sonoridad}[aout]`);
+    // Limitador de picos (el af_lineal de los scripts: ganancia fija y alimiter).
+    const limitador = proyecto.limitador ? `,alimiter=limit=${n(proyecto.limitador)}:attack=2:release=60:level=0` : '';
+    filtros.push(`${final}${finales.length === 1 ? '' : ''}apad,atrim=duration=${n(total)}${sonoridad}${limitador}[aout]`);
   }
 
   return { entradas, grafo: filtros.join(';\n'), total, W, H };
@@ -750,7 +816,7 @@ function pasada(args, total, onProgreso, alHijo) {
   return new Promise((res, rej) => {
     hijo.on('close', (codigo, senal) => {
       if (codigo === 0) res();
-      else if (senal) rej(new Error('Exportación cancelada'));
+      else if (senal) rej(Object.assign(new Error('Exportación cancelada'), { senal, errores: errores.slice(-2500) }));
       else rej(new Error(`ffmpeg terminó con código ${codigo}.\n${errores.slice(-2500)}`));
     });
   });

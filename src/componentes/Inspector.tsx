@@ -6,6 +6,7 @@ import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FOR
 import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
+import { EditorAudioFx, EditorTrato } from './EditorDocumental';
 import { EditorEstilo } from './PanelPlantilla';
 import { editarEstiloClip, escalarTexto, estiloATodos } from '../acciones';
 import { useEffect, useState } from 'react';
@@ -114,6 +115,7 @@ export function Inspector() {
             <PanelTransformar clip={clip} ids={seleccion} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && <Velocidad clip={clip} video />}
+            <EditorTrato clip={clip} ed={ed} />
             <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
           </>
         )}
@@ -132,6 +134,7 @@ export function Inspector() {
               ))}
             </div>
             <p className="ayuda">También con los tiradores de las esquinas de arriba del clip en la línea de tiempo.</p>
+            <EditorAudioFx clip={clip} ed={ed} />
             {medio.tipo !== 'imagen' && <Velocidad clip={clip} video={false} />}
           </>
         )}

@@ -10,6 +10,8 @@ import { FORMATOS } from '../shared/modelo.mjs';
 
 import { colorNeutro, encuadreEn, esConstante, factorConstante, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
 import { cssMedio } from '../shared/transformar.mjs';
+import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from '../shared/documental.mjs';
+import { audioDe, despertarAudio } from './audioPrevia';
 import type { Clip, EstadoMedio, Medio, Proyecto } from './tipos';
 
 interface Ranura {
@@ -19,16 +21,43 @@ interface Ranura {
   objetivo: number | null;
 }
 
+const reversos = new Map<string, string | null>();
+/** URL del medio dado la vuelta (null mientras se prepara o si falla). */
+function urlReverso(m: Medio | undefined): string | undefined {
+  if (!m) return undefined;
+  const r = reversos.get(m.clave);
+  if (r !== undefined) return r || undefined;
+  reversos.set(m.clave, null);
+  window.film2
+    .reverso(m)
+    .then((u) => reversos.set(m.clave, u))
+    .catch(() => {});
+  return undefined;
+}
+
 class MotorPista {
   ranuras: Ranura[];
   /** Tiempo del montaje según el sonido de esta pista (si es la maestra y está sonando). */
   tiempoMaestro: number | null = null;
   img: HTMLImageElement | null = null;
+  /** Envoltura de los medios de la pista: lleva el tratamiento del clip activo (filtro y viñeta). */
+  envoltura: HTMLDivElement | null = null;
+  vineta: HTMLDivElement | null = null;
+  svg: SVGSVGElement | null = null;
+  tratoClave = '';
   constructor(
     public pistaId: string,
     public esVideo: boolean,
-    capa: HTMLElement | null,
+    capaPista: HTMLElement | null,
   ) {
+    let capa = capaPista;
+    if (esVideo && capaPista) {
+      this.envoltura = document.createElement('div');
+      this.envoltura.className = 'capa-trato';
+      this.envoltura.style.cssText = 'position:absolute;inset:0;overflow:hidden';
+      capaPista.appendChild(this.envoltura);
+      capa = this.envoltura;
+    }
     const crear = () => {
       const el = esVideo ? document.createElement('video') : document.createElement('audio');
       el.preload = 'auto';
@@ -54,6 +83,67 @@ class MotorPista {
       this.img.className = 'capa-medio';
       this.img.style.opacity = '0';
       capa.appendChild(this.img);
+      this.vineta = document.createElement('div');
+      this.vineta.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none';
+      capa.appendChild(this.vineta);
+    }
+  }
+
+  /**
+   * Tratamiento del clip activo en la vista previa, después del encuadre (como la exportación):
+   * B/N, rojo y oscuro en una feColorMatrix; aberración cromática con feConvolveMatrix (borde que
+   * da la vuelta, como np.roll y rgbashift=edge=wrap) y la viñeta como degradado negro encima.
+   */
+  private tratar(c: Clip | null, W: number, local = 0) {
+    const env = this.envoltura;
+    if (!env) return;
+    const t = c && hayTrato(c.trato) ? c.trato! : null;
+    const k = anchoDe(env) / W;
+    const angulo = t ? anguloVineta(t, (encuadreEn(c!, local) as Clip).escala ?? 1, (encuadreEn(c!, 0) as Clip).escala ?? 1) : 0;
+    const clave = t ? `${c!.id}|${JSON.stringify(t)}|${k.toFixed(4)}|${angulo.toFixed(4)}` : '';
+    if (clave === this.tratoClave) return;
+    this.tratoClave = clave;
+    if (!t) {
+      env.style.filter = '';
+      if (this.vineta) this.vineta.style.display = 'none';
+      return;
+    }
+    const id = `trato-${this.pistaId}`;
+    if (!this.svg) {
+      this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      this.svg.setAttribute('width', '0');
+      this.svg.setAttribute('height', '0');
+      this.svg.style.position = 'absolute';
+      env.parentElement?.appendChild(this.svg);
+    }
+    const m = matrizTrato(t);
+    const partes: string[] = [];
+    if (m) partes.push(`<feColorMatrix type="matrix" values="${m.map((f) => `${f[0]} ${f[1]} ${f[2]} 0 ${f[3]}`).join(' ')} 0 0 0 1 0" />`);
+    if (t.cromatico) {
+      // Rojo corrido +d y azul −d, y la media de 5 copias corridas de −2p a +2p (todo en px de pantalla).
+      const { d, p } = cromaticoPx(t, W);
+      const canal = (i: number, desp: number) => {
+        const taps = [-2, -1, 0, 1, 2].map((j) => Math.round((desp + j * p) * k));
+        const r = Math.max(...taps.map(Math.abs));
+        const nucleo = Array.from({ length: 2 * r + 1 }, () => 0);
+        // SVG: RESULT(x) = Σ SRC(x − targetX + J)·k[orden − 1 − J] → SRC(x − s) cae en J = r − s.
+        for (const s of taps) nucleo[2 * r - (r - s)] += 0.2;
+        const fila = [0, 0, 0, 0].map((_, j) => (j === i ? 1 : 0));
+        const mat = [0, 1, 2].map((q) => (q === i ? fila.concat(0) : [0, 0, 0, 0, 0])).flat().concat([0, 0, 0, 1, 0]).join(' ');
+        return `<feColorMatrix in="base" type="matrix" values="${mat}" result="c${i}" /><feConvolveMatrix in="c${i}" order="${2 * r + 1} 1" kernelMatrix="${nucleo.join(' ')}" targetX="${r}" targetY="0" edgeMode="wrap" preserveAlpha="true" result="o${i}" />`;
+      };
+      partes.push(`<feOffset dx="0" dy="0" result="base" />`);
+      partes.push(canal(0, d), canal(1, 0), canal(2, -d));
+      partes.push(`<feComposite in="o0" in2="o1" operator="arithmetic" k2="1" k3="1" result="rg" /><feComposite in="rg" in2="o2" operator="arithmetic" k2="1" k3="1" />`);
+    }
+    this.svg.innerHTML = partes.length ? `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">${partes.join('')}</filter>` : '';
+    env.style.filter = partes.length ? `url(#${id})` : '';
+    if (this.vineta) {
+      if (t.vineta) {
+        const stops = paradasVineta(angulo).map(([u, a]) => `rgba(0,0,0,${a.toFixed(4)}) ${(u * 100).toFixed(2)}%`);
+        this.vineta.style.background = `radial-gradient(circle farthest-corner at 50% 50%, ${stops.join(', ')})`;
+        this.vineta.style.display = 'block';
+      } else this.vineta.style.display = 'none';
     }
   }
 
@@ -76,13 +166,19 @@ class MotorPista {
     this.tiempoMaestro = null;
     const { w: W, h: H } = FORMATOS[p.formato];
     const clips = p.clips.filter((c) => c.pista === this.pistaId).sort((a, b) => a.start - b.start);
-    const activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
+    let activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
     const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
     // Con color: el proxy con el look aplicado, en cuanto está listo.
+    // Audio al revés: el mismo medio dado la vuelta (se prepara la primera vez que hace falta).
     const url = (c: Clip | null) =>
-      c ? (!this.esVideo && p.medios[c.medio]?.vozLimpia && med[c.medio]?.urlVoz) || (c.look && med[c.medio]?.lookUrl?.[c.look]) || med[c.medio]?.urlProxy : undefined;
+      c
+        ? !this.esVideo && c.audio?.reverso
+          ? urlReverso(p.medios[c.medio])
+          : (!this.esVideo && p.medios[c.medio]?.vozLimpia && med[c.medio]?.urlVoz) || (c.look && med[c.medio]?.lookUrl?.[c.look]) || med[c.medio]?.urlProxy
+        : undefined;
     const tipoActivo = activo ? p.medios[activo.medio]?.tipo : null;
     let listo = true;
+    if (this.esVideo) this.tratar(oculta ? null : activo, W, activo ? Math.max(0, Math.min(activo.dur, t - activo.start)) : 0);
 
     // Imagen fija
     if (this.img) {
@@ -95,6 +191,9 @@ class MotorPista {
 
     const usaMedio = (c: Clip | null) => !!c && p.medios[c.medio]?.tipo !== 'imagen' && !!url(c);
     let rActivo: Ranura | null = null;
+    // Al revés, el archivo dado la vuelta avanza hacia delante desde D − (in + dur).
+    const real = activo;
+    if (activo && !this.esVideo && activo.audio?.reverso) activo = { ...activo, in: Math.max(0, (p.medios[activo.medio]?.duracion ?? 0) - activo.in - activo.dur) };
     if (usaMedio(activo)) {
       // Con rampa de velocidad, el bruto avanza a otro ritmo (misma duración en el montaje); solo
       // el vídeo, su sonido sigue a velocidad normal. Con velocidad constante, vídeo y audio a la vez.
@@ -132,9 +231,14 @@ class MotorPista {
         const local = t - activo!.start;
         const fe = activo!.fundidoEntra ? Math.min(1, Math.max(0, local / activo!.fundidoEntra)) : 1;
         const fs = activo!.fundidoSale ? Math.min(1, Math.max(0, (activo!.dur - local) / activo!.fundidoSale)) : 1;
-        // Volumen con keyframes: el de este instante.
-        const vol = activo!.claves?.volumen?.length ? valorEn(activo!, 'volumen', esperado) : (activo!.volumen ?? 1);
-        el.volume = Math.max(0, Math.min(1, vol * ganancia * fe * fs));
+        // Volumen con keyframes: el de este instante (en el segundo del bruto de verdad).
+        const sReal = fuenteEn(real!, local);
+        const vol = real!.claves?.volumen?.length ? valorEn(real!, 'volumen', sReal) : (real!.volumen ?? 1);
+        const g = muda ? 0 : vol * ganancia * fe * fs;
+        const grafo = audioDe(el);
+        if (grafo) grafo.aplicar(real, sReal, g);
+        else el.volume = Math.max(0, Math.min(1, g));
+        if (reproduciendo) despertarAudio();
       }
     }
     for (const r of this.ranuras) {

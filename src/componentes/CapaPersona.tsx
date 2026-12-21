@@ -3,6 +3,7 @@
 import { efectoPersona, intensidadFlash } from './Efectos';
 import { useEffect, useRef } from 'react';
 import { fin, encuadreEn, colorNeutro } from '../../shared/modelo.mjs';
+import { BLANCO_SILUETA, EFECTOS_SILUETA, siluetaEn } from '../../shared/documental.mjs';
 import { almacen, reloj } from '../estado';
 import type { Clip, Proyecto } from '../tipos';
 import { aplicar, encadenar, escalado, hayRecorte, IDENTIDAD, invertir, matrizGiro, matrizLibre, parametrosMedio, rectVisible, traslacion } from '../../shared/transformar.mjs';
@@ -10,6 +11,17 @@ import { aplicar, encadenar, escalado, hayRecorte, IDENTIDAD, invertir, matrizGi
 export type Silueta = { data: Uint8Array; w: number; h: number; fps: number; n: number };
 const siluetas = new Map<string, Silueta | 'cargando' | 'no'>();
 const avisos = new Set<() => void>();
+const pendientes = new Set<Promise<unknown>>();
+/** Espera a que lleguen las siluetas pedidas (la captura de la exportación, antes de fotografiar). */
+/** Algo más que hay que esperar antes de fotografiar la capa (p. ej. las cifras de Didot). */
+export function esperarTambien(pr: Promise<unknown>) {
+  const q = pr.finally(() => pendientes.delete(q));
+  pendientes.add(q);
+}
+
+export async function esperarSiluetas() {
+  while (pendientes.size) await Promise.all([...pendientes]);
+}
 
 /** Silueta del medio con ese giro, o null si aún no está (la pide y avisa al llegar). */
 export function silueta(p: Proyecto, c: Clip): Silueta | null {
@@ -21,7 +33,7 @@ export function silueta(p: Proyecto, c: Clip): Silueta | null {
   if (s && s !== 'cargando' && s !== 'no') return s;
   if (!s) {
     siluetas.set(k, 'cargando');
-    window.film2
+    const pr = window.film2
       .silueta(m, rot)
       .then(async (r) => {
         if (!r) return siluetas.set(k, 'no');
@@ -29,7 +41,9 @@ export function silueta(p: Proyecto, c: Clip): Silueta | null {
         siluetas.set(k, { data, w: r.w, h: r.h, fps: r.fps, n: r.n });
         avisos.forEach((f) => f());
       })
-      .catch(() => siluetas.set(k, 'no'));
+      .catch(() => siluetas.set(k, 'no'))
+      .finally(() => pendientes.delete(pr));
+    pendientes.add(pr);
   }
   return null;
 }
@@ -224,7 +238,10 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
       const ocultas = new Set(p.pistas.filter((x) => x.oculta).map((x) => x.id));
       let a = 0;
       for (const x of p.clips) if (x.grafico?.tipo === 'flashpersona' && !ocultas.has(x.pista)) a = Math.max(a, intensidadFlash(t - x.start, x.dur));
-      const c0 = a > 0.01 ? clipArriba(p, t) : null;
+      // Silueta en negro / parpadeo (vlog documental): fondo a negro por su factor y silueta en blanco 242.
+      const sil = siluetaEn(p.clips.filter((x) => x.grafico && EFECTOS_SILUETA.includes(x.grafico.tipo) && !ocultas.has(x.pista)), t, p.fps);
+      const conSil = !!sil && (sil.silueta || sil.fondo < 1);
+      const c0 = a > 0.01 || conSil ? clipArriba(p, t) : null;
       const c = c0 ? encuadreEn(c0, t - c0.start) : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? ([...(capas.current.get(c.pista)?.querySelectorAll('video') || [])] as HTMLVideoElement[]).find((x) => x.style.opacity === '1' && x.readyState >= 2) : null;
@@ -244,10 +261,18 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
       g.clearRect(0, 0, W, H);
       pintarPersona(g, W, H, c, v, v.videoWidth, v.videoHeight, s, v.currentTime);
       g.globalCompositeOperation = 'source-atop';
-      g.fillStyle = '#ffffff';
+      const b = conSil ? BLANCO_SILUETA : 255;
+      g.fillStyle = `rgb(${b},${b},${b})`;
       g.fillRect(0, 0, W, H);
+      if (conSil) {
+        // Sin la silueta (parpadeo apagado / rebote), solo el fondo oscurecido.
+        if (!sil!.silueta) g.clearRect(0, 0, W, H);
+        g.globalCompositeOperation = 'destination-over';
+        g.fillStyle = `rgba(0,0,0,${(1 - sil!.fondo).toFixed(4)})`;
+        g.fillRect(0, 0, W, H);
+      }
       g.globalCompositeOperation = 'source-over';
-      cv.style.opacity = String(Math.min(1, a));
+      cv.style.opacity = String(conSil ? 1 : Math.min(1, a));
       pintado = true;
     };
     requestAnimationFrame(paso);

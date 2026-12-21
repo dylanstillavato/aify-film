@@ -3,6 +3,7 @@
 // cálculo es el de shared/efectos.mjs, el mismo que escribe la exportación para ffmpeg.
 import { useEffect, useRef } from 'react';
 import { camaraEn, clipsCamara } from '../../shared/efectos.mjs';
+import { EFECTOS_SILUETA, siluetaEn } from '../../shared/documental.mjs';
 import { almacen, reloj } from '../estado';
 
 export type Cam = { e: number; x: number; y: number; rgb: number };
@@ -57,7 +58,7 @@ export function CamaraVisor({ lienzo }: { lienzo: React.RefObject<HTMLDivElement
       const ancho = el.clientWidth;
       const dx = Math.round(cam.rgb * ancho);
       const tr = transformCamara(cam);
-      const clave = `${tr}|${dx}`;
+      const clave = `${tr}|${dx}|${reloj.get().t.toFixed(3)}`;
       if (clave === ultimo) return;
       ultimo = clave;
       for (const o of svg.current?.querySelectorAll<SVGElement>('feConvolveMatrix') || []) {
@@ -66,7 +67,11 @@ export function CamaraVisor({ lienzo }: { lienzo: React.RefObject<HTMLDivElement
         o.setAttribute('kernelMatrix', k.kernelMatrix);
         o.setAttribute('targetX', k.targetX);
       }
-      const filtro = dx ? 'url(#camara-rgb)' : '';
+      // Rebote de exposición después de la silueta en negro: el vídeo (no los textos) ×1,35 … ×1,03.
+      const ocultas = new Set(p.pistas.filter((x) => x.oculta).map((x) => x.id));
+      const sil = siluetaEn(p.clips.filter((c) => c.grafico && EFECTOS_SILUETA.includes(c.grafico.tipo) && !ocultas.has(c.pista)), reloj.get().t, p.fps);
+      const brillo = sil && sil.brillo !== 1 ? ` brightness(${sil.brillo})` : '';
+      const filtro = `${dx ? 'url(#camara-rgb)' : ''}${brillo}`.trim();
       for (const capa of el.querySelectorAll<HTMLElement>('[data-camara]')) {
         if (capa.style.transform !== tr) capa.style.transform = tr;
         if (capa.style.filter !== filtro) capa.style.filter = filtro;
