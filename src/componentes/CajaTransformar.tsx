@@ -667,16 +667,32 @@ export function PanelTransformar({ clip, ids }: { clip: Clip; ids?: string[] }) 
 }
 
 // ── Varios clips a la vez ──────────────────────────────────────────────
-type Miembro = { c: Clip; geo: Geo; q: number[][] };
+type Miembro = { c: Clip; geo: Geo; q: number[][]; prestada?: Caja };
 
-/** Los clips del grupo con su geometría en el cabezal (los textos, con su recuadro guardado o medido). */
+/**
+ * Los clips del grupo con su geometría en el cabezal (los textos, con su recuadro guardado o medido).
+ * Los textos seleccionados que no se ven en el cabezal (p. ej. todos los subtítulos) no se pueden
+ * medir: toman prestado el recuadro de un texto que sí se ve (de su misma pista si lo hay), para que
+ * el cambio del grupo les llegue igual a todos.
+ */
 function miembrosGrupo(p: Proyecto, ids: string[], t: number, medidas: Record<string, Caja | null>): Miembro[] {
   const out: Miembro[] = [];
+  const sinMedir: Clip[] = [];
   for (const id of ids) {
     const c = p.clips.find((x) => x.id === id);
     if (!c || !tipoTransformable(p, c)) continue;
     const geo = geometria(p, c, t, medidas[id] ?? null);
     if (geo) out.push({ c, geo, q: esquinasVisibles(geo.M, geo.rect) });
+    else if (tipoTransformable(p, c) === 'texto') sinMedir.push(c);
+  }
+  const textos = out.filter((m) => m.geo.tipo === 'texto' && m.geo.caja);
+  for (const c of sinMedir) {
+    const de = textos.find((m) => m.c.pista === c.pista) ?? textos[0];
+    if (!de) continue;
+    const k = de.geo.caja!;
+    const caja = { x: k.x, y: k.y, w: k.w, h: k.h };
+    const geo = geometria(p, { ...c, cajaTexto: caja }, t, null);
+    if (geo) out.push({ c, geo: { ...geo, c }, q: esquinasVisibles(geo.M, geo.rect), prestada: caja });
   }
   return out;
 }
@@ -684,7 +700,8 @@ function miembrosGrupo(p: Proyecto, ids: string[], t: number, medidas: Record<st
 /** Lo que le pasa a un clip con la operación del grupo (desde cómo estaba al empezar el gesto). */
 function aplicarGrupo(base: Clip, m: Miembro, op: Parameters<typeof transformarEnGrupo>[1], W: number, H: number, tc: number): Clip {
   const n = valoresEnGrupo(m.geo.c, m.geo.p, m.geo.tipo === 'medio', op, W, H) as Partial<Record<'escala' | 'escalaX' | 'escalaY' | 'giro' | 'x' | 'y', number>>;
-  let c = base;
+  // Texto fuera del cabezal: se queda con el recuadro prestado (sin él, la exportación no lo transforma).
+  let c = m.prestada && !base.cajaTexto ? { ...base, cajaTexto: m.prestada } : base;
   if (n.escala !== undefined) c = poner(c, 'escala', n.escala, tc);
   if (n.escalaX !== undefined) c = { ...c, escalaX: n.escalaX, escalaY: n.escalaY };
   if (n.giro !== undefined) {
@@ -923,10 +940,17 @@ export function editarTransformacionVarios(ids: string[], cambios: Partial<Pick<
   const p = almacen.get().proyecto;
   const t = reloj.get().t;
   const nuevos = new Map<string, Clip>();
+  // Los textos que no se ven en el cabezal no se pueden medir: toman el recuadro de uno medido
+  // (de su misma pista si lo hay), para que el cambio les llegue a todos (p. ej. todos los subtítulos).
+  const medidos = ids.map((id) => p.clips.find((c) => c.id === id)).filter((c): c is Clip => !!c && tipoTransformable(p, c) === 'texto').map(conCaja).filter((c) => c.cajaTexto);
   for (const id of ids) {
     const c0 = p.clips.find((c) => c.id === id);
     if (!c0 || !tipoTransformable(p, c0)) continue;
     let c = conCaja(c0);
+    if (tipoTransformable(p, c) === 'texto' && !c.cajaTexto) {
+      const de = medidos.find((m) => m.pista === c.pista) ?? medidos[0];
+      if (de?.cajaTexto) c = { ...c, cajaTexto: { ...de.cajaTexto } };
+    }
     if (tipoTransformable(p, c) === 'texto' && !c.cajaTexto && Object.keys(cambios).some((k) => k !== 'x' && k !== 'y')) continue;
     const w = valoresTransformar(p, c);
     for (const [k, val] of Object.entries(cambios)) {
