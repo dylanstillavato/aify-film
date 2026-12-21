@@ -9,7 +9,8 @@ import { FORMATOS } from '../shared/modelo.mjs';
 // reproducir al arrancar, el reloj espera.
 
 import { colorNeutro, encuadreEn, esConstante, factorConstante, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
-import type { Clip, EstadoMedio, Proyecto } from './tipos';
+import { cssMedio } from '../shared/transformar.mjs';
+import type { Clip, EstadoMedio, Medio, Proyecto } from './tipos';
 
 interface Ranura {
   el: HTMLMediaElement;
@@ -73,7 +74,7 @@ class MotorPista {
   /** Devuelve false si el activo no está listo para reproducir (el reloj espera). */
   actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean, ganancia = 1, maestra = false): boolean {
     this.tiempoMaestro = null;
-    const asp = FORMATOS[p.formato].w / FORMATOS[p.formato].h;
+    const { w: W, h: H } = FORMATOS[p.formato];
     const clips = p.clips.filter((c) => c.pista === this.pistaId).sort((a, b) => a.start - b.start);
     const activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
     const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
@@ -88,7 +89,7 @@ class MotorPista {
       if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
         if (this.img.src !== url(activo)) this.img.src = url(activo)!;
         this.img.style.opacity = '1';
-        colocarMedio(this.img, encuadreEn(activo, t - activo.start), asp);
+        colocarMedio(this.img, encuadreEn(activo, t - activo.start), p.medios[activo.medio], W, H);
       } else this.img.style.opacity = '0';
     }
 
@@ -124,7 +125,7 @@ class MotorPista {
       if (this.esVideo) {
         const v = el as HTMLVideoElement;
         v.style.opacity = oculta ? '0' : '1';
-        colocarMedio(v, encuadreEn(activo!, t - activo!.start), asp);
+        colocarMedio(v, encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H);
       } else {
         el.muted = muda;
         // Fundidos de entrada y salida del clip.
@@ -158,27 +159,42 @@ class MotorPista {
   }
 }
 
+/** Ancho en px de cada capa del visor (sin leer el diseño en cada fotograma). */
+const anchos = new WeakMap<HTMLElement, number>();
+const observador = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((es) => es.forEach((e) => anchos.set(e.target as HTMLElement, (e.target as HTMLElement).clientWidth)));
+function anchoDe(capa: HTMLElement) {
+  let w = anchos.get(capa);
+  if (w === undefined) {
+    w = capa.clientWidth;
+    anchos.set(capa, w);
+    observador?.observe(capa);
+  }
+  return w;
+}
+
 /**
  * Coloca el medio en el lienzo: llena el lienzo (como la exportación), con su zoom, posición,
- * giro y volteos. `asp` = ancho/alto del lienzo. Girado 90°, la caja del medio es la del
- * lienzo con lados intercambiados y luego se gira, así sigue llenándolo.
+ * giro, volteos y la transformación libre (giro libre, estirado, perspectiva, recorte). El
+ * elemento mide lo que el bruto entero a tamaño de cubrir el lienzo y una sola matrix3d lo
+ * lleva a su sitio: la misma matriz que usa la exportación (shared/transformar.mjs).
  */
-export function colocarMedio(el: HTMLElement, c: Clip, asp: number) {
-  const r = (((c.rot ?? 0) % 360) + 360) % 360;
-  const lado = r === 90 || r === 270;
-  const w = lado ? 100 / asp : 100; // % del ancho del lienzo
-  const h = lado ? 100 * asp : 100; // % del alto del lienzo
-  el.style.width = `${w}%`;
-  el.style.height = `${h}%`;
-  el.style.left = `${(100 - w) / 2}%`;
-  el.style.top = `${(100 - h) / 2}%`;
-  // translate en % de la propia caja: se pasa a % del lienzo.
-  const tx = ((c.x ?? 0) * 100 * 100) / w;
-  const ty = ((c.y ?? 0) * 100 * 100) / h;
+export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: number, H: number) {
+  const capa = el.parentElement;
+  if (!capa || !m?.ancho || !m?.alto) return;
+  const k = anchoDe(capa) / W;
+  if (!k) return;
+  const css = cssMedio(m, c, W, H, k);
+  el.style.inset = 'auto';
+  el.style.left = '0px';
+  el.style.top = '0px';
+  el.style.width = `${css.ancho}px`;
+  el.style.height = `${css.alto}px`;
+  el.style.transformOrigin = '0 0';
   // Color manual: filtro SVG del clip (lo pinta <DefsColor/> en el visor).
   const filtro = colorNeutro(c.color) ? '' : `url(#color-${c.id})`;
   if (el.style.filter !== filtro) el.style.filter = filtro;
-  el.style.transform = `translate(${tx}%, ${ty}%) rotate(${r}deg) scale(${(c.espejoH ? -1 : 1) * (c.escala ?? 1)}, ${(c.espejoV ? -1 : 1) * (c.escala ?? 1)})`;
+  if (el.style.transform !== css.transform) el.style.transform = css.transform;
+  if (el.style.clipPath !== css.clip) el.style.clipPath = css.clip;
 }
 
 export class Motor {

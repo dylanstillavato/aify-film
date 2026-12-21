@@ -1,6 +1,7 @@
 import { ajustar, almacen } from '../estado';
 import { EditorBloque, EditorEfecto, efectoEnTodos, EntradaSalida } from './EditorBloque';
 import { EditorGrafico } from './PanelGraficos';
+import { PanelTransformar } from './CajaTransformar';
 import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FORMATOS, timecode, esConstante, factorConstante, finFuente, largoFuente, limitarFactor, FACTOR_MIN, FACTOR_MAX } from '../../shared/modelo.mjs';
 import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
 import type { FormaRampa, PropAnimable } from '../tipos';
@@ -70,7 +71,7 @@ export function Inspector() {
             <br />
             <b>Atajos</b>
             <br />
-            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · Alt al arrastrar = solo ese clip, sin su enlazado
+            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · Alt al arrastrar = solo ese clip, sin su enlazado
           </p>
         </div>
       </div>
@@ -110,6 +111,7 @@ export function Inspector() {
               <span className="tenue mini">{clip.rot ? `${clip.rot}°` : ''}</span>
             </div>
             <Encuadre clip={clip} />
+            {clips.length === 1 && <PanelTransformar clip={clip} />}
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && <Velocidad clip={clip} video />}
             <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
@@ -206,6 +208,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
           </div>
         )}
         </>)}
+        {almacen.get().seleccion.length === 1 && <PanelTransformar clip={clip} />}
       </div>
     </div>
   );
@@ -306,6 +309,7 @@ const PROPS: { prop: PropAnimable; etiqueta: string; min: number; max: number; p
   { prop: 'escala', etiqueta: 'Zoom', min: 0.3, max: 4, paso: 0.01, base: 1, mostrar: (v) => `${Math.round(v * 100)}%` },
   { prop: 'x', etiqueta: 'Horizontal', min: -1, max: 1, paso: 0.005, base: 0, mostrar: (v) => `${Math.round(v * 100)}` },
   { prop: 'y', etiqueta: 'Vertical', min: -1, max: 1, paso: 0.005, base: 0, mostrar: (v) => `${Math.round(v * 100)}` },
+  { prop: 'giro', etiqueta: 'Rotación', min: -180, max: 180, paso: 0.5, base: 0, mostrar: (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')}°` },
 ];
 
 /** Zoom y posición con keyframes: el rombo pone/quita un keyframe en el cabezal; con keyframes, mover el deslizador lo pone ahí. */

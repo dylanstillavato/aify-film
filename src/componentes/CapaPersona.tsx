@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { fin, encuadreEn, colorNeutro } from '../../shared/modelo.mjs';
 import { almacen, reloj } from '../estado';
 import type { Clip, Proyecto } from '../tipos';
+import { aplicar, encadenar, escalado, hayRecorte, IDENTIDAD, invertir, matrizGiro, matrizLibre, parametrosMedio, rectVisible, traslacion } from '../../shared/transformar.mjs';
 
 export type Silueta = { data: Uint8Array; w: number; h: number; fps: number; n: number };
 const siluetas = new Map<string, Silueta | 'cargando' | 'no'>();
@@ -66,44 +67,49 @@ function mascara(s: Silueta, i: number, hueco = 0) {
 }
 
 /**
- * Dibuja en `g` (W×H) la fuente (vídeo o imagen, en la orientación del archivo) recortada con
- * la silueta, colocada como el visor coloca el clip (cubrir, giro, escala, posición).
+ * Lleva `g` a las coordenadas del bruto sin girar centrado en 0 (mide dw × dh), con la misma
+ * colocación que el visor (cubrir, giro, espejo, escala, posición, giro libre y estirado). La
+ * perspectiva no se puede dibujar en un canvas 2D: aquí se ignora. Con recorte, recorta.
  */
-/** Aplica en `g` la colocación del clip (cubrir, giro, espejo, escala, posición) y llama a `dibujar(dw, dh)`. */
-export function conColocacion(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, vw: number, vh: number, dibujar: (dw: number, dh: number) => void) {
+function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, vw: number, vh: number) {
+  const m = { ancho: vw, alto: vh };
+  const p = parametrosMedio(m, c, W, H);
   const r = ((((c.rot ?? 0) % 360) + 360) % 360);
   const lado = r === 90 || r === 270;
-  const bw = lado ? H : W;
-  const bh = lado ? W : H;
-  const k = Math.max(bw / vw, bh / vh);
+  const dw = lado ? p.bh : p.bw;
+  const dh = lado ? p.bw : p.bh;
+  const A = encadenar(matrizLibre({ ...p, hom: IDENTIDAD }), matrizGiro(c), escalado(1 / dw, 1 / dh), traslacion(dw / 2, dh / 2));
+  g.transform(A[0], A[3], A[1], A[4], A[2], A[5]);
+  if (hayRecorte(c)) {
+    const Gi = invertir(matrizGiro(c))!;
+    const { u0, u1, v0, v1 } = rectVisible(c);
+    const a = aplicar(Gi, u0, v0);
+    const b = aplicar(Gi, u1, v1);
+    const x0 = Math.min(a[0], b[0]);
+    const y0 = Math.min(a[1], b[1]);
+    g.beginPath();
+    g.rect(-dw / 2 + x0 * dw, -dh / 2 + y0 * dh, Math.abs(b[0] - a[0]) * dw, Math.abs(b[1] - a[1]) * dh);
+    g.clip();
+  }
+  return { dw, dh };
+}
+
+/** Aplica en `g` la colocación del clip (cubrir, giro, espejo, escala, posición) y llama a `dibujar(dw, dh)`. */
+export function conColocacion(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, vw: number, vh: number, dibujar: (dw: number, dh: number) => void) {
   g.save();
-  g.translate(W / 2 + (c.x ?? 0) * W, H / 2 + (c.y ?? 0) * H);
-  g.rotate((r * Math.PI) / 180);
-  g.scale((c.espejoH ? -1 : 1) * (c.escala ?? 1), (c.espejoV ? -1 : 1) * (c.escala ?? 1));
-  dibujar(vw * k, vh * k);
+  const { dw, dh } = colocar(g, W, H, c, vw, vh);
+  dibujar(dw, dh);
   g.restore();
 }
 
 export function pintarPersona(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, fuente: CanvasImageSource, vw: number, vh: number, s: Silueta, tFuente: number) {
-  const r = ((((c.rot ?? 0) % 360) + 360) % 360);
-  const lado = r === 90 || r === 270;
-  const bw = lado ? H : W;
-  const bh = lado ? W : H;
-  const k = Math.max(bw / vw, bh / vh);
-  const dw = vw * k;
-  const dh = vh * k;
+  g.save();
+  const { dw, dh } = colocar(g, W, H, c, vw, vh);
   // La máscara va a 15 fps: entre dos máscaras se mezclan (si no, el borde va a saltos y deja fantasma).
   const pos = Math.max(0, Math.min(s.n - 1, tFuente * s.fps));
   const i0 = Math.floor(pos);
   const i1 = Math.min(s.n - 1, i0 + 1);
   const f = pos - i0;
-  g.save();
-  g.translate(W / 2 + (c.x ?? 0) * W, H / 2 + (c.y ?? 0) * H);
-  g.rotate((r * Math.PI) / 180);
-  g.scale((c.espejoH ? -1 : 1) * (c.escala ?? 1), (c.espejoV ? -1 : 1) * (c.escala ?? 1));
-  g.beginPath();
-  g.rect(-bw / 2, -bh / 2, bw, bh);
-  g.clip();
   g.imageSmoothingQuality = 'medium';
   g.globalAlpha = i1 === i0 ? 1 : 1 - f;
   g.drawImage(mascara(s, i0, 0), -dw / 2, -dh / 2, dw, dh);
@@ -174,7 +180,7 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
         return;
       }
       // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
-      const clave = `${c.id}|${JSON.stringify(c.color ?? '')}|${v.currentTime}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}`;
+      const clave = `${c.id}|${JSON.stringify(c.color ?? '')}|${v.currentTime}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}`;
       if (clave === ultimo) return;
       ultimo = clave;
       // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:

@@ -52,6 +52,13 @@ export interface Clip {
   texto?: string;
   tiempos?: number[];
   rot?: number; // 0, 90, 180 o 270 (sentido de las agujas)
+  // Transformación libre (como Ctrl+T): todo opcional, sin nada el clip se ve como siempre.
+  giro?: number; // rotación libre en grados (sentido de las agujas), encima de `rot`; admite keyframes
+  escalaX?: number; // estirado horizontal (× escala), 1 = igual
+  escalaY?: number; // estirado vertical (× escala), 1 = igual
+  recorte?: { izq: number; der: number; arriba: number; abajo: number }; // fracciones del contenido que se quitan por cada lado
+  esquinas?: { x: number; y: number }[]; // perspectiva: desplazamiento de las 4 esquinas (arriba izq., arriba dcha., abajo dcha., abajo izq.) en fracciones del contenido
+  cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
@@ -69,7 +76,7 @@ export interface ColorManual {
   tinte: number; // -1 verde … +1 magenta
 }
 
-export type PropAnimable = 'escala' | 'x' | 'y' | 'volumen';
+export type PropAnimable = 'escala' | 'x' | 'y' | 'giro' | 'volumen';
 export interface Clave {
   t: number; // segundo del bruto
   v: number;

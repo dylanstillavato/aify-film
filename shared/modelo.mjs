@@ -594,10 +594,10 @@ export function planValido(plan, n) {
 // (`{ forma: 'constante', factor }`, como «Velocidad/duración» de Premiere): el clip lee
 // [in, in + dur·factor) del bruto, así que cambiar el factor cambia su duración.
 
-export const PROPS_ANIMABLES = ['escala', 'x', 'y']; // encuadre (vídeo e imagen)
+export const PROPS_ANIMABLES = ['escala', 'x', 'y', 'giro']; // encuadre (vídeo e imagen); giro = rotación libre en grados
 /** Todo lo que puede llevar keyframes: el encuadre y el volumen (audio). */
-export const TODAS_CLAVES = ['escala', 'x', 'y', 'volumen'];
-const BASE_PROP = { escala: 1, x: 0, y: 0, volumen: 1 };
+export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'volumen'];
+const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, volumen: 1 };
 const suave = (u) => u * u * (3 - 2 * u);
 
 /** Valor de una propiedad en el segundo `fuente` del bruto. */
@@ -622,7 +622,7 @@ export const tieneClaves = (c) => PROPS_ANIMABLES.some((k) => c.claves?.[k]?.len
 export function encuadreEn(c, local) {
   if (!tieneClaves(c)) return c;
   const f = fuenteEn(c, local);
-  return { ...c, escala: valorEn(c, 'escala', f), x: valorEn(c, 'x', f), y: valorEn(c, 'y', f) };
+  return { ...c, escala: valorEn(c, 'escala', f), x: valorEn(c, 'x', f), y: valorEn(c, 'y', f), giro: valorEn(c, 'giro', f) };
 }
 
 /** Pone (o cambia) un keyframe de `prop` con valor `v` en el segundo `fuente` del bruto. */

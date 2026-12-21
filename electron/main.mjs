@@ -15,6 +15,7 @@ import * as byteplus from './byteplus.mjs';
 import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
+import { libre } from '../shared/transformar.mjs';
 import { analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
@@ -241,7 +242,7 @@ let trozos = null;
 function motorTrozos() {
   if (trozos) return trozos;
   const h = crypto.createHash('sha1');
-  for (const f of ['exportar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs']) {
+  for (const f of ['exportar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs']) {
     try {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
@@ -300,7 +301,7 @@ ipcMain.handle('exportar:elegirCarpeta', async () => {
 // ── Capas de la exportación que no son ffmpeg puro ────────────────
 // Subtítulos en bloques / detrás de la persona: se fotografía la misma capa de la vista previa
 // (ventana invisible, fondo transparente) y se pasa a ffmpeg como vídeo con transparencia.
-async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa = null, ventana = null) {
+async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa = null, ventana = null, conTitulos = false) {
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const fps = proyecto.fps;
   const total = Math.max(duracionProyecto(proyecto), 1 / fps);
@@ -308,7 +309,8 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
   // (los gráficos de cualquier pista de texto, también la de títulos)
   const ids = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel !== 'titulo' && !t.oculta).map((t) => t.id));
   const titulos = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
-  const subs = proyecto.clips.filter((c) => (ids.has(c.pista) && (c.texto || c.grafico)) || (titulos.has(c.pista) && c.grafico));
+  // Con algún título transformado (Ctrl+T), los títulos también se fotografían (libass no sabe hacerlo).
+  const subs = proyecto.clips.filter((c) => (ids.has(c.pista) && (c.texto || c.grafico)) || (titulos.has(c.pista) && (c.grafico || (conTitulos && c.texto))));
   if (!subs.length) return null;
   // Trozo: solo sus fotogramas (el .mov empieza en el primero del trozo).
   const f0 = ventana ? ventana.fa : 0;
@@ -340,7 +342,7 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
       }
     }
     await win.webContents.executeJavaScript(`window.__urlsMedios = ${JSON.stringify(urls)}`);
-    await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(parte)}, ${JSON.stringify(capa)})`);
+    await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(parte)}, ${JSON.stringify(capa)}, ${conTitulos ? 'true' : 'false'})`);
     const salida = path.join(dir, `subtitulos${parte === 'negativo' ? '-negativo' : ''}${capa ? `-${capa}` : ''}.mov`);
     const ff = spawn(FFMPEG, ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-', '-c:v', 'qtrle', '-pix_fmt', 'argb', salida], { stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
@@ -442,21 +444,24 @@ function banderasCapas(proyecto) {
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
   const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c));
   const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
-  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || proyecto.clips.some((c) => c.estilo || (c.texto && (c.escala ?? 1) !== 1)));
+  // Títulos con transformación libre (giro, perspectiva, recorte…): se fotografían con los subtítulos.
+  const pistasTitulo = new Set((proyecto.pistas || []).filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
+  const titulos = proyecto.clips.some((c) => c.texto && pistasTitulo.has(c.pista) && libre(c));
+  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || titulos || proyecto.clips.some((c) => c.estilo || (c.texto && ((c.escala ?? 1) !== 1 || libre(c)))));
   // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
-  const delante = subDetras && proyecto.clips.some((c) => c.delante || pinta(c) || c.diseno?.lineas?.some((l) => l.delante));
-  return { capas, subDetras, subNegativo, delante };
+  const delante = subDetras && (titulos || proyecto.clips.some((c) => c.delante || pinta(c) || c.diseno?.lineas?.some((l) => l.delante)));
+  return { capas, subDetras, subNegativo, delante, titulos };
 }
 
 async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas = banderasCapas(proyecto)) {
-  const { capas, subDetras, subNegativo, delante } = banderas;
+  const { capas, subDetras, subNegativo, delante, titulos = false } = banderas;
   if (!capas) return null;
   const persona = subDetras ? await siluetasExport(proyecto) : null;
   const neg = subNegativo;
   const pasos = (neg ? 2 : 1) * (delante ? 2 : 1);
   let hecho = 0;
   const captura = async (parte, capa) => {
-    const r = await capturarSubtitulos(proyecto, dir, (x) => alProgreso?.((hecho + x) / pasos), parte, capa, ventana);
+    const r = await capturarSubtitulos(proyecto, dir, (x) => alProgreso?.((hecho + x) / pasos), parte, capa, ventana, titulos);
     hecho++;
     return r;
   };
@@ -480,7 +485,7 @@ async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas
     }
     flash = { tramos, siluetas, clips: flashes.map((c) => ({ start: c.start, dur: c.dur })) };
   }
-  return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash };
+  return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash, titulos };
 }
 
 ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {

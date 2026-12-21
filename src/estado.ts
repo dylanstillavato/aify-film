@@ -20,7 +20,7 @@ export interface Estado {
   exportando: boolean;
 }
 
-function crearAlmacen<T>(inicial: T) {
+export function crearAlmacen<T>(inicial: T) {
   let valor = inicial;
   const oyentes = new Set<() => void>();
   return {

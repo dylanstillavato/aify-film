@@ -1,2 +1,123 @@
 .calidad-vista { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #a1a1aa; }
 .calidad-vista select { background: #1c1c20; color: #e4e4e7; border: 1px solid #333; border-radius: 6px; padding: 2px 6px; font-size: 12px; }
+
+/* ── Transformación libre (como Ctrl+T) ── */
+.caja-transformar {
+  position: absolute;
+  inset: 0;
+  z-index: 46;
+  pointer-events: none;
+  touch-action: none;
+}
+.caja-transformar.activa {
+  pointer-events: auto;
+  cursor: default;
+}
+.caja-transformar svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.caja-transformar .borde {
+  fill: none;
+  stroke: #4da3ff;
+  vector-effect: non-scaling-stroke;
+}
+.caja-transformar.activa .borde {
+  fill: rgba(77, 163, 255, 0.04);
+  cursor: move;
+}
+.caja-transformar .contenido {
+  fill: none;
+  stroke: #ffffff88;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.caja-transformar .asa {
+  position: absolute;
+  width: var(--asa);
+  height: var(--asa);
+  transform: translate(-50%, -50%);
+  background: #fff;
+  border: 1.5px solid #4da3ff;
+  box-sizing: border-box;
+  pointer-events: auto;
+}
+.caja-transformar .asa.recorte {
+  background: #111;
+  border-color: #fff;
+}
+.caja-transformar .asa.perspectiva {
+  background: #4da3ff;
+}
+.caja-transformar .zona-girar {
+  position: absolute;
+  width: calc(var(--asa) * 5);
+  height: calc(var(--asa) * 5);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: auto;
+}
+.caja-transformar.activa .borde,
+.caja-transformar .barra-transformar {
+  pointer-events: auto;
+}
+.barra-transformar {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  transform-origin: 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 8px;
+  background: rgba(20, 20, 24, 0.86);
+  color: #e4e4e7;
+  font-size: 12px;
+  white-space: nowrap;
+  z-index: 2;
+}
+.barra-transformar button {
+  background: #2a2a30;
+  color: #e4e4e7;
+  border: 1px solid #3a3a42;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.barra-transformar button.en {
+  background: #4da3ff;
+  border-color: #4da3ff;
+  color: #0b0b0d;
+}
+
+/* Inspector: transformación */
+.campos-transformar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  margin: 4px 0 6px;
+}
+.campos-transformar label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: #a1a1aa;
+}
+.campos-transformar input {
+  width: 64px;
+  background: #1c1c20;
+  color: #e4e4e7;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 12px;
+  text-align: right;
+}

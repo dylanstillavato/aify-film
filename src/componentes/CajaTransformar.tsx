@@ -1,0 +1,592 @@
+// Transformación libre en el visor (como Ctrl+T de Photoshop). Con un vídeo, una imagen, un texto o
+// un gráfico seleccionado aparece su caja: asas para escalar (esquinas proporcionales, ⇧ libre; lados
+// en un eje, ⇧ proporcional; ⌥ desde el centro), girar (justo fuera de una esquina, ⇧ de 15 en 15°),
+// perspectiva (⌘ o Ctrl + esquina) y recortar (modo recorte, tecla C). Al tocar un asa (o con ⌘T)
+// se entra en «Transformación libre»: Intro o clic fuera acepta, Esc lo deja como estaba, las
+// flechas mueven 1 px (⇧ 10 px). Un paso de deshacer por gesto. La matemática es la de la
+// exportación: shared/transformar.mjs.
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave } from '../../shared/modelo.mjs';
+import {
+  aContenido,
+  anguloDesde,
+  dentro,
+  escalarConAsa,
+  esquinasConPunto,
+  esquinasVisibles,
+  libre,
+  matrizLibre,
+  normalizarGrados,
+  parametrosMedio,
+  parametrosTexto,
+  rectVisible,
+  recorteDe,
+} from '../../shared/transformar.mjs';
+import { almacen, cambiar, cambiarSinPaso, crearAlmacen, marcarPaso, reloj, useEstado } from '../estado';
+import { esEfecto } from './Efectos';
+import type { Clip, Proyecto } from '../tipos';
+
+type Caja = { x: number; y: number; w: number; h: number };
+type Tipo = 'medio' | 'texto';
+type Geo = { tipo: Tipo; c: Clip; p: NonNullable<ReturnType<typeof parametrosTexto>>; M: number[]; rect: { u0: number; u1: number; v0: number; v1: number }; caja?: Caja };
+
+/** Estado de la caja: activa = en «Transformación libre» (teclado, aceptar/cancelar). */
+export const transformar = crearAlmacen<{ activa: boolean; recorte: boolean; clip: string | null; antes: Clip | null }>({ activa: false, recorte: false, clip: null, antes: null });
+const useTransformar = () => useSyncExternalStore(transformar.suscribir, transformar.get);
+
+const PROPS_LIBRES = ['escala', 'x', 'y', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'cajaTexto', 'claves'] as const;
+
+/** Lo que se puede transformar: vídeo o imagen, texto o gráfico (no los efectos de pantalla completa). */
+export function tipoTransformable(p: Proyecto, c: Clip | undefined): Tipo | null {
+  if (!c) return null;
+  const pista = p.pistas.find((t) => t.id === c.pista);
+  if (!pista || pista.oculta) return null;
+  if (pista.tipo === 'video') return ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) ? 'medio' : null;
+  if (pista.tipo === 'texto') {
+    if (c.grafico) return esEfecto(c.grafico) ? null : 'texto';
+    return c.texto ? 'texto' : null;
+  }
+  return null;
+}
+
+/** El clip seleccionado que se puede transformar y se ve en el cabezal. */
+function elegido(t: number) {
+  const e = almacen.get();
+  if (e.seleccion.length !== 1) return null;
+  const c = e.proyecto.clips.find((x) => x.id === e.seleccion[0]);
+  if (!c || !tipoTransformable(e.proyecto, c) || t < c.start - 1e-4 || t >= fin(c) - 1e-4) return null;
+  return c;
+}
+
+/**
+ * Recuadro del contenido de un texto o gráfico en el visor (fracciones del lienzo, sin su x/y):
+ * la unión de sus letras y de sus piezas sin hijos (imágenes, emojis, formas), en todas las capas.
+ */
+export function medirTexto(id: string, c: Clip): Caja | null {
+  const lienzo = document.querySelector<HTMLElement>('.visor .lienzo');
+  if (!lienzo) return null;
+  const L = lienzo.getBoundingClientRect();
+  if (!L.width || !L.height) return null;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  const sumar = (r: DOMRect) => {
+    if (r.width < 0.5 || r.height < 0.5) return;
+    x0 = Math.min(x0, r.left);
+    y0 = Math.min(y0, r.top);
+    x1 = Math.max(x1, r.right);
+    y1 = Math.max(y1, r.bottom);
+  };
+  for (const raiz of lienzo.querySelectorAll<HTMLElement>(`[data-clip="${CSS.escape(id)}"]`)) {
+    const tw = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (n.nodeType === Node.TEXT_NODE) {
+        if (!n.textContent?.trim()) continue;
+        const r = document.createRange();
+        r.selectNodeContents(n);
+        sumar(r.getBoundingClientRect());
+      } else if (!(n as Element).firstElementChild && !(n as Element).textContent?.trim()) sumar((n as Element).getBoundingClientRect());
+    }
+  }
+  if (!Number.isFinite(x0)) return null;
+  // Si ya va transformado, lo medido no vale (el recuadro guardado manda).
+  return { x: (x0 - L.left) / L.width - (c.x ?? 0), y: (y0 - L.top) / L.height - (c.y ?? 0), w: (x1 - x0) / L.width, h: (y1 - y0) / L.height };
+}
+
+/** Geometría del clip en el cabezal (píxeles del proyecto). */
+function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | null {
+  const { w: W, h: H } = FORMATOS[p.formato];
+  const tipo = tipoTransformable(p, c);
+  if (tipo === 'medio') {
+    const m = p.medios[c.medio];
+    if (!m?.ancho) return null;
+    const ahora = encuadreEn(c, Math.min(c.dur, Math.max(0, t - c.start))) as Clip;
+    const pm = parametrosMedio(m, ahora, W, H);
+    return { tipo, c: ahora, p: pm, M: matrizLibre(pm), rect: rectVisible(ahora) };
+  }
+  if (tipo === 'texto') {
+    const caja = c.cajaTexto ?? medida;
+    if (!caja) return null;
+    const pt = parametrosTexto({ ...c, cajaTexto: caja }, W, H)!;
+    return { tipo, c, p: pt, M: matrizLibre(pt), rect: rectVisible(c), caja };
+  }
+  return null;
+}
+
+/** Cambia una propiedad del encuadre: con keyframes de esa propiedad, en el cabezal. */
+function poner(c: Clip, prop: 'escala' | 'x' | 'y' | 'giro', v: number, t: number): Clip {
+  if (c.claves?.[prop]?.length) return ponerClave(c, prop, fuenteEn(c, Math.min(c.dur, Math.max(0, t - c.start))), v) as Clip;
+  return { ...c, [prop]: v };
+}
+
+function editarClip(id: string, fn: (c: Clip) => Clip, conPaso: boolean) {
+  const f = (p: Proyecto) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? fn(c) : c)) });
+  if (conPaso) cambiar(f);
+  else cambiarSinPaso(f);
+}
+
+/** Entra en «Transformación libre» sobre el clip (guarda cómo estaba para Esc). */
+export function abrirTransformar(id?: string) {
+  const e = almacen.get();
+  const cid = id ?? e.seleccion[0];
+  const c = e.proyecto.clips.find((x) => x.id === cid);
+  const t = reloj.get().t;
+  if (!c || e.seleccion.length !== 1 || !tipoTransformable(e.proyecto, c) || t < c.start - 1e-4 || t >= fin(c) - 1e-4) return false;
+  const s = transformar.get();
+  if (s.activa && s.clip === cid) return true;
+  transformar.set({ activa: true, recorte: false, clip: cid, antes: c });
+  return true;
+}
+export function aceptarTransformar() {
+  if (transformar.get().activa) transformar.set({ activa: false, recorte: false, clip: null, antes: null });
+}
+export function cancelarTransformar() {
+  const s = transformar.get();
+  if (!s.activa || !s.antes) return aceptarTransformar();
+  const antes = s.antes;
+  const ahora = almacen.get().proyecto.clips.find((c) => c.id === s.clip);
+  if (ahora && PROPS_LIBRES.some((k) => JSON.stringify(ahora[k]) !== JSON.stringify(antes[k]))) {
+    editarClip(
+      antes.id,
+      (c) => {
+        const r: Clip = { ...c };
+        for (const k of PROPS_LIBRES) (r as any)[k] = antes[k];
+        return r;
+      },
+      true,
+    );
+  }
+  aceptarTransformar();
+}
+
+/** Para un texto o gráfico, el recuadro con el que se transforma (se mide la primera vez). */
+export function conCaja(c: Clip): Clip {
+  if (c.cajaTexto || tipoTransformable(almacen.get().proyecto, c) !== 'texto') return c;
+  const caja = medirTexto(c.id, c);
+  return caja ? { ...c, cajaTexto: redondearCaja(caja) } : c;
+}
+const redondearCaja = (k: Caja): Caja => ({ x: +k.x.toFixed(5), y: +k.y.toFixed(5), w: +k.w.toFixed(5), h: +k.h.toFixed(5) });
+
+/** Mover en píxeles del proyecto (flechas): un paso de deshacer por pulsación. */
+function moverPx(dx: number, dy: number) {
+  const s = transformar.get();
+  const p = almacen.get().proyecto;
+  const c0 = p.clips.find((c) => c.id === s.clip);
+  if (!c0) return;
+  const { w: W, h: H } = FORMATOS[p.formato];
+  const t = reloj.get().t;
+  const ahora = tipoTransformable(p, c0) === 'medio' ? (encuadreEn(c0, t - c0.start) as Clip) : c0;
+  editarClip(c0.id, (c) => poner(poner(conCaja(c), 'x', Math.round(((ahora.x ?? 0) + dx / W) * W) / W, t), 'y', Math.round(((ahora.y ?? 0) + dy / H) * H) / H, t), true);
+}
+
+/** Cursor de girar (flecha curva) y cursores de escalar según hacia dónde apunta el asa. */
+const CURSOR_GIRAR = `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="white" stroke-width="4"/><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="black" stroke-width="1.8"/><path d="M2 9l3 4 3.5-3.5z" fill="black" stroke="white" stroke-width="1"/></svg>')}") 12 12, crosshair`;
+function cursorEscalar(angulo: number) {
+  const a = ((angulo % 180) + 180) % 180;
+  return a < 22.5 || a >= 157.5 ? 'ew-resize' : a < 67.5 ? 'nwse-resize' : a < 112.5 ? 'ns-resize' : 'nesw-resize';
+}
+
+export function CajaTransformar() {
+  const raiz = useRef<HTMLDivElement>(null);
+  const proyecto = useEstado((e) => e.proyecto);
+  const seleccion = useEstado((e) => e.seleccion);
+  const estado = useTransformar();
+  // Solo con el vídeo parado: el tiempo del cabezal (o -1 reproduciendo).
+  const t = useSyncExternalStore(reloj.suscribir, () => (reloj.get().reproduciendo ? -1 : reloj.get().t));
+  const [medida, setMedida] = useState<Caja | null>(null);
+  const [pantalla, setPantalla] = useState(1); // px de pantalla por px del lienzo (vista media o baja)
+  const [teclas, setTeclas] = useState({ cmd: false });
+  const clip = t >= 0 ? elegido(t) : null;
+  const tipo = clip ? tipoTransformable(proyecto, clip) : null;
+
+  // Si cambia la selección, lo que estaba en marcha se acepta.
+  useEffect(() => {
+    const s = transformar.get();
+    if (s.activa && (seleccion.length !== 1 || seleccion[0] !== s.clip)) aceptarTransformar();
+  }, [seleccion]);
+
+  // Texto sin recuadro guardado: se mide lo que se ve (después de pintarse).
+  useEffect(() => {
+    if (!clip || tipo !== 'texto' || clip.cajaTexto) return setMedida(null);
+    let vivo = true;
+    const id = requestAnimationFrame(() => {
+      if (!vivo) return;
+      const k = medirTexto(clip.id, clip);
+      setMedida((m) => (k && m && Math.abs(k.x - m.x) + Math.abs(k.y - m.y) + Math.abs(k.w - m.w) + Math.abs(k.h - m.h) < 1e-4 ? m : k));
+    });
+    return () => {
+      vivo = false;
+      cancelAnimationFrame(id);
+    };
+  });
+
+  useEffect(() => {
+    const el = raiz.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (el.offsetWidth && r.width) setPantalla(r.width / el.offsetWidth);
+  });
+
+  // Teclado: ⌘T abre; activa, Intro / Esc / C / flechas. Antes que los atajos de la línea de tiempo.
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'Meta' || e.key === 'Control') setTeclas({ cmd: e.type === 'keydown' });
+      if (e.type !== 'keydown') return;
+      const el = e.target as HTMLElement;
+      if (el?.closest?.('input, select, textarea, [contenteditable="true"]')) return;
+      if (almacen.get().pantalla !== 'editor' || almacen.get().exportando) return;
+      const cmd = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      const parar = () => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      if (cmd && !e.altKey && !e.shiftKey && (k === 't' || e.code === 'KeyT')) {
+        if (abrirTransformar()) parar();
+        return;
+      }
+      const s = transformar.get();
+      if (!s.activa) return;
+      if (k === 'enter') {
+        parar();
+        aceptarTransformar();
+      } else if (k === 'escape') {
+        parar();
+        cancelarTransformar();
+      } else if (!cmd && (k === 'c' || e.code === 'KeyC')) {
+        parar();
+        transformar.set({ ...s, recorte: !s.recorte });
+      } else if (!cmd && k.startsWith('arrow')) {
+        parar();
+        const d = e.shiftKey ? 10 : 1;
+        moverPx(k === 'arrowleft' ? -d : k === 'arrowright' ? d : 0, k === 'arrowup' ? -d : k === 'arrowdown' ? d : 0);
+      }
+    };
+    const fuera = () => setTeclas({ cmd: false });
+    window.addEventListener('keydown', tecla, true);
+    window.addEventListener('keyup', tecla, true);
+    window.addEventListener('blur', fuera);
+    return () => {
+      window.removeEventListener('keydown', tecla, true);
+      window.removeEventListener('keyup', tecla, true);
+      window.removeEventListener('blur', fuera);
+    };
+  }, []);
+
+  const { w: W, h: H } = FORMATOS[proyecto.formato];
+  const geo = clip ? geometria(proyecto, clip, t, medida) : null;
+  if (!clip || !geo) return null;
+  const activa = estado.activa && estado.clip === clip.id;
+  const recortando = activa && estado.recorte;
+  const q = esquinasVisibles(geo.M, geo.rect);
+  const completo = recortando ? esquinasVisibles(geo.M, { u0: 0, u1: 1, v0: 0, v1: 1 }) : null;
+  const centro = [geo.p.cx, geo.p.cy];
+  const asa = 9 / pantalla;
+  const aPx = (ev: { clientX: number; clientY: number }) => {
+    const r = raiz.current!.getBoundingClientRect();
+    return [((ev.clientX - r.left) / r.width) * W, ((ev.clientY - r.top) / r.height) * H] as [number, number];
+  };
+
+  /** Un gesto: un paso de deshacer al primer movimiento y luego cambios sin paso, siempre desde el clip de partida. */
+  const gesto = (ev: React.PointerEvent, aplicarMov: (c0: Clip, P: [number, number], m: PointerEvent) => Clip | null) => {
+    if (ev.button !== 0) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    abrirTransformar(clip.id);
+    const base = conCaja(almacen.get().proyecto.clips.find((c) => c.id === clip.id)!);
+    const P0 = aPx(ev);
+    let movido = false;
+    try {
+      (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
+    } catch {}
+    const mover = (m: PointerEvent) => {
+      const P = aPx(m);
+      if (!movido && Math.hypot((P[0] - P0[0]) * pantalla, (P[1] - P0[1]) * pantalla) < 2) return;
+      const nuevo = aplicarMov(base, P, m);
+      if (!nuevo) return;
+      if (!movido) marcarPaso();
+      movido = true;
+      editarClip(clip.id, () => nuevo, false);
+    };
+    const soltar = () => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar);
+  };
+
+  const tc = reloj.get().t;
+  const esMedio = geo.tipo === 'medio';
+  // Valores de partida (con keyframes, los del cabezal).
+  const v0 = geo.c;
+
+  const moverDentro = (ev: React.PointerEvent) => {
+    const P0 = aPx(ev);
+    gesto(ev, (c0, P, m) => {
+      let x = (v0.x ?? 0) + (P[0] - P0[0]) / W;
+      let y = (v0.y ?? 0) + (P[1] - P0[1]) / H;
+      // Imán al centro (a 12 px de pantalla), salvo con ⌥.
+      if (!m.altKey) {
+        if (Math.abs(x) * W * pantalla < 12) x = 0;
+        if (Math.abs(y) * H * pantalla < 12) y = 0;
+      }
+      return poner(poner(c0, 'x', Math.round(x * W) / W, tc), 'y', Math.round(y * H) / H, tc);
+    });
+  };
+
+  const escalar = (i: number) => (ev: React.PointerEvent) => {
+    if (ev.metaKey || ev.ctrlKey) {
+      if (i > 3) return;
+      // Perspectiva: la esquina sola.
+      return gesto(ev, (c0, P) => {
+        const esquinas = esquinasConPunto(c0, geo.p, i, P);
+        return esquinas ? { ...c0, esquinas } : null;
+      });
+    }
+    gesto(ev, (c0, P, m) => {
+      const lado = i >= 4;
+      const r = escalarConAsa(geo.M, geo.p, geo.rect, i, P, { proporcional: lado ? m.shiftKey : !m.shiftKey, centro: m.altKey });
+      let c = c0;
+      if (esMedio && r.fx === r.fy) c = poner(c, 'escala', Math.max(0.01, (v0.escala ?? 1) * r.fx), tc);
+      else c = { ...c, escalaX: +((v0.escalaX ?? 1) * r.fx).toFixed(5), escalaY: +((v0.escalaY ?? 1) * r.fy).toFixed(5) };
+      return poner(poner(c, 'x', (v0.x ?? 0) + r.dx / W, tc), 'y', (v0.y ?? 0) + r.dy / H, tc);
+    });
+  };
+
+  const girar = (ev: React.PointerEvent) => {
+    if (dentro(q, aPx(ev))) return moverDentro(ev);
+    const a0 = anguloDesde(centro[0], centro[1], aPx(ev));
+    gesto(ev, (c0, P, m) => {
+      let g = (v0.giro ?? 0) + anguloDesde(centro[0], centro[1], P) - a0;
+      if (m.shiftKey) g = Math.round(g / 15) * 15;
+      if (!c0.claves?.giro?.length) g = normalizarGrados(g);
+      return poner(c0, 'giro', Math.round(g * 100) / 100, tc);
+    });
+  };
+
+  const recortar = (i: number) => (ev: React.PointerEvent) =>
+    gesto(ev, (c0, P) => {
+      const u = aContenido(geo.M, P);
+      if (!u) return null;
+      const r = { ...recorteDe(v0) };
+      const lim = (x: number, otro: number) => Math.max(0, Math.min(0.98 - otro, x));
+      const izq = i === 0 || i === 3 || i === 7;
+      const der = i === 1 || i === 2 || i === 5;
+      const arriba = i === 0 || i === 1 || i === 4;
+      const abajo = i === 2 || i === 3 || i === 6;
+      if (izq) r.izq = lim(u[0], r.der);
+      if (der) r.der = lim(1 - u[0], r.izq);
+      if (arriba) r.arriba = lim(u[1], r.abajo);
+      if (abajo) r.abajo = lim(1 - u[1], r.arriba);
+      const redondo = (x: number) => Math.round(x * 1e4) / 1e4;
+      return { ...c0, recorte: { izq: redondo(r.izq), der: redondo(r.der), arriba: redondo(r.arriba), abajo: redondo(r.abajo) } };
+    });
+
+  const puntos = [...q, ...q.map((p, i) => [(p[0] + q[(i + 1) % 4][0]) / 2, (p[1] + q[(i + 1) % 4][1]) / 2])];
+  const pct = (p: number[]) => ({ left: `${(p[0] / W) * 100}%`, top: `${(p[1] / H) * 100}%` });
+  const poligono = (pts: number[][]) => pts.map((p) => `${p[0]},${p[1]}`).join(' ');
+  return (
+    <div
+      ref={raiz}
+      className={`caja-transformar${activa ? ' activa' : ''}`}
+      style={{ ['--asa' as string]: `${asa}px` }}
+      onPointerDown={(ev) => {
+        // Solo llega aquí con la transformación activa (si no, el fondo no recibe el ratón).
+        if (ev.button !== 0) return;
+        if (dentro(q, aPx(ev))) return moverDentro(ev);
+        ev.stopPropagation();
+        aceptarTransformar();
+      }}
+    >
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+        {completo && <polygon points={poligono(completo)} className="contenido" style={{ strokeWidth: 1 / pantalla }} />}
+        <polygon points={poligono(q)} className="borde" style={{ strokeWidth: 1.5 / pantalla }} />
+      </svg>
+      {!recortando &&
+        q.map((p, i) => (
+          <div
+            key={`g${i}`}
+            className="zona-girar"
+            title="Girar (⇧ de 15 en 15°)"
+            style={{ ...pct(p), cursor: CURSOR_GIRAR }}
+            onPointerDown={girar}
+          />
+        ))}
+      {puntos.map((p, i) => {
+        const ang = (Math.atan2(p[1] - centro[1], p[0] - centro[0]) * 180) / Math.PI;
+        const esquina = i < 4;
+        const persp = !recortando && esquina && teclas.cmd;
+        return (
+          <div
+            key={i}
+            className={`asa${recortando ? ' recorte' : ''}${persp ? ' perspectiva' : ''}`}
+            title={recortando ? 'Recortar' : esquina ? 'Escalar (⇧ libre, ⌥ desde el centro, ⌘ perspectiva)' : 'Escalar en un eje (⇧ proporcional, ⌥ desde el centro)'}
+            style={{ ...pct(p), cursor: persp ? 'crosshair' : cursorEscalar(ang) }}
+            onPointerDown={recortando ? recortar(i) : escalar(i)}
+          />
+        );
+      })}
+      {activa && (
+        <div className="barra-transformar" onPointerDown={(e) => e.stopPropagation()} style={{ transform: `scale(${1 / pantalla})` }}>
+          <span>{recortando ? 'Recortar' : 'Transformación libre'}</span>
+          <button className={recortando ? 'en' : ''} title="Recortar por los lados (C)" onClick={() => transformar.set({ ...transformar.get(), recorte: !recortando })}>
+            Recortar
+          </button>
+          <button title="Aceptar (Intro)" onClick={aceptarTransformar}>
+            Aceptar
+          </button>
+          <button title="Dejarlo como estaba (Esc)" onClick={cancelarTransformar}>
+            Cancelar
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Para el inspector: valores de la transformación del clip en el cabezal. */
+export function valoresTransformar(p: Proyecto, c: Clip) {
+  const t = reloj.get().t;
+  const v = tipoTransformable(p, c) === 'medio' ? (encuadreEn(c, Math.min(c.dur, Math.max(0, t - c.start))) as Clip) : c;
+  return { escala: v.escala ?? 1, x: v.x ?? 0, y: v.y ?? 0, giro: v.giro ?? 0, escalaX: v.escalaX ?? 1, escalaY: v.escalaY ?? 1, recorte: recorteDe(v), perspectiva: !!c.esquinas && libre({ esquinas: c.esquinas }) };
+}
+
+/** Cambia la transformación de un clip desde el inspector (un paso de deshacer). */
+export function editarTransformacion(id: string, cambios: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'giro' | 'escalaX' | 'escalaY' | 'recorte' | 'esquinas'>>) {
+  const t = reloj.get().t;
+  editarClip(
+    id,
+    (c0) => {
+      let c = conCaja(c0);
+      // Un texto que no se ve en el cabezal no se puede medir: sin recuadro, solo se mueve.
+      if (tipoTransformable(almacen.get().proyecto, c) === 'texto' && !c.cajaTexto && Object.keys(cambios).some((k) => k !== 'x' && k !== 'y')) return c0;
+      for (const [k, v] of Object.entries(cambios)) {
+        if (k === 'escala' || k === 'x' || k === 'y' || k === 'giro') c = poner(c, k, v as number, t);
+        else c = { ...c, [k]: v };
+      }
+      return c;
+    },
+    true,
+  );
+}
+
+/** «Restablecer transformación»: como estaba antes de tocarlo (sin zoom, posición, giro libre, estirado, recorte ni perspectiva). */
+export function restablecerTransformacion(id: string) {
+  const p = almacen.get().proyecto;
+  const c0 = p.clips.find((c) => c.id === id);
+  if (!c0) return;
+  const medio = tipoTransformable(p, c0) === 'medio';
+  editarClip(
+    id,
+    (c) => {
+      const claves = { ...(c.claves || {}) };
+      for (const k of ['escala', 'x', 'y', 'giro'] as const) if (medio || k !== 'escala') delete claves[k];
+      const r: Clip = { ...c, x: undefined, y: undefined, giro: undefined, escalaX: undefined, escalaY: undefined, recorte: undefined, esquinas: undefined, cajaTexto: undefined, claves: Object.keys(claves).length ? claves : undefined };
+      // En los textos, la escala es su tamaño (se cambia en su panel): se queda.
+      if (medio) r.escala = undefined;
+      return r;
+    },
+    true,
+  );
+}
+
+/** Número con coma que se aplica al pulsar Intro o al salir (admite negativos). */
+function Numero({ etiqueta, valor, dec = 0, sufijo = '', min = -Infinity, max = Infinity, onAplicar, titulo }: { etiqueta: string; valor: number; dec?: number; sufijo?: string; min?: number; max?: number; onAplicar: (v: number) => void; titulo?: string }) {
+  const fmt = (v: number) => String(Math.round(v * 10 ** dec) / 10 ** dec).replace('.', ',');
+  const [txt, setTxt] = useState(fmt(valor));
+  useEffect(() => setTxt(fmt(valor)), [valor, dec]); // eslint-disable-line react-hooks/exhaustive-deps
+  const aplicar = () => {
+    const v = Number(txt.replace(',', '.').replace(/[^\d.+-]/g, ''));
+    if (!Number.isFinite(v)) return setTxt(fmt(valor));
+    const r = Math.min(max, Math.max(min, v));
+    if (Math.abs(r - valor) > 1e-9) onAplicar(r);
+    else setTxt(fmt(valor));
+  };
+  return (
+    <label title={titulo}>
+      {etiqueta}
+      <span>
+        <input
+          inputMode="decimal"
+          value={txt}
+          onChange={(e) => setTxt(e.target.value)}
+          onBlur={aplicar}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Escape') setTxt(fmt(valor));
+            e.stopPropagation(); // que las teclas no lleguen a los atajos
+          }}
+        />
+        {sufijo}
+      </span>
+    </label>
+  );
+}
+
+/** Inspector: escala, posición, rotación, estirado y recorte en números, y «Restablecer transformación». */
+export function PanelTransformar({ clip }: { clip: Clip }) {
+  const proyecto = useEstado((e) => e.proyecto);
+  useSyncExternalStore(reloj.suscribir, () => (reloj.get().reproduciendo ? -1 : reloj.get().t)); // valores del cabezal
+  const estado = useTransformar();
+  const tipo = tipoTransformable(proyecto, clip);
+  if (!tipo) return null;
+  const { w: W, h: H } = FORMATOS[proyecto.formato];
+  const v = valoresTransformar(proyecto, clip);
+  const ed = (cambios: Parameters<typeof editarTransformacion>[1]) => editarTransformacion(clip.id, cambios);
+  const rec = (lado: 'izq' | 'der' | 'arriba' | 'abajo', pctv: number) => {
+    const r = { ...v.recorte, [lado]: pctv / 100 };
+    const otro = { izq: 'der', der: 'izq', arriba: 'abajo', abajo: 'arriba' }[lado] as keyof typeof r;
+    r[lado] = Math.max(0, Math.min(0.98 - r[otro], r[lado]));
+    ed({ recorte: r });
+  };
+  const activa = estado.activa && estado.clip === clip.id;
+  return (
+    <>
+      <h4 className="seccion-editor">Transformar</h4>
+      <div className="campos-transformar">
+        {tipo === 'medio' && <Numero etiqueta="Escala" valor={v.escala * 100} sufijo="%" min={1} max={2000} onAplicar={(x) => ed({ escala: x / 100 })} titulo="Zoom (proporcional)" />}
+        <Numero etiqueta="Rotación" valor={v.giro} dec={1} sufijo="°" min={-3600} max={3600} onAplicar={(x) => ed({ giro: x })} titulo="Giro libre, en el sentido de las agujas" />
+        <Numero etiqueta="Ancho" valor={v.escalaX * 100} sufijo="%" min={1} max={2000} onAplicar={(x) => ed({ escalaX: x / 100 })} titulo="Estirar en horizontal" />
+        <Numero etiqueta="Alto" valor={v.escalaY * 100} sufijo="%" min={1} max={2000} onAplicar={(x) => ed({ escalaY: x / 100 })} titulo="Estirar en vertical" />
+        <Numero etiqueta="X" valor={v.x * W} sufijo="px" onAplicar={(x) => ed({ x: x / W })} titulo="Posición horizontal (0 = centrado)" />
+        <Numero etiqueta="Y" valor={v.y * H} sufijo="px" onAplicar={(x) => ed({ y: x / H })} titulo="Posición vertical (0 = centrado)" />
+      </div>
+      <div className="campos-transformar">
+        <Numero etiqueta="Recorte izq." valor={v.recorte.izq * 100} dec={1} sufijo="%" min={0} max={98} onAplicar={(x) => rec('izq', x)} />
+        <Numero etiqueta="Recorte dcha." valor={v.recorte.der * 100} dec={1} sufijo="%" min={0} max={98} onAplicar={(x) => rec('der', x)} />
+        <Numero etiqueta="Recorte arriba" valor={v.recorte.arriba * 100} dec={1} sufijo="%" min={0} max={98} onAplicar={(x) => rec('arriba', x)} />
+        <Numero etiqueta="Recorte abajo" valor={v.recorte.abajo * 100} dec={1} sufijo="%" min={0} max={98} onAplicar={(x) => rec('abajo', x)} />
+      </div>
+      <div className="fila-botones">
+        <button
+          className={`boton-sec mini${activa ? ' activo' : ''}`}
+          title="Caja de transformación en el visor (⌘T). Pon el cabezal dentro del clip."
+          onClick={() => (activa ? aceptarTransformar() : abrirTransformar(clip.id))}
+        >
+          {activa ? 'Aceptar (Intro)' : 'Transformar (⌘T)'}
+        </button>
+        <button
+          className="boton-sec mini"
+          title="Recortar por los lados en el visor (C con la caja abierta)"
+          onClick={() => {
+            if (abrirTransformar(clip.id)) transformar.set({ ...transformar.get(), recorte: !(activa && estado.recorte) });
+          }}
+        >
+          Recortar (C)
+        </button>
+        {v.perspectiva && (
+          <button className="boton-sec mini" title="Quita la perspectiva (las esquinas vuelven a su sitio)" onClick={() => ed({ esquinas: undefined })}>
+            Quitar perspectiva
+          </button>
+        )}
+        <button className="boton-sec mini" title="Sin zoom, posición, giro libre, estirado, recorte ni perspectiva" onClick={() => restablecerTransformacion(clip.id)}>
+          Restablecer transformación
+        </button>
+      </div>
+      <p className="ayuda">
+        En el visor: arrastra dentro para mover, las asas para escalar (esquinas proporcionales, ⇧ libre; lados en un eje, ⇧ proporcional; ⌥ desde el centro), justo fuera de una esquina para girar (⇧ de 15 en 15°) y ⌘ o Ctrl + esquina para la perspectiva. Con la caja abierta: C recorta, las flechas mueven 1 px (⇧ 10 px), Intro acepta y Esc lo deja como estaba.
+        {tipo === 'medio' && clip.claves && Object.values(clip.claves).some((x) => x?.length) ? ' Con keyframes, la escala, la posición y la rotación se guardan en el cabezal.' : ''}
+        {tipo === 'texto' && !clip.cajaTexto ? ' Pon el cabezal donde se ve el texto para girarlo, estirarlo o recortarlo.' : ''}
+      </p>
+    </>
+  );
+}
