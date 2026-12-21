@@ -1,9 +1,10 @@
 // Pestaña Color: corrección a mano de cada clip (encima del look) y «Aplicar a todo el vídeo».
 import { useState } from 'react';
 import { COLOR_NEUTRO, colorNeutro, fin, fuenteEn, valoresFeColor } from '../../shared/modelo.mjs';
-import { colorATodo, ponerColor } from '../acciones';
+import { colorAPista, colorATodo, copiarColor, hayColorCopiado, pegarColor, ponerColor, ponerTrato } from '../acciones';
+import { EditorTrato } from './EditorDocumental';
 import { ajustar, useEstado, useReloj } from '../estado';
-import type { Clip, ColorManual, Proyecto } from '../tipos';
+import type { Clip, ColorManual, Proyecto, Trato } from '../tipos';
 import { SelectorLook } from './Inspector';
 import './color.css';
 
@@ -49,6 +50,7 @@ export function PanelColor() {
   const seleccion = useEstado((e) => e.seleccion);
   const { t } = useReloj();
   const [aviso, setAviso] = useState<string | null>(null);
+  const [conTrato, setConTrato] = useState(false);
   const clip = clipDeColor(proyecto, seleccion, t);
   if (!clip) return <div className="panel-color"><p className="ayuda">Selecciona un clip de vídeo (o pon el cabezal encima de uno) para corregir su color.</p></div>;
   const elegido = seleccion.includes(clip.id);
@@ -58,6 +60,10 @@ export function PanelColor() {
   const poner = (x: Partial<ColorManual> | null) => {
     if (!elegido) ajustar({ seleccion: [clip.id] });
     ponerColor(x);
+  };
+  const ponerT = (x: Partial<Trato> | null) => {
+    if (!elegido) ajustar({ seleccion: [clip.id] });
+    ponerTrato(x);
   };
   const nSel = proyecto.clips.filter((c) => seleccion.includes(c.id) && ['video', 'imagen'].includes(proyecto.medios[c.medio]?.tipo as string)).length;
   return (
@@ -74,13 +80,49 @@ export function PanelColor() {
           <span className="valor">{d.ver(col[d.k])}</span>
         </label>
       ))}
-      <p className="ayuda">Doble clic en un deslizador lo deja como estaba. Va encima del look y sale igual al exportar.</p>
+      {medio?.tipo === 'video' && <EditorTrato t={clip.trato || {}} poner={ponerT} />}
+      <p className="ayuda">Doble clic en un deslizador lo deja como estaba. Con varios clips seleccionados, el cambio va a todos. Va encima del look y sale igual al exportar.</p>
       <div className="fila-botones">
+        <button
+          className="boton-sec"
+          title="Color, look y trato de este clip (⌥⌘C copia también el encuadre)"
+          onClick={() => {
+            copiarColor(clip.id);
+            setAviso('Color copiado. Selecciona otros clips y pulsa «Pegar color».');
+          }}
+        >
+          Copiar color
+        </button>
+        <button
+          className="boton-sec"
+          disabled={!hayColorCopiado()}
+          onClick={() => {
+            if (!elegido) ajustar({ seleccion: [clip.id] });
+            pegarColor();
+            setAviso('Color pegado. ⌘Z para deshacer.');
+          }}
+        >
+          Pegar color
+        </button>
+      </div>
+      <label className="casilla">
+        <input type="checkbox" checked={conTrato} onChange={(e) => setConTrato(e.target.checked)} /> Al aplicar, también el trato de cine
+      </label>
+      <div className="fila-botones">
+        <button
+          className="boton-sec"
+          onClick={() => {
+            const n = colorAPista(clip.id, conTrato);
+            setAviso(`Color${clip.look ? ' y look' : ''}${conTrato ? ' y trato' : ''} aplicados a ${n} clips de la pista. ⌘Z para deshacer.`);
+          }}
+        >
+          Aplicar a toda la pista
+        </button>
         <button
           className="boton"
           onClick={() => {
-            const n = colorATodo(clip.id);
-            setAviso(`Color${clip.look ? ' y look' : ''} aplicados a ${n} clips del vídeo. ⌘Z para deshacer.`);
+            const n = colorATodo(clip.id, conTrato);
+            setAviso(`Color${clip.look ? ' y look' : ''}${conTrato ? ' y trato' : ''} aplicados a ${n} clips del vídeo. ⌘Z para deshacer.`);
           }}
         >
           Aplicar a todo el vídeo

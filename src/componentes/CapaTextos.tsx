@@ -1,5 +1,6 @@
 import { GraficoEnPantalla } from './Graficos';
 import { efectoPersona } from './Efectos';
+import { esRotuloDocumental } from './Documental';
 import { emojiNegativo } from './Objetos';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
@@ -7,6 +8,7 @@ import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
 import { Bloque, FiltrosMovimiento, PalabraSuelta } from './Bloques';
 import { cssTexto, libre } from '../../shared/transformar.mjs';
+import { conLadoForzado } from '../../shared/detras.mjs';
 
 const cargadas = new Set<string>();
 
@@ -101,6 +103,15 @@ function Karaoke({ c, e, local }: { c: Clip; e: EstiloTexto; local: number }) {
  */
 const sinReloj = () => () => {};
 
+/**
+ * Con la persona recortada, en qué capa va un subtítulo o texto: lo marcado a mano o, si no, lo
+ * de su estilo (detrás si el estilo lo pide y el clip no está «delante»; si no, delante).
+ */
+function ladoTexto(c: Clip, e: EstiloTexto): 'detras' | 'delante' {
+  if (c.detras !== undefined) return c.detras ? 'detras' : 'delante';
+  return e.detras && !c.delante ? 'detras' : 'delante';
+}
+
 export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFijo, conTitulos }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number; conTitulos?: boolean }) {
   const delEstado = useEstado((e) => e.proyecto);
   const proyecto = proyectoFijo || delEstado;
@@ -117,30 +128,38 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
     const e = c.estilo ?? (p.papel === 'titulo' ? est.titulo : est.subtitulo);
     const local = t - c.start;
     // `conTitulos` (exportación con algún título transformado): los títulos también van en la capa fotografiada.
-    const tituloCapturado = !!conTitulos && solo === 'subtitulos' && p.papel === 'titulo' && !c.grafico;
+    // Títulos marcados «detrás de la persona»: van con los subtítulos (las capas de delante y detrás).
+    const tituloDetras = p.papel === 'titulo' && !c.grafico && c.detras === true;
+    const tituloCapturado = ((!!conTitulos && solo === 'subtitulos') || (tituloDetras && solo === 'subtitulos')) && p.papel === 'titulo' && !c.grafico;
     if (solo && (p.papel === 'titulo') !== (solo === 'titulos') && !(solo === 'subtitulos' && c.grafico) && !tituloCapturado) return null;
-    if (solo === 'titulos' && c.grafico) return null;
+    if (solo === 'titulos' && (c.grafico || tituloDetras)) return null;
+    // Marcado a mano: entero detrás (o entero delante) de la persona.
+    const forzado = c.detras !== undefined && !!capa;
+    const ladoForzado = c.detras ? 'detras' : 'delante';
     // Gráficos: siempre por delante de la persona y nunca en la capa del negativo.
     if (c.grafico) {
       // Gráficos: siempre delante de la persona. Los emojis en negativo van solo en la capa del
       // negativo (teñidos como los subtítulos); el resto, nunca en ella.
       const neg = emojiNegativo(c.grafico);
       // Efectos con la persona (muro, órbita): cada uno decide qué parte va detrás y cuál delante.
-      if (efectoPersona(c.grafico)) return parte === 'negativo' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} capa={capa} fijo={tFijo !== undefined} />;
-      if (capa === 'detras' || (parte === 'negativo') !== neg && parte !== undefined) return null;
+      if (forzado) {
+        if (capa !== ladoForzado || (efectoPersona(c.grafico) && parte === 'negativo')) return null;
+        if (efectoPersona(c.grafico)) return <GraficoEnPantalla c={c} local={local} ancho={ancho} fijo={tFijo !== undefined} />;
+      } else if (efectoPersona(c.grafico)) return parte === 'negativo' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} capa={capa} fijo={tFijo !== undefined} />;
+      if ((!forzado && capa === 'detras') || ((parte === 'negativo') !== neg && parte !== undefined)) return null;
       const color = parte === 'negativo' ? (typeof tinte === 'string' ? tinte : tinte ? c.grafico.acento || '#1E78FF' : '#FFFFFF') : undefined;
       return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} fijo={tFijo !== undefined} />;
     }
     if (p.papel !== 'titulo' && e.bloques) {
-      if (c.diseno) return <Bloque c={c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;
-      if (capa && (capa === 'delante') !== !!c.delante) return null;
+      if (c.diseno) return <Bloque c={forzado ? (conLadoForzado(c) as Clip) : c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;
+      if (capa && capa !== ladoTexto(c, e)) return null;
       return parte === 'negativo' ? null : <PalabraSuelta c={c} e={e} local={local} escala={escala} />;
     }
     if (parte === 'negativo') return null;
     if (tituloCapturado) {
-      // Los títulos van siempre por encima de la persona (como en el visor).
-      if (capa === 'detras') return null;
-    } else if (capa && (capa === 'delante') !== !!c.delante) return null;
+      // Los títulos van por encima de la persona (como en el visor), salvo marcados «detrás».
+      if (capa && capa !== (tituloDetras ? 'detras' : 'delante')) return null;
+    } else if (capa && capa !== ladoTexto(c, e)) return null;
     const n = Math.floor(local * proyecto.fps + 1e-6);
     // Escala de este texto (como el zoom de un clip): la letra y el corte de líneas no cambian, solo crece o encoge.
     const pop = (e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1) * (c.escala ?? 1);
@@ -175,7 +194,8 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
         if (!el) return null;
         // Transformación libre (giro, estirado, perspectiva, recorte) sobre el recuadro guardado del
         // texto: la misma matriz en el visor y en la captura de la exportación.
-        const css = libre(c) && c.cajaTexto ? cssTexto(c, FORMATOS[proyecto.formato].w, FORMATOS[proyecto.formato].h, ancho / FORMATOS[proyecto.formato].w) : null;
+        // Los rótulos documentales giran y escalan ellos mismos (sobre lo pintado): aquí solo el sitio.
+        const css = libre(c) && c.cajaTexto && !esRotuloDocumental(c.grafico) ? cssTexto(c, FORMATOS[proyecto.formato].w, FORMATOS[proyecto.formato].h, ancho / FORMATOS[proyecto.formato].w) : null;
         return (
           <div
             key={p.id}

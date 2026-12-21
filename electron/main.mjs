@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { libre } from '../shared/transformar.mjs';
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
+import { detrasAMano, detrasEfectivo, hayDetrasAMano } from '../shared/detras.mjs';
 import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
@@ -439,7 +440,7 @@ async function siluetasExport(proyecto) {
   // Como en la vista previa: solo los bloques con alguna parte detrás de la persona.
   const detras = (c) => !!(c.estilo ?? proyecto.estilos.subtitulo).detras && c.texto && c.diseno && c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
   const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
-  const subs = proyecto.clips.filter((c) => (pista && c.pista === pista.id && detras(c)) || (efectoPersona(c) && !ocultas.has(c.pista)));
+  const subs = proyecto.clips.filter((c) => c.detras !== false && ((pista && c.pista === pista.id && detras(c)) || (efectoPersona(c) && !ocultas.has(c.pista)) || detrasAMano(proyecto, c)));
   const tramos = tramosArriba(proyecto, rangosDe(subs));
   const siluetas = {};
   for (const tr of tramos) {
@@ -464,14 +465,16 @@ function banderasCapas(proyecto) {
   const pinta = (c) => c.grafico && !['zoomgolpe', 'temblor', 'latido'].includes(c.grafico.tipo);
   const hayGraficos = proyecto.clips.some(pinta);
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
-  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c));
+  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c)) || hayDetrasAMano(proyecto);
   const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
   // Títulos con transformación libre (giro, perspectiva, recorte…): se fotografían con los subtítulos.
   const pistasTitulo = new Set((proyecto.pistas || []).filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
-  const titulos = proyecto.clips.some((c) => c.texto && pistasTitulo.has(c.pista) && libre(c));
+  // (y los marcados «detrás de la persona»: tienen que ir en la capa de detrás).
+  const titulos = proyecto.clips.some((c) => c.texto && pistasTitulo.has(c.pista) && (libre(c) || c.detras === true));
   const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || titulos || proyecto.clips.some((c) => c.estilo || (c.texto && ((c.escala ?? 1) !== 1 || libre(c)))));
   // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
-  const delante = subDetras && (titulos || proyecto.clips.some((c) => c.delante || pinta(c) || c.diseno?.lineas?.some((l) => l.delante)));
+  // Con algo marcado «detrás» a mano, lo demás (subtítulos de estilo normal…) va delante.
+  const delante = subDetras && (titulos || proyecto.clips.some((c) => c.delante || c.detras === false || pinta(c) || c.diseno?.lineas?.some((l) => l.delante)) || (hayDetrasAMano(proyecto) && proyecto.clips.some((c) => !!c.texto && !detrasEfectivo(proyecto, c))));
   return { capas, subDetras, subNegativo, delante, titulos };
 }
 
@@ -1157,7 +1160,9 @@ async function exportarSinVentana(rutaTrabajo) {
   // los mismos trozos de 5 s que la exportación de la app (proyectoVentana + capas + exportarTrozo),
   // el audio de los clips que suenan en el tramo y la unión sin recodificar.
   const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
-  const proyecto = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
+  const leido = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
+  // Un autoguardado ({ proyecto, ruta, guardado }) también vale.
+  const proyecto = leido.proyecto && !leido.clips ? leido.proyecto : leido;
   const fps = proyecto.fps;
   const a = tr.desde ?? 0;
   const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);
@@ -1205,7 +1210,9 @@ async function exportarSinVentana(rutaTrabajo) {
 // vídeos colocados) y guarda lo que se ve en el lienzo como carpeta/v<segundo>.png.
 async function capturarVisor(rutaTrabajo) {
   const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
-  const json = fs.readFileSync(tr.proyecto, 'utf8');
+  const leido = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
+  // Un autoguardado ({ proyecto, ruta, guardado }) también vale.
+  const json = JSON.stringify(leido.proyecto && !leido.clips ? leido.proyecto : leido);
   fs.mkdirSync(tr.carpeta, { recursive: true });
   const win = new BrowserWindow({
     width: tr.anchoVentana || 2300,

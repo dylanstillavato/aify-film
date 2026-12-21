@@ -176,3 +176,9 @@ test('texto detrás de la persona también en clips con keyframes y velocidad co
   assert.match(rampa, /\[ps\d+\]/);
   assert.match(rampa, new RegExp(`trim=start=${fuenteEn(normalizarVelocidad({ ...c, velocidad: { forma: 'rampa', lento: 0.3 } }), 1.5).toFixed(4)}`));
 });
+
+test('el desplazamiento del color va en la escala del formato (brutos de 10 bits)', () => {
+  const f = filtrosColor({ exposicion: 0.3, contraste: 0.93, saturacion: 0.93 }).join(',');
+  assert.match(f, /lutrgb=r='clip\(val\+0\.035000\*maxval,minval,maxval\)'/);
+  assert.doesNotMatch(f, /,0,255\)/);
+});

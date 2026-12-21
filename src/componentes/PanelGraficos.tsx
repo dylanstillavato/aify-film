@@ -12,6 +12,8 @@ import { SelectorColor } from './SelectorColor';
 import { MuestraTarjeta } from './TarjetaFlotante';
 import { EditorTarjeta } from './EditorTarjeta';
 import { DATOS_TARJETA } from '../../shared/tarjeta.mjs';
+import { AjustesDocumental } from './AjustesDocumental';
+import { AJUSTES_DOCUMENTAL } from '../../shared/parametros-documental.mjs';
 
 const ANCHO = 120;
 
@@ -198,6 +200,9 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
   const textoOscuro = g.tipo === 'comentario';
   // Efectos sin letra ni sitio (cámara, glitch, película): solo fuerza y duración.
   const sinSitio = ['zoomgolpe', 'temblor', 'latido', 'glitch', 'pelicula'].includes(g.tipo);
+  // Vlog documental: letra, color, sitio y animación de cada parte en sus propios ajustes.
+  const documental = g.tipo in AJUSTES_DOCUMENTAL;
+  const pantallaEntera = ['flashcorte', 'velonegro', 'bandas', 'siluetanegro', 'siluetaparpadeo'].includes(g.tipo);
   const esObjeto = !!def.objeto;
   const conFondo = g.tipo === 'grafica' || g.tipo === 'comentario' || esObjeto;
   const conAcento = g.tipo === 'grafica' || g.tipo === 'titular' || g.tipo === 'etiqueta' || esObjeto;
@@ -231,7 +236,8 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
           ))}
         </div>
       )}
-      {!sinSitio && g.tipo !== 'tarjetaflotante' && (<>
+      {documental && <AjustesDocumental c={c} />}
+      {!sinSitio && !documental && g.tipo !== 'tarjetaflotante' && (<>
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
         <option value="">La suya</option>
@@ -274,17 +280,32 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         <input type="range" min={sinSitio ? 0.1 : 0.5} max={Math.max(10, Math.ceil(c.dur))} step={0.05} value={c.dur} onChange={(e) => moverClip({ dur: Number(e.target.value) })} />
         <span className="valor">{c.dur.toFixed(2)} s</span>
       </label>
-      {!sinSitio && (<>
+      {!sinSitio && !pantallaEntera && (<>
       <label className="campo">
         <span>Tamaño</span>
         <input type="range" min={0.3} max={2.5} step={0.05} value={g.escala ?? 1} onChange={(e) => editar({ escala: Number(e.target.value) })} />
         <span className="valor">{Math.round((g.escala ?? 1) * 100)}%</span>
       </label>
+      {documental ? (
+        <label className="campo">
+          <span>Vertical</span>
+          <input type="range" min={-0.5} max={0.5} step={0.005} value={c.y ?? 0} onChange={(e) => moverClip({ y: Number(e.target.value) })} />
+          <span className="valor">{Math.round((c.y ?? 0) * 100)}</span>
+        </label>
+      ) : (
       <label className="campo">
         <span>Altura</span>
         <input type="range" min={0.03} max={0.97} step={0.01} value={g.y ?? def.y} onChange={(e) => editar({ y: Number(e.target.value) })} />
         <span className="valor">{Math.round((g.y ?? def.y) * 100)}%</span>
       </label>
+      )}
+      {documental && (
+        <label className="campo">
+          <span>Giro</span>
+          <input type="range" min={-180} max={180} step={0.5} value={c.giro ?? 0} onChange={(e) => moverClip({ giro: Number(e.target.value) || undefined })} onDoubleClick={() => moverClip({ giro: undefined })} />
+          <span className="valor">{(c.giro ?? 0).toFixed(1)}°</span>
+        </label>
+      )}
       <label className="campo">
         <span>Horizontal</span>
         <input type="range" min={-0.5} max={0.5} step={0.01} value={c.x ?? 0} onChange={(e) => moverClip({ x: Number(e.target.value) })} />
