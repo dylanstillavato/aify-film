@@ -1118,7 +1118,13 @@ export function editarSeleccion(cambios: Partial<Clip> | ((c: Clip) => Partial<C
 
 export const rotarSeleccion = (grados: 90 | -90) => editarSeleccion((c) => ({ rot: ((((c.rot ?? 0) + grados) % 360) + 360) % 360 }));
 export const voltearSeleccion = (eje: 'H' | 'V') => editarSeleccion((c) => (eje === 'H' ? { espejoH: !c.espejoH } : { espejoV: !c.espejoV }));
-export const restablecerEncuadre = () => editarSeleccion({ escala: 1, x: 0, y: 0, rot: 0, espejoH: false, espejoV: false });
+export const restablecerEncuadre = () =>
+  editarSeleccion((c) => {
+    // También la transformación libre (giro libre, estirado, recorte, perspectiva) y sus keyframes.
+    const claves = { ...(c.claves || {}) };
+    for (const k of ['escala', 'x', 'y', 'giro'] as const) delete claves[k];
+    return { escala: 1, x: 0, y: 0, rot: 0, espejoH: false, espejoV: false, giro: undefined, escalaX: undefined, escalaY: undefined, recorte: undefined, esquinas: undefined, claves: Object.keys(claves).length ? claves : undefined };
+  });
 
 /** Seleccionar todo, o todo lo de una pista. */
 export function seleccionarTodo(pistaId?: string) {
@@ -1133,7 +1139,7 @@ export function seleccionarMismoBruto() {
 }
 
 /** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
-const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'look', 'volumen', 'fundidoEntra', 'fundidoSale'] as const;
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'volumen', 'fundidoEntra', 'fundidoSale'] as const;
 let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
 export function copiarAjustes() {
   const p = proy();

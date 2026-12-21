@@ -7,6 +7,7 @@ import { Motor } from '../motor';
 import { CapasNegativo, CapaTextos } from './CapaTextos';
 import { CapaPersona, FlashPersona } from './CapaPersona';
 import { MoverEnVisor } from './MoverEnVisor';
+import { CajaTransformar } from './CajaTransformar';
 import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
 import { DefsColor } from './PanelColor';
@@ -131,6 +132,7 @@ export function Visor() {
           {proyecto.clips.some((c) => c.grafico?.tipo === 'flashpersona') && <FlashPersona capas={capas} z={subDetras ? 41 : 39} />}
           <CamaraVisor lienzo={lienzo} />
           <MoverEnVisor />
+          <CajaTransformar />
           {zonaSegura && proyecto.formato === '9:16' && (
             <div className="zona-segura" style={{ zIndex: 50 }}>
               <div style={{ top: 0, left: 0, right: 0, height: `${(z.arriba / h) * 100}%` }} />

@@ -6,6 +6,7 @@ import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
 import { Bloque, FiltrosMovimiento, PalabraSuelta } from './Bloques';
+import { cssTexto, libre } from '../../shared/transformar.mjs';
 
 const cargadas = new Set<string>();
 
@@ -100,7 +101,7 @@ function Karaoke({ c, e, local }: { c: Clip; e: EstiloTexto; local: number }) {
  */
 const sinReloj = () => () => {};
 
-export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFijo }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number }) {
+export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFijo, conTitulos }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number; conTitulos?: boolean }) {
   const delEstado = useEstado((e) => e.proyecto);
   const proyecto = proyectoFijo || delEstado;
   // Con tiempo fijo (miniaturas, exportación) no sigue al reloj: no se repinta al reproducir.
@@ -115,7 +116,9 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   const cuerpo = (p: (typeof pistas)[number], c: Clip) => {
     const e = c.estilo ?? (p.papel === 'titulo' ? est.titulo : est.subtitulo);
     const local = t - c.start;
-    if (solo && (p.papel === 'titulo') !== (solo === 'titulos') && !(solo === 'subtitulos' && c.grafico)) return null;
+    // `conTitulos` (exportación con algún título transformado): los títulos también van en la capa fotografiada.
+    const tituloCapturado = !!conTitulos && solo === 'subtitulos' && p.papel === 'titulo' && !c.grafico;
+    if (solo && (p.papel === 'titulo') !== (solo === 'titulos') && !(solo === 'subtitulos' && c.grafico) && !tituloCapturado) return null;
     if (solo === 'titulos' && c.grafico) return null;
     // Gráficos: siempre por delante de la persona y nunca en la capa del negativo.
     if (c.grafico) {
@@ -134,7 +137,10 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
       return parte === 'negativo' ? null : <PalabraSuelta c={c} e={e} local={local} escala={escala} />;
     }
     if (parte === 'negativo') return null;
-    if (capa && (capa === 'delante') !== !!c.delante) return null;
+    if (tituloCapturado) {
+      // Los títulos van siempre por encima de la persona (como en el visor).
+      if (capa === 'detras') return null;
+    } else if (capa && (capa === 'delante') !== !!c.delante) return null;
     const n = Math.floor(local * proyecto.fps + 1e-6);
     // Escala de este texto (como el zoom de un clip): la letra y el corte de líneas no cambian, solo crece o encoge.
     const pop = (e.animacion?.includes('pop') && n < POP.length ? POP[n] : 1) * (c.escala ?? 1);
@@ -167,8 +173,19 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
         if (!c) return null;
         const el = cuerpo(p, c);
         if (!el) return null;
+        // Transformación libre (giro, estirado, perspectiva, recorte) sobre el recuadro guardado del
+        // texto: la misma matriz en el visor y en la captura de la exportación.
+        const css = libre(c) && c.cajaTexto ? cssTexto(c, FORMATOS[proyecto.formato].w, FORMATOS[proyecto.formato].h, ancho / FORMATOS[proyecto.formato].w) : null;
         return (
-          <div key={p.id} data-clip={c.id} style={{ position: 'absolute', inset: 0, transform: c.x || c.y ? `translate(${(c.x ?? 0) * ancho}px, ${(c.y ?? 0) * alto}px)` : undefined }}>
+          <div
+            key={p.id}
+            data-clip={c.id}
+            style={
+              css
+                ? { position: 'absolute', inset: 0, transformOrigin: '0 0', transform: css.transform, clipPath: css.clip || undefined }
+                : { position: 'absolute', inset: 0, transform: c.x || c.y ? `translate(${(c.x ?? 0) * ancho}px, ${(c.y ?? 0) * alto}px)` : undefined }
+            }
+          >
             {el}
           </div>
         );

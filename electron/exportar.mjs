@@ -17,6 +17,7 @@ import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
 import { filtrosCamara } from '../shared/efectos.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
+import { anclasLocales, libre, matrizLibre, parametrosMedio, puntosPerspectiva, rectVisible, zonaVisible } from '../shared/transformar.mjs';
 import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
@@ -75,6 +76,63 @@ export function expresionClave(c, prop, base) {
     e = `if(lt(t,${n(b.t)}),${n(a.v)}+(${n(b.v - a.v)})*${curva},${e})`;
   }
   return `if(lt(t,${n(ks[0].t)}),${n(ks[0].v)},${e})`;
+}
+
+/**
+ * Transformación libre (giro libre, estirado, perspectiva, recorte) de un clip de vídeo o imagen:
+ * filtros que van detrás del giro y los volteos (filtrosGiro) y dejan un fotograma W×H con
+ * transparencia (o gris con negro fuera, `gris`, para la máscara de la persona). Se recorta del
+ * bruto lo visible, se estira a W×H con un borde transparente de 2 px y `perspective` (en sentido
+ * destino) manda sus esquinas a donde las pone la matriz de la vista previa
+ * (shared/transformar.mjs). Con keyframes, las esquinas son expresiones del tiempo (`tiempo` =
+ * segundos desde el principio del clip; por defecto in/fps). null = no se ve nada en el lienzo.
+ */
+export function geometriaLibre(c, m, { W, H, fps, gris = false, tiempo = null }) {
+  const g = dimsGiradas(m, c);
+  const animado = tieneClaves(c);
+  const pad = 2;
+  const p0 = parametrosMedio(m, c, W, H);
+  let rect = rectVisible(c);
+  // Sin keyframes, solo la parte del bruto que cae en el lienzo: con zoom no se pierde resolución.
+  if (!animado) rect = zonaVisible(matrizLibre(p0), rect, W, H);
+  if (!rect) return null;
+  const x0 = Math.max(0, Math.min(g.ancho - 2, Math.floor(rect.u0 * g.ancho)));
+  const x1 = Math.max(x0 + 2, Math.min(g.ancho, Math.ceil(rect.u1 * g.ancho)));
+  const y0 = Math.max(0, Math.min(g.alto - 2, Math.floor(rect.v0 * g.alto)));
+  const y1 = Math.max(y0 + 2, Math.min(g.alto, Math.ceil(rect.v1 * g.alto)));
+  const r = { u0: x0 / g.ancho, u1: x1 / g.ancho, v0: y0 / g.alto, v1: y1 / g.alto };
+  const iw = W - 2 * pad;
+  const ih = H - 2 * pad;
+  const par = (x) => Math.max(2, Math.round(x / 2) * 2);
+  const f = [`crop=${x1 - x0}:${y1 - y0}:${x0}:${y0}`];
+  let puntos;
+  if (!animado) {
+    const pts = puntosPerspectiva(matrizLibre(p0), r, W, H, pad);
+    if (!pts) return null;
+    // Si sale mucho más pequeño que el lienzo, se reduce antes (perspective no filtra al encoger).
+    const qw = Math.max(...pts.map((q) => q[0])) - Math.min(...pts.map((q) => q[0]));
+    const qh = Math.max(...pts.map((q) => q[1])) - Math.min(...pts.map((q) => q[1]));
+    if (qw < iw * 0.7 || qh < ih * 0.7) f.push(`scale=${par(Math.min(iw, qw))}:${par(Math.min(ih, qh))}:flags=area`);
+    puntos = pts.map(([x, y]) => [n(x), n(y)]);
+  } else {
+    // En perspective, `in` ya vale 1 en el primer fotograma (comprobado con ffmpeg 6.1): (in-1).
+    const T = (e) => e.replace(/\bt\b/g, tiempo || `((in-1)/${fps})`);
+    const e = T(expresionClave(c, 'escala', 1));
+    const ex = T(expresionClave(c, 'x', 0));
+    const ey = T(expresionClave(c, 'y', 0));
+    const gi = T(expresionClave(c, 'giro', 0));
+    const co = `cos((${gi})*PI/180)`;
+    const si = `sin((${gi})*PI/180)`;
+    const [sx, sy] = [c.escalaX ?? 1, c.escalaY ?? 1];
+    puntos = anclasLocales(p0, r, W, H, pad).map(([ax, ay]) => {
+      const A = `(${e})*${n(sx * ax)}`;
+      const B = `(${e})*${n(sy * ay)}`;
+      return [`${n(W / 2)}+(${ex})*${W}+${co}*${A}-${si}*${B}`, `${n(H / 2)}+(${ey})*${H}+${si}*${A}+${co}*${B}`];
+    });
+  }
+  f.push(`scale=${iw}:${ih}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`, `pad=${W}:${H}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
+  f.push(`perspective=${puntos.map(([x, y], i) => `x${i}='${x}':y${i}='${y}'`).join(':')}:sense=destination:interpolation=cubic${animado ? ':eval=frame' : ''}`);
+  return f;
 }
 
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
@@ -158,6 +216,24 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
       `scale=${m.ancho}:${m.alto}:flags=bicubic`,
       ...filtrosGiro(c),
     ].filter(Boolean).join(',');
+    if (libre(c)) {
+      // Transformación libre: la silueta pasa por la misma geometría que el vídeo.
+      const geo = geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})` });
+      if (!geo) {
+        entradas.pop();
+        hueco(d);
+        t = b;
+        continue;
+      }
+      const [sc, bg] = [`pl${sig()}`, `pm${sig()}`];
+      filtros.push(`${fuente},${geo.join(',')},format=gray,setsar=1[${sc}]`);
+      filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n((nf + 2) / fps)},format=gray,setsar=1[${bg}]`);
+      filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=gray,gblur=sigma=1.2,setsar=1,trim=end_frame=${nf},setpts=PTS-STARTPTS[${et}]`);
+      segs.push(et);
+      alguno = true;
+      t = b;
+      continue;
+    }
     if (tieneClaves(c)) {
       // Keyframes (p. ej. «Seguir la cara»): misma colocación que el vídeo en construirGrafo. Las
       // expresiones van en segundos del clip y esta tira empieza en el tramo: t → t + local0.
@@ -325,6 +401,30 @@ export function construirGrafo(proyecto, op = {}) {
       // Cubrir el lienzo (como object-fit: cover), aplicar la escala del clip y colocarlo:
       // se recorta lo que sale del lienzo y se rellena lo que no cubre (más barato que superponer).
       const g = dimsGiradas(m, c); // girado 90°: ancho y alto intercambiados
+      if (libre(c)) {
+        // Transformación libre: la misma matriz que la vista previa, con perspective.
+        const geo = geometriaLibre(c, m, { W, H, fps });
+        if (!geo) {
+          hueco(fFin);
+          continue;
+        }
+        const ent = entrada(c, true);
+        const i = typeof ent === 'number' ? ent : ent.i;
+        const pre = typeof ent === 'number' ? 'setpts=PTS-STARTPTS' : ent.pre;
+        const [sc, bg] = [`lc${k++}`, `lb${k++}`];
+        filtros.push(
+          `[${i}:v]` +
+            [pre, remapeoVelocidad(c), `fps=${fps}`, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...filtrosGiro(c), ...geo, 'format=yuva420p']
+              .filter(Boolean)
+              .join(',') +
+            `[${sc}]`,
+        );
+        filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
+        filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
+        segs.push(et);
+        tf = fFin;
+        continue;
+      }
       const cubrir = Math.max(W / g.ancho, H / g.alto) * (c.escala ?? 1);
       const sw = Math.max(2, par(g.ancho * cubrir));
       const sh = Math.max(2, par(g.alto * cubrir));
@@ -530,7 +630,7 @@ export function construirGrafo(proyecto, op = {}) {
   ponerNegativo(extras?.negativoDelanteMov);
   // Textos (subtítulos y títulos) quemados con libass; la copia limpia va sin ellos.
   let quemar = '';
-  const pistasTexto = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && !t.oculta && !(extras?.textosMov && t.papel === 'subtitulo')).map((t) => t.id));
+  const pistasTexto = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && !t.oculta && !(extras?.textosMov && t.papel === 'subtitulo') && !(extras?.textosMov && extras?.titulos && t.papel === 'titulo')).map((t) => t.id));
   const textos = proyecto.clips
     .filter((c) => pistasTexto.has(c.pista) && c.texto)
     .map((c) => ({ ...c, rol: proyecto.pistas.find((t) => t.id === c.pista)?.papel || 'subtitulo' }));
