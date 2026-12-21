@@ -105,9 +105,24 @@ export async function analizar(ruta) {
   };
 }
 
+// Codificaciones en marcha (proxies): al cerrar @Film se paran y se borran sus temporales, para
+// no dejar ffmpeg huérfanos escribiendo .tmp.mp4 que nadie va a renombrar.
+const enMarcha = new Map(); // proceso -> temporal que escribe
+export function pararCodificaciones() {
+  for (const [p, tmp] of enMarcha) {
+    try {
+      p.kill('SIGKILL');
+    } catch {}
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  enMarcha.clear();
+}
+
 function ffmpegConProgreso(args, duracion, onProgreso) {
   return new Promise((res, rej) => {
     const p = spawn(FFMPEG, ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', ...args]);
+    enMarcha.set(p, String(args[args.length - 1] || '').includes('.tmp') ? args[args.length - 1] : null);
+    p.on('exit', () => enMarcha.delete(p));
     bajarPrioridad(p);
     let err = '';
     p.stdout.on('data', (b) => {

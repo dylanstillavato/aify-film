@@ -8,6 +8,7 @@ import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
 import { EditorAudioFx, EditorTrato } from './EditorDocumental';
 import { EditorFundido } from './EditorFundido';
+import { lookEnDirecto } from '../lutVivo';
 import { EditorEstilo } from './PanelPlantilla';
 import { editarEstiloClip, escalarTexto, estiloATodos } from '../acciones';
 import { useEffect, useState } from 'react';
@@ -294,7 +295,7 @@ export function SelectorLook({ ids, look, medioId, t = 0, rot = 0 }: { ids: Set<
         ))}
         {ajeno && <MuestraLook medioId={medioId} t={tq} rot={rot} ruta={ajeno.ruta} nombre={ajeno.nombre} activo alPulsar={() => {}} />}
       </div>
-      {look && !st?.lookUrl?.[look] && <div className="tenue mini">Preparando la vista previa con color{pct ? ` ${Math.round(pct * 100)}%` : '…'}</div>}
+      {look && !lookEnDirecto(look) && !st?.lookUrl?.[look] && <div className="tenue mini">Preparando la vista previa con color{pct ? ` ${Math.round(pct * 100)}%` : '…'}</div>}
       <div className="fila-botones">
         <button className="boton-sec" onClick={() => ponerLook('todos', look)}>
           Aplicar a todos los clips de vídeo

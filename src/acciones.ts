@@ -4,6 +4,7 @@ import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad,
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido } from './tipos';
+import { lookEnDirecto } from './lutVivo';
 import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
 import { COLOR_NEUTRO } from '../shared/modelo.mjs';
 import { separarCompuesto, unirClips } from '../shared/compuestos.mjs';
@@ -57,6 +58,7 @@ export function pedirProxiesDeColor(p: Proyecto) {
   const pedidos = new Set<string>();
   for (const c of p.clips) {
     if (!c.look || !c.medio) continue;
+    if (lookEnDirecto(c.look)) continue; // .cube: el LUT se pone en directo en la vista previa (src/lutVivo.ts)
     const k = `${c.medio}|${c.look}`;
     const st = medios.get()[c.medio];
     if (pedidos.has(k) || st?.lookUrl?.[c.look] || st?.lookPct?.[c.look] !== undefined) continue;

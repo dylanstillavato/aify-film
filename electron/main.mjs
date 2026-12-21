@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { libre } from '../shared/transformar.mjs';
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
-import { CACHE, alPintarCompuesto, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
+import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
 import { registrarAnalisis } from './analisis.mjs';
@@ -50,6 +50,7 @@ let pantallaActual = 'inicio';
 let saliendo = false;
 ipcMain.on('pantalla', (_e, p) => (pantallaActual = p));
 app.on('before-quit', () => (saliendo = true));
+app.on('will-quit', () => pararCodificaciones());
 
 function enviar(canal, datos) {
   if (ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, datos);
@@ -278,7 +279,8 @@ ipcMain.handle('trozos:estado', async () => motorTrozos().estado());
 ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
   try {
     const e = JSON.parse(json);
-    if (e?.proyecto && !exportActual) motorTrozos().cambio(e.proyecto);
+    // En las fotos del visor (pruebas) no se adelantan trozos: gastarían disco y CPU.
+    if (e?.proyecto && !exportActual && !process.env.AIFY_FILM_VISOR) motorTrozos().cambio(e.proyecto);
   } catch {}
   try {
     if (fs.existsSync(AUTOGUARDADO())) {
@@ -616,6 +618,17 @@ ipcMain.handle('looks:listar', async () => {
     .readdirSync(LOOKS)
     .filter((f) => /\.(cube|ffgraph)$/.test(f) && !/descartado|capcut/.test(f))
     .map((f) => ({ nombre: f.replace(/\.(cube|ffgraph)$/, '').replace(/[-_]/g, ' '), ruta: path.join(LOOKS, f) }));
+});
+// Texto de un LUT .cube para aplicarlo en directo en la vista previa (WebGL, src/lutVivo.ts).
+ipcMain.handle('looks:cubo', async (_e, ruta) => {
+  try {
+    if (!String(ruta).toLowerCase().endsWith('.cube')) return null;
+    const st = fs.statSync(ruta);
+    if (st.size > 20 * 1024 * 1024) return null;
+    return fs.readFileSync(ruta, 'utf8');
+  } catch {
+    return null;
+  }
 });
 ipcMain.handle('looks:elegir', async () => {
   const r = await dialog.showOpenDialog(ventana, { title: 'Elegir un LUT o look', properties: ['openFile'], filters: [{ name: 'LUT .cube o look .ffgraph', extensions: ['cube', 'ffgraph'] }] });
@@ -1208,7 +1221,12 @@ async function capturarVisor(rutaTrabajo) {
       const T = ${t};
       const v = window.__visor;
       if (!v || !v.listo || Math.abs(v.t - T) > 1e-3) return 'visor';
+      // El visor tiene que haber vuelto a pintar desde la última comprobación (los proxies que
+      // llegan entre medias no cuentan hasta el siguiente fotograma).
+      if (v.n === window.__visorN) return 'pintando';
+      window.__visorN = v.n;
       if (window.__siluetasPendientes && window.__siluetasPendientes()) return 'siluetas';
+      if (window.__cubosPendientes && window.__cubosPendientes()) return 'cubos';
       const e = window.__film.estado;
       const p = e.almacen.get().proyecto;
       const m = e.medios.get();
@@ -1219,7 +1237,7 @@ async function capturarVisor(rutaTrabajo) {
         if (T < c.start - 0.5 || T >= c.start + c.dur + 0.5) continue;
         const st = m[c.medio];
         if (!st?.urlProxy) return 'proxy ' + md.nombre;
-        if (c.look && !st.lookUrl?.[c.look]) return 'look ' + md.nombre;
+        if (c.look && !c.look.toLowerCase().endsWith('.cube') && !st.lookUrl?.[c.look]) return 'look ' + md.nombre;
       }
       for (const el of document.querySelectorAll('.lienzo video')) if (el.style.opacity !== '0' && (el.readyState < 2 || el.seeking)) return 'video';
       return '';
@@ -1236,6 +1254,37 @@ async function capturarVisor(rutaTrabajo) {
       ok = falta ? 0 : ok + 1;
     }
     const r = await js(`(() => { const b = document.querySelector('.lienzo').getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()`);
+    if (tr.diagnostico)
+      console.log(
+        '[visor:clips]',
+        await js(`(() => { const e = window.__film.estado; const p = e.almacen.get().proyecto; const m = e.medios.get(); const T = ${t};
+          return JSON.stringify(p.clips.filter((c) => T >= c.start && T < c.start + c.dur).map((c) => ({ id: c.id, pista: c.pista, medio: p.medios[c.medio]?.nombre, proxy: !!m[c.medio]?.urlProxy, look: (c.look || '').slice(-12), tr: c.transicion }))); })()`)
+      );
+    if (tr.diagnostico)
+      console.log(
+        '[visor:capas]',
+        await js(`JSON.stringify([...document.querySelectorAll('.lienzo video, .lienzo canvas, .lienzo img')].filter((e) => e.style.opacity !== '0' && getComputedStyle(e).display !== 'none').map((e) => {
+          const o = { tag: e.tagName, clase: e.className, op: e.style.opacity, z: e.style.zIndex || getComputedStyle(e).zIndex, filtro: e.tagName === 'CANVAS' ? (e.getContext('2d')?.filter || '') : '' };
+          if (e.tagName === 'VIDEO') Object.assign(o, { rs: e.readyState, ct: +e.currentTime.toFixed(3), src: e.src.slice(-30) });
+          if (e.tagName === 'CANVAS' && e.width) {
+            try {
+              const c = document.createElement('canvas'); c.width = 16; c.height = 9;
+              const x = c.getContext('2d'); x.drawImage(e, 0, 0, 16, 9);
+              const d = x.getImageData(0, 0, 16, 9).data; let s = 0, al = 0; for (let i = 0; i < d.length; i += 4) { s += d[i] + d[i + 1] + d[i + 2]; al += d[i + 3]; }
+              o.media = Math.round(s / (d.length / 4) / 3); o.alfa = Math.round(al / (d.length / 4)); o.wh = e.width + 'x' + e.height;
+            } catch (err) { o.err = String(err); }
+          }
+          return o;
+        }))`)
+      );
+    if (tr.diagnostico) {
+      // El lienzo del LUT tal cual (sin encuadre ni trato), con el segundo del proxy que enseña.
+      const lut = await js(`(() => { const x = [...document.querySelectorAll('.lienzo canvas.capa-medio')].find((e) => e.style.opacity === '1' && e.__fuente); return x ? { png: x.toDataURL('image/png'), t: x.__fuente.currentTime, src: x.__fuente.src } : null; })()`);
+      if (lut) {
+        fs.writeFileSync(path.join(tr.carpeta, `lut${t.toFixed(2).padStart(7, '0')}.png`), Buffer.from(lut.png.split(',')[1], 'base64'));
+        console.log('[visor:lut]', t, lut.t, decodeURIComponent(lut.src));
+      }
+    }
     const img = await win.webContents.capturePage(r, { stayHidden: true });
     const nombre = path.join(tr.carpeta, `v${t.toFixed(2).padStart(7, '0')}.png`);
     fs.writeFileSync(nombre, img.toPNG());
@@ -1250,9 +1299,11 @@ app.whenReady().then(async () => {
     servidor = await arrancarServidor();
     try {
       await capturarVisor(process.env.AIFY_FILM_VISOR);
+      pararCodificaciones();
       app.exit(0);
     } catch (e) {
       console.error('[visor]', e?.stack || e);
+      pararCodificaciones();
       app.exit(1);
     }
     return;
@@ -1262,9 +1313,11 @@ app.whenReady().then(async () => {
     servidor = await arrancarServidor();
     try {
       await exportarSinVentana(process.env.AIFY_FILM_EXPORTAR);
+      pararCodificaciones();
       app.exit(0);
     } catch (e) {
       console.error('[sin ventana]', e?.stack || e);
+      pararCodificaciones();
       app.exit(1);
     }
     return;

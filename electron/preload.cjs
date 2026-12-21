@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('film2', {
   alProgresoTexto: escuchar('texto:progreso'),
   looks: () => ipcRenderer.invoke('looks:listar'),
   elegirLook: () => ipcRenderer.invoke('looks:elegir'),
+  cuboLook: (ruta) => ipcRenderer.invoke('looks:cubo', ruta),
   proxyLook: (id, medio, look) => ipcRenderer.invoke('medios:proxyLook', id, medio, look),
   sonidos: () => ipcRenderer.invoke('sonidos:listar'),
   guardarSonido: (nombre, datos) => ipcRenderer.invoke('sonidos:guardar', nombre, datos),

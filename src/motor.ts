@@ -13,11 +13,13 @@ import { colorNeutro, encuadreEn, esConstante, factorConstante, fin, fuenteEn, v
 import { cssMedio } from '../shared/transformar.mjs';
 import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from '../shared/documental.mjs';
 import { audioDe, despertarAudio } from './audioPrevia';
+import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
 import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
 import type { Clip, EstadoMedio, Medio, Proyecto } from './tipos';
 
 interface Ranura {
   el: HTMLMediaElement;
+  lut?: LienzoLut | null; // lienzo con el LUT en directo (vídeo con un look .cube)
   clipId: string | null;
   src: string;
   objetivo: number | null;
@@ -42,6 +44,7 @@ class MotorPista {
   /** Tiempo del montaje según el sonido de esta pista (si es la maestra y está sonando). */
   tiempoMaestro: number | null = null;
   img: HTMLImageElement | null = null;
+  lutImg: LienzoLut | null = null;
   /** Envoltura de los medios de la pista: lleva el tratamiento del clip activo (filtro y viñeta). */
   envoltura: HTMLDivElement | null = null;
   vineta: HTMLDivElement | null = null;
@@ -73,6 +76,15 @@ class MotorPista {
         capa?.appendChild(v);
       }
       const r: Ranura = { el, clipId: null, src: '', objetivo: null };
+      if (esVideo && capa) {
+        const l = new LienzoLut();
+        if (l.disponible) {
+          l.canvas.className = 'capa-medio';
+          l.canvas.style.opacity = '0';
+          capa.appendChild(l.canvas);
+          r.lut = l;
+        }
+      }
       el.addEventListener('seeked', () => {
         if (r.objetivo !== null && Math.abs(el.currentTime - r.objetivo) > 0.02) el.currentTime = r.objetivo;
         r.objetivo = null;
@@ -85,8 +97,16 @@ class MotorPista {
       this.img.className = 'capa-medio';
       this.img.style.opacity = '0';
       capa.appendChild(this.img);
+      const l = new LienzoLut();
+      if (l.disponible) {
+        l.canvas.className = 'capa-medio';
+        l.canvas.style.opacity = '0';
+        capa.appendChild(l.canvas);
+        this.lutImg = l;
+      }
       this.vineta = document.createElement('div');
       this.vineta.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none';
+      this.vineta.dataset.vineta = '';
       capa.appendChild(this.vineta);
     }
   }
@@ -144,9 +164,37 @@ class MotorPista {
       if (t.vineta) {
         const stops = paradasVineta(angulo).map(([u, a]) => `rgba(0,0,0,${a.toFixed(4)}) ${(u * 100).toFixed(2)}%`);
         this.vineta.style.background = `radial-gradient(circle farthest-corner at 50% 50%, ${stops.join(', ')})`;
+        this.vineta.dataset.paradas = JSON.stringify(paradasVineta(angulo)); // para la capa de la persona
         this.vineta.style.display = 'block';
       } else this.vineta.style.display = 'none';
     }
+  }
+
+  /** ¿El look del clip se pone en directo (LUT .cube en WebGL) en vez de con su proxy con color? */
+  private lutVivo(c: Clip | null) {
+    return !!c?.look && esCubo(c.look) && !cuboRoto(c.look) && (this.esVideo ? !!this.ranuras[0].lut : !!this.lutImg);
+  }
+
+  /**
+   * Enseña la ranura con su encuadre: el vídeo tal cual o, con un LUT en directo, su lienzo (el
+   * vídeo sigue sonando y descodificando debajo, invisible). false si el LUT aún no ha llegado.
+   */
+  private mostrar(r: Ranura, c: Clip, opacidad: number, z: string, enc: Clip, m: Medio | undefined, W: number, H: number, brillo: number) {
+    const v = r.el as HTMLVideoElement;
+    if (this.lutVivo(c) && r.lut) {
+      const cb = cubo(c.look!);
+      const ok = !!cb && v.readyState >= 2 && r.lut.pintar(v, cb);
+      v.style.opacity = '0';
+      r.lut.canvas.style.opacity = ok ? String(opacidad) : '0';
+      r.lut.canvas.style.zIndex = z;
+      colocarMedio(r.lut.canvas, enc, m, W, H, brillo);
+      return ok || opacidad === 0;
+    }
+    if (r.lut) r.lut.canvas.style.opacity = '0';
+    v.style.opacity = String(opacidad);
+    v.style.zIndex = z;
+    colocarMedio(v, enc, m, W, H, brillo);
+    return true;
   }
 
   private buscar(r: Ranura, t: number) {
@@ -193,7 +241,7 @@ class MotorPista {
       c
         ? !this.esVideo && c.audio?.reverso
           ? urlReverso(p.medios[c.medio])
-          : (!this.esVideo && p.medios[c.medio]?.vozLimpia && med[c.medio]?.urlVoz) || (c.look && med[c.medio]?.lookUrl?.[c.look]) || med[c.medio]?.urlProxy
+          : (!this.esVideo && p.medios[c.medio]?.vozLimpia && med[c.medio]?.urlVoz) || (c.look && !this.lutVivo(c) && med[c.medio]?.lookUrl?.[c.look]) || med[c.medio]?.urlProxy
         : undefined;
     const tipoActivo = activo ? p.medios[activo.medio]?.tipo : null;
     let listo = true;
@@ -203,9 +251,23 @@ class MotorPista {
     if (this.img) {
       if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
         if (this.img.src !== url(activo)) this.img.src = url(activo)!;
-        this.img.style.opacity = '1';
-        colocarMedio(this.img, encuadreEn(activo, t - activo.start), p.medios[activo.medio], W, H, brillo);
-      } else this.img.style.opacity = '0';
+        const enc = encuadreEn(activo, t - activo.start);
+        if (this.lutVivo(activo) && this.lutImg) {
+          const cb = cubo(activo.look!);
+          const ok = !!cb && this.img.complete && this.lutImg.pintar(this.img, cb);
+          if (!ok) listo = false;
+          this.img.style.opacity = '0';
+          this.lutImg.canvas.style.opacity = ok ? '1' : '0';
+          colocarMedio(this.lutImg.canvas, enc, p.medios[activo.medio], W, H, brillo);
+        } else {
+          this.img.style.opacity = '1';
+          if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
+          colocarMedio(this.img, enc, p.medios[activo.medio], W, H, brillo);
+        }
+      } else {
+        this.img.style.opacity = '0';
+        if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
+      }
     }
 
     const usaMedio = (c: Clip | null) => !!c && p.medios[c.medio]?.tipo !== 'imagen' && !!url(c);
@@ -241,10 +303,7 @@ class MotorPista {
         if (Math.abs(el.currentTime - esperado) > 1 / (2 * p.fps)) this.buscar(rActivo, esperado);
       }
       if (this.esVideo) {
-        const v = el as HTMLVideoElement;
-        v.style.opacity = oculta ? '0' : '1';
-        v.style.zIndex = extra ? '1' : '';
-        colocarMedio(v, encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo);
+        if (!this.mostrar(rActivo, activo!, oculta ? 0 : 1, extra ? '1' : '', encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo)) listo = false;
       } else {
         el.muted = muda;
         // Fundidos de entrada y salida del clip.
@@ -285,16 +344,16 @@ class MotorPista {
           if (!el.paused) el.pause();
           if (desvio > 1 / (2 * p.fps)) this.buscar(rExtra, esperadoB);
         }
-        const v = el as HTMLVideoElement;
-        v.style.opacity = oculta ? '0' : String(mezcla);
-        v.style.zIndex = '2';
-        colocarMedio(v, encuadreEn(extra, local), p.medios[extra.medio], W, H, 1);
+        this.mostrar(rExtra, extra, oculta ? 0 : mezcla, '2', encuadreEn(extra, local), p.medios[extra.medio], W, H, 1);
       }
     }
     for (const r of this.ranuras) {
       if (r === rActivo || r === rExtra) continue;
       if (!r.el.paused) r.el.pause();
-      if (this.esVideo) (r.el as HTMLVideoElement).style.opacity = '0';
+      if (this.esVideo) {
+        (r.el as HTMLVideoElement).style.opacity = '0';
+        if (r.lut) r.lut.canvas.style.opacity = '0';
+      }
       if (usaMedio(siguiente) && r.clipId !== siguiente!.id && !this.ranuras.some((o) => o.clipId === siguiente!.id)) {
         this.cargar(r, siguiente!, url(siguiente)!, siguiente!.in);
       }
@@ -310,6 +369,8 @@ class MotorPista {
       r.el.remove();
     }
     this.img?.remove();
+    for (const r of this.ranuras) r.lut?.canvas.remove();
+    this.lutImg?.canvas.remove();
   }
 }
 

@@ -251,6 +251,7 @@ declare global {
       alProgresoTexto(fn: (d: { clave: string; pct: number }) => void): () => void;
       looks(): Promise<{ nombre: string; ruta: string; nota?: string }[]>;
       elegirLook(): Promise<string | null>;
+      cuboLook(ruta: string): Promise<string | null>;
       proxyLook(id: string, m: Medio, look: string): Promise<boolean>;
       sonidos(): Promise<{ nombre: string; archivos: { nombre: string; ruta: string; url: string }[] }[]>;
       guardarSonido(nombre: string, datos: ArrayBuffer): Promise<{ ruta: string; url: string }>;

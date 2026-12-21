@@ -13,7 +13,7 @@ import { almacen } from '../estado';
 import { FORMATOS } from '../../shared/modelo.mjs';
 import { alfaFlashCorte, alfaVeloNegro, AzarPy, ease, semillaFotograma } from '../../shared/documental.mjs';
 import { anclasCabeza } from './cabeza';
-import { esperarTambien } from './CapaPersona';
+import { alLlegarSilueta, esperarTambien } from './CapaPersona';
 
 const HN = 'Helvetica Neue';
 const ANCHO_REF = 1920;
@@ -421,8 +421,13 @@ export function Documental({ c, local, ancho, capa }: { c: Clip; local: number; 
   const [, repintar] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     alLlegarGlifo.add(repintar);
-    return () => void alLlegarGlifo.delete(repintar);
-  }, []);
+    // Y cuando llega la silueta: sin ella, los subtítulos de detrás de la cabeza no saben dónde ir.
+    const quitar = g.tipo === 'cabeza' ? alLlegarSilueta(repintar) : null;
+    return () => {
+      alLlegarGlifo.delete(repintar);
+      quitar?.();
+    };
+  }, [g.tipo]);
   const alto = Math.round((ancho * h) / w);
   useLayoutEffect(() => {
     const cv = ref.current;

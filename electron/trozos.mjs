@@ -14,6 +14,18 @@ import { exportarAudio, exportarTrozo, unirTrozos } from './exportar.mjs';
 
 const SEGUNDOS = 5;
 const LIMITE_CACHE = 8 * 1024 ** 3; // 8 GB
+/** Bytes libres en el disco de la caché (Infinity si no se sabe). */
+function libres(dir) {
+  try {
+    const st = fs.statfsSync(dir);
+    return st.bavail * st.bsize;
+  } catch {
+    return Infinity;
+  }
+}
+// Con el disco casi lleno, la caché de trozos no se come lo que queda: como mucho un tercio de lo
+// libre (contando lo que ya ocupa) y, por debajo de 1,5 GB libres, no se adelantan trozos.
+const MINIMO_LIBRE = 1.5 * 1024 ** 3;
 const ESPERA = 6000; // ms sin tocar nada antes de ponerse a exportar por detrás
 
 /** Trozos del montaje en fotogramas exactos: [{ fa, fb, a, b }]. */
@@ -156,8 +168,9 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
       return { r, t: st.mtimeMs, s: st.size };
     });
     let total = fs_.reduce((x, f) => x + f.s, 0);
+    const limite = Math.min(LIMITE_CACHE, (libres(dirCache) + total) / 3);
     for (const f of fs_.sort((a, b) => a.t - b.t)) {
-      if (total <= LIMITE_CACHE) break;
+      if (total <= limite) break;
       fs.rmSync(f.r, { force: true });
       total -= f.s;
     }
@@ -166,6 +179,12 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
   async function bucle() {
     temporizador = null;
     if (!activo || parado || pausado || actual || !ultimo) return;
+    if (libres(dirCache) < MINIMO_LIBRE) {
+      try {
+        limpiarCache();
+      } catch {}
+      return;
+    }
     const { proyecto, rapido } = ultimo;
     // Primero los trozos del principio (lo que más se exporta y se revisa).
     const pendiente = lista(proyecto, rapido).find(({ h }) => !hay(h));
