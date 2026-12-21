@@ -128,6 +128,14 @@ export function partir(c, t) {
   if (t <= c.start + 1e-3 || t >= fin(c) - 1e-3) return null;
   const izq = { ...c, dur: t - c.start };
   const der = { ...c, id: nuevoId('c'), start: t, in: inTrasCorte(c, t - c.start), dur: fin(c) - t };
+  // Los fundidos se quedan en su borde: el de entrada en la izquierda, el de salida en la derecha.
+  if (c.transicion) {
+    const { entra, sale } = c.transicion;
+    if (entra) izq.transicion = { entra };
+    else delete izq.transicion;
+    if (sale) der.transicion = { sale };
+    else delete der.transicion;
+  }
   return [izq, der];
 }
 

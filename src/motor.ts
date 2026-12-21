@@ -12,6 +12,7 @@ import { colorNeutro, encuadreEn, esConstante, factorConstante, fin, fuenteEn, v
 import { cssMedio } from '../shared/transformar.mjs';
 import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from '../shared/documental.mjs';
 import { audioDe, despertarAudio } from './audioPrevia';
+import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
 import type { Clip, EstadoMedio, Medio, Proyecto } from './tipos';
 
 interface Ranura {
@@ -161,13 +162,30 @@ class MotorPista {
     this.buscar(r, t);
   }
 
+  private cachePiezas: { clips: Clip[] | null; lista: Clip[] } = { clips: null, lista: [] };
+  /** Clips de la pista (en vídeo, con los fundidos resueltos), recalculados solo si cambian. */
+  private piezas(p: Proyecto): Clip[] {
+    if (this.cachePiezas.clips !== p.clips) {
+      const propios = p.clips.filter((c) => c.pista === this.pistaId);
+      this.cachePiezas = { clips: p.clips, lista: this.esVideo ? piezasPista(propios, p.medios, p.fps) : propios.sort((a, b) => a.start - b.start) };
+    }
+    return this.cachePiezas.lista;
+  }
+
   /** Devuelve false si el activo no está listo para reproducir (el reloj espera). */
   actualizar(p: Proyecto, med: Record<string, EstadoMedio>, t: number, reproduciendo: boolean, oculta: boolean, muda: boolean, ganancia = 1, maestra = false): boolean {
     this.tiempoMaestro = null;
     const { w: W, h: H } = FORMATOS[p.formato];
-    const clips = p.clips.filter((c) => c.pista === this.pistaId).sort((a, b) => a.start - b.start);
-    let activo = clips.find((c) => t >= c.start - 1e-4 && t < fin(c) - 1e-4) || null;
-    const siguiente = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== activo) || null;
+    const clips = this.piezas(p);
+    // Fundidos (shared/transiciones.mjs): en un encadenado se ven los dos lados a la vez, B encima
+    // con la opacidad de la mezcla; con negro, el clip se oscurece (brightness, como fade de ffmpeg).
+    const pieza = piezaEn(clips, t) as (Clip & { fundido?: { a: Clip; b: Clip } }) | null;
+    let activo: Clip | null = pieza?.fundido ? pieza.fundido.a : pieza;
+    const extra: Clip | null = pieza?.fundido ? pieza.fundido.b : null;
+    const mezcla = extra && pieza ? mezclaEn(pieza, t - pieza.start, p.fps) : 0;
+    const brillo = activo && this.esVideo ? 1 - negroEn(activo, t - activo.start, p.fps) : 1;
+    const proxima = clips.find((c) => c.start > t + 1e-4 && c.start - t < 4 && c !== pieza) as (Clip & { fundido?: { a: Clip; b: Clip } }) | undefined;
+    const siguiente: Clip | null = extra || (proxima?.fundido ? proxima.fundido.b : proxima) || null;
     // Con color: el proxy con el look aplicado, en cuanto está listo.
     // Audio al revés: el mismo medio dado la vuelta (se prepara la primera vez que hace falta).
     const url = (c: Clip | null) =>
@@ -185,7 +203,7 @@ class MotorPista {
       if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
         if (this.img.src !== url(activo)) this.img.src = url(activo)!;
         this.img.style.opacity = '1';
-        colocarMedio(this.img, encuadreEn(activo, t - activo.start), p.medios[activo.medio], W, H);
+        colocarMedio(this.img, encuadreEn(activo, t - activo.start), p.medios[activo.medio], W, H, brillo);
       } else this.img.style.opacity = '0';
     }
 
@@ -197,7 +215,7 @@ class MotorPista {
     if (usaMedio(activo)) {
       // Con rampa de velocidad, el bruto avanza a otro ritmo (misma duración en el montaje); solo
       // el vídeo, su sonido sigue a velocidad normal. Con velocidad constante, vídeo y audio a la vez.
-      const esperado = fuenteEn(activo!, t - activo!.start);
+      const esperado = this.esVideo ? fuentePieza(activo!, t - activo!.start, p.fps) : fuenteEn(activo!, t - activo!.start);
       const ritmo = esConstante(activo) ? factorConstante(activo) : this.esVideo && activo!.velocidad ? velocidadEn(activo!, t - activo!.start) : 1;
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
@@ -224,7 +242,8 @@ class MotorPista {
       if (this.esVideo) {
         const v = el as HTMLVideoElement;
         v.style.opacity = oculta ? '0' : '1';
-        colocarMedio(v, encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H);
+        v.style.zIndex = extra ? '1' : '';
+        colocarMedio(v, encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo);
       } else {
         el.muted = muda;
         // Fundidos de entrada y salida del clip.
@@ -241,8 +260,35 @@ class MotorPista {
         if (reproduciendo) despertarAudio();
       }
     }
+    // Lado B del encadenado: en la otra ranura, a su tiempo y encima con la mezcla.
+    let rExtra: Ranura | null = null;
+    if (extra && this.esVideo && usaMedio(extra)) {
+      rExtra = this.ranuras.find((r) => r !== rActivo && r.clipId === extra.id) || this.ranuras.find((r) => r !== rActivo) || null;
+      if (rExtra) {
+        const local = t - extra.start;
+        const esperadoB = fuentePieza(extra, local, p.fps);
+        // Sin tirador, el primer fotograma de B se queda quieto hasta que le toca.
+        const quieto = !!(extra as any)._congela && local < (extra as any)._congela / p.fps;
+        if (rExtra.clipId !== extra.id) this.cargar(rExtra, extra, url(extra)!, esperadoB);
+        const el = rExtra.el;
+        const desvio = Math.abs(el.currentTime - esperadoB);
+        if (reproduciendo && !quieto) {
+          if (el.paused) {
+            if (desvio > 0.05) this.buscar(rExtra, esperadoB);
+            el.play().catch(() => {});
+          } else if (desvio > 0.2) this.buscar(rExtra, esperadoB);
+        } else {
+          if (!el.paused) el.pause();
+          if (desvio > 1 / (2 * p.fps)) this.buscar(rExtra, esperadoB);
+        }
+        const v = el as HTMLVideoElement;
+        v.style.opacity = oculta ? '0' : String(mezcla);
+        v.style.zIndex = '2';
+        colocarMedio(v, encuadreEn(extra, local), p.medios[extra.medio], W, H, 1);
+      }
+    }
     for (const r of this.ranuras) {
-      if (r === rActivo) continue;
+      if (r === rActivo || r === rExtra) continue;
       if (!r.el.paused) r.el.pause();
       if (this.esVideo) (r.el as HTMLVideoElement).style.opacity = '0';
       if (usaMedio(siguiente) && r.clipId !== siguiente!.id && !this.ranuras.some((o) => o.clipId === siguiente!.id)) {
@@ -282,7 +328,7 @@ function anchoDe(capa: HTMLElement) {
  * elemento mide lo que el bruto entero a tamaño de cubrir el lienzo y una sola matrix3d lo
  * lleva a su sitio: la misma matriz que usa la exportación (shared/transformar.mjs).
  */
-export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: number, H: number) {
+export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: number, H: number, brillo = 1) {
   const capa = el.parentElement;
   if (!capa || !m?.ancho || !m?.alto) return;
   const k = anchoDe(capa) / W;
@@ -295,7 +341,8 @@ export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: 
   el.style.height = `${css.alto}px`;
   el.style.transformOrigin = '0 0';
   // Color manual: filtro SVG del clip (lo pinta <DefsColor/> en el visor).
-  const filtro = colorNeutro(c.color) ? '' : `url(#color-${c.id})`;
+  // Fundido con negro: después del color (como fade en la exportación).
+  const filtro = [colorNeutro(c.color) ? '' : `url(#color-${c.id})`, brillo < 1 ? `brightness(${Math.max(0, brillo).toFixed(4)})` : ''].filter(Boolean).join(' ');
   if (el.style.filter !== filtro) el.style.filter = filtro;
   if (el.style.transform !== css.transform) el.style.transform = css.transform;
   if (el.style.clipPath !== css.clip) el.style.clipPath = css.clip;

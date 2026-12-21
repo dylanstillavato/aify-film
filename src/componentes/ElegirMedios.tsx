@@ -1,7 +1,7 @@
 // Efectos de un clic: tarjetas por grupos con su miniatura animada y la ventana para elegir qué
 // imágenes o vídeos salen.
 import { useEffect, useState } from 'react';
-import { anadirGrafico } from '../acciones';
+import { anadirGrafico, ponerFundidoAqui } from '../acciones';
 import { almacen, useMedios } from '../estado';
 import type { Clip, TipoGrafico } from '../tipos';
 import { camaraEn } from '../../shared/efectos.mjs';
@@ -137,9 +137,54 @@ function MuestraEfecto({ e, activa }: { e: DefEfecto; activa: boolean }) {
   );
 }
 
+const FUNDIDOS = [
+  { tipo: 'encadenado' as const, nombre: 'Fundido', ayuda: 'Un plano se disuelve en el siguiente' },
+  { tipo: 'negro' as const, nombre: 'Fundido a negro', ayuda: 'Se va a negro y vuelve' },
+];
+
+/** Miniatura del fundido: dos planos de muestra que se mezclan (o pasan por negro) en bucle. */
+function MuestraFundido({ tipo, activa }: { tipo: 'encadenado' | 'negro'; activa: boolean }) {
+  const [u, setU] = useState(0.5);
+  useEffect(() => {
+    if (!activa) {
+      setU(0.5);
+      return;
+    }
+    let vivo = true;
+    const t0 = performance.now();
+    const paso = (ahora: number) => {
+      if (!vivo) return;
+      requestAnimationFrame(paso);
+      const k = ((ahora - t0) / 1000) % 2.4; // quieto, fundido de 1 s, quieto
+      setU(Math.min(1, Math.max(0, (k - 0.7) / 1)));
+    };
+    requestAnimationFrame(paso);
+    return () => {
+      vivo = false;
+    };
+  }, [activa]);
+  const opB = tipo === 'encadenado' ? u : u < 0.5 ? 0 : 1;
+  const negro = tipo === 'negro' ? 1 - Math.abs(u - 0.5) * 2 : 0;
+  return (
+    <div className="muestra-efecto" style={{ width: '100%', aspectRatio: '1', position: 'relative', overflow: 'hidden' }}>
+      <div className="escena" style={{ position: 'absolute', inset: 0 }}>
+        <div className="escena-ventana" />
+        <div className="escena-persona">
+          <div className="cabeza" />
+          <div className="cuerpo" />
+        </div>
+      </div>
+      <div style={{ position: 'absolute', inset: 0, opacity: opB, background: 'linear-gradient(160deg, #e9b872 0%, #b5562f 55%, #3b2a4a 100%)' }} />
+      <div style={{ position: 'absolute', inset: 0, background: '#000', opacity: negro }} />
+    </div>
+  );
+}
+
 export function EfectosGraficos() {
   const [eligiendo, setEligiendo] = useState<TipoGrafico | null>(null);
   const [encima, setEncima] = useState<TipoGrafico | null>(null);
+  const [encimaFundido, setEncimaFundido] = useState<string | null>(null);
+  const [aviso, setAviso] = useState('');
   return (
     <>
       <h4>Efectos</h4>
@@ -166,7 +211,23 @@ export function EfectosGraficos() {
                 <span>{e.ayuda}</span>
               </button>
             ))}
+            {g.nombre === 'Transiciones' &&
+              FUNDIDOS.map((f) => (
+                <button
+                  key={f.tipo}
+                  className="tarjeta-efecto"
+                  title={`Poner «${f.nombre}» en el clip de vídeo elegido o en el corte más cercano al cabezal`}
+                  onPointerEnter={() => setEncimaFundido(f.tipo)}
+                  onPointerLeave={() => setEncimaFundido((x) => (x === f.tipo ? null : x))}
+                  onClick={() => setAviso(ponerFundidoAqui(f.tipo) ? '' : 'Elige un clip de vídeo o pon el cabezal cerca de un corte.')}
+                >
+                  <MuestraFundido tipo={f.tipo} activa={encimaFundido === f.tipo} />
+                  <b>{f.nombre}</b>
+                  <span>{f.ayuda}</span>
+                </button>
+              ))}
           </div>
+          {g.nombre === 'Transiciones' && aviso && <p className="ayuda">{aviso}</p>}
         </div>
       ))}
       {eligiendo && <ElegirMedios tipo={eligiendo} cerrar={() => setEligiendo(null)} />}

@@ -18,3 +18,12 @@
 .fila-velocidad input[type='range'] { flex: 1; min-width: 0; }
 .campo-numero { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: #c8c8cc; white-space: nowrap; }
 .campo-numero input { width: 52px; background: #1c1c1f; border: 1px solid #3a3a40; border-radius: 4px; color: #fff; padding: 2px 4px; font: inherit; text-align: right; }
+
+/* Fundidos de vídeo: marca en el borde del clip (en el corte). */
+.marca-fundido { position: absolute; top: 2px; width: 16px; height: 16px; z-index: 3; display: flex; align-items: center; justify-content: center; cursor: default; }
+.marca-fundido-entra { left: 0; }
+.marca-fundido-sale { right: 0; }
+.marca-fundido-icono { width: 12px; height: 12px; border-radius: 2px; background: linear-gradient(90deg, #ffffff 0%, rgba(255, 255, 255, 0.1) 100%); border: 1px solid rgba(0, 0, 0, 0.6); }
+.marca-fundido.negro .marca-fundido-icono { background: linear-gradient(90deg, #ffffff 0%, #000 50%, #ffffff 100%); }
+.marca-fundido-quitar { display: none; position: absolute; inset: 0; padding: 0; border: none; border-radius: 2px; background: #c0392b; color: #fff; font-size: 12px; line-height: 16px; cursor: pointer; }
+.marca-fundido:hover .marca-fundido-quitar { display: block; }
