@@ -221,3 +221,39 @@ test('el giro libre admite keyframes como el zoom', () => {
   assert.equal(normalizarGrados(370), 10);
   assert.equal(normalizarGrados(-190), 170);
 });
+
+test('varios a la vez: escalar el grupo desde su centro mantiene los sitios relativos', async () => {
+  const { cajaGrupo, transformarEnGrupo } = await import('../shared/transformar.mjs');
+  const g = cajaGrupo([[[100, 100], [300, 100], [300, 200], [100, 200]], [[500, 400], [700, 400], [700, 600], [500, 600]]]);
+  assert.deepEqual([g.cx, g.cy, g.bw, g.bh], [400, 350, 600, 500]);
+  // ×2 desde el centro: el clip de arriba a la izquierda (centro 200,150) se va a (0,-50).
+  const r = transformarEnGrupo({ cx: 200, cy: 150 }, { fx: 2, fy: 2, pivote: [g.cx, g.cy] });
+  assert.deepEqual([r.mx, r.my, r.kx, r.ky], [-200, -200, 2, 2]);
+  // Girar 90° el grupo: el centro gira alrededor del pivote y el clip suma el giro.
+  const q = transformarEnGrupo({ cx: 500, cy: 350 }, { giro: 90, pivote: [400, 350] });
+  assert.ok(Math.abs(q.mx - -100) < 1e-9 && Math.abs(q.my - 100) < 1e-9 && q.giro === 90);
+  // Estirar en horizontal un clip girado 90°: el estirado cae en su eje vertical.
+  const e = transformarEnGrupo({ cx: 400, cy: 350, giroClip: 90 }, { fx: 1.5, fy: 1, pivote: [400, 350] });
+  assert.ok(Math.abs(e.kx - 1) < 1e-9 && Math.abs(e.ky - 1.5) < 1e-9);
+  // Mover: todos lo mismo.
+  assert.deepEqual(transformarEnGrupo({ cx: 1, cy: 2 }, { dx: 10, dy: -5, pivote: [0, 0] }), { mx: 10, my: -5, kx: 1, ky: 1, giro: 0 });
+});
+
+test('varios a la vez: escalar ×0,5 y girar 30° el grupo lleva cada esquina de cada clip a su sitio', async () => {
+  const { cajaGrupo, valoresEnGrupo, parametrosMedio, esquinasVisibles, rectVisible, rotacion } = await import('../shared/transformar.mjs');
+  const W = 1920;
+  const H = 1080;
+  const clips = [{ escala: 0.4, x: -0.2, y: -0.1, giro: 10 }, { escala: 0.3, x: 0.25, y: 0.2 }];
+  const qs = clips.map((c) => esquinasVisibles(matrizMedio(M169, c, W, H), rectVisible(c)));
+  const g = cajaGrupo(qs);
+  const op = { fx: 0.5, fy: 0.5, giro: 30, dx: 40, dy: -20, pivote: [g.cx, g.cy] };
+  const R = rotacion(30);
+  clips.forEach((c, k) => {
+    const nuevo = { ...c, ...valoresEnGrupo(c, parametrosMedio(M169, c, W, H), true, op, W, H) };
+    const q = esquinasVisibles(matrizMedio(M169, nuevo, W, H), rectVisible(nuevo));
+    qs[k].forEach(([x, y], i) => {
+      const [rx, ry] = aplicar(R, (x - g.cx) * 0.5, (y - g.cy) * 0.5);
+      cercaP(q[i], [g.cx + rx + 40, g.cy + ry - 20], 0.02); // x, y se redondean a 1/100 de px
+    });
+  });
+});

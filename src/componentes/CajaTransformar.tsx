@@ -5,11 +5,18 @@
 // se entra en «Transformación libre»: Intro o clic fuera acepta, Esc lo deja como estaba, las
 // flechas mueven 1 px (⇧ 10 px). Un paso de deshacer por gesto. La matemática es la de la
 // exportación: shared/transformar.mjs.
+//
+// Con varios clips seleccionados, una sola caja abraza a todos (CajaGrupo): escalar, estirar, mover,
+// girar, recortar y la perspectiva se hacen a todos a la vez, desde el centro del grupo, y cada uno
+// guarda su sitio respecto a los demás. Un paso de deshacer para todo el grupo.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave } from '../../shared/modelo.mjs';
 import {
   aContenido,
   anguloDesde,
+  cajaGrupo,
+  transformarEnGrupo,
+  valoresEnGrupo,
   dentro,
   escalarConAsa,
   esquinasConPunto,
@@ -31,7 +38,14 @@ type Tipo = 'medio' | 'texto';
 type Geo = { tipo: Tipo; c: Clip; p: NonNullable<ReturnType<typeof parametrosTexto>>; M: number[]; rect: { u0: number; u1: number; v0: number; v1: number }; caja?: Caja };
 
 /** Estado de la caja: activa = en «Transformación libre» (teclado, aceptar/cancelar). */
-export const transformar = crearAlmacen<{ activa: boolean; recorte: boolean; clip: string | null; antes: Clip | null }>({ activa: false, recorte: false, clip: null, antes: null });
+export const transformar = crearAlmacen<{ activa: boolean; recorte: boolean; clip: string | null; antes: Clip | null; grupo: string[] | null; antesGrupo: Clip[] }>({
+  activa: false,
+  recorte: false,
+  clip: null,
+  antes: null,
+  grupo: null,
+  antesGrupo: [],
+});
 const useTransformar = () => useSyncExternalStore(transformar.suscribir, transformar.get);
 
 const PROPS_LIBRES = ['escala', 'x', 'y', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'cajaTexto', 'claves'] as const;
@@ -51,10 +65,11 @@ export function tipoTransformable(p: Proyecto, c: Clip | undefined): Tipo | null
 
 /** El clip seleccionado que se puede transformar y se ve en el cabezal. */
 function elegido(t: number) {
-  const e = almacen.get();
-  if (e.seleccion.length !== 1) return null;
-  const c = e.proyecto.clips.find((x) => x.id === e.seleccion[0]);
-  if (!c || !tipoTransformable(e.proyecto, c) || t < c.start - 1e-4 || t >= fin(c) - 1e-4) return null;
+  // Con el audio enlazado también seleccionado, cuenta solo lo que se puede transformar.
+  const cs = seleccionTransformable();
+  if (cs.length !== 1) return null;
+  const c = cs[0];
+  if (t < c.start - 1e-4 || t >= fin(c) - 1e-4) return null;
   return c;
 }
 
@@ -122,24 +137,62 @@ function editarClip(id: string, fn: (c: Clip) => Clip, conPaso: boolean) {
   if (conPaso) cambiar(f);
   else cambiarSinPaso(f);
 }
+/** Varios clips en un solo cambio (un paso de deshacer si `conPaso`). */
+function editarVarios(nuevos: Map<string, Clip>, conPaso: boolean) {
+  if (!nuevos.size) return;
+  const f = (p: Proyecto) => ({ ...p, clips: p.clips.map((c) => nuevos.get(c.id) ?? c) });
+  if (conPaso) cambiar(f);
+  else cambiarSinPaso(f);
+}
+
+/** Los clips seleccionados que se pueden transformar (con varios seleccionados). */
+function seleccionTransformable(): Clip[] {
+  const e = almacen.get();
+  return e.seleccion.map((id) => e.proyecto.clips.find((c) => c.id === id)).filter((c): c is Clip => !!c && !!tipoTransformable(e.proyecto, c));
+}
+/** Entra en «Transformación libre» con varios clips a la vez. */
+function abrirGrupo() {
+  const cs = seleccionTransformable();
+  if (cs.length < 2) return false;
+  const ids = cs.map((c) => c.id);
+  const s = transformar.get();
+  if (s.activa && s.grupo && s.grupo.join() === ids.join()) return true;
+  transformar.set({ activa: true, recorte: false, clip: null, antes: null, grupo: ids, antesGrupo: cs });
+  return true;
+}
 
 /** Entra en «Transformación libre» sobre el clip (guarda cómo estaba para Esc). */
 export function abrirTransformar(id?: string) {
   const e = almacen.get();
-  const cid = id ?? e.seleccion[0];
+  const cs = seleccionTransformable();
+  if (!id && cs.length > 1) return abrirGrupo();
+  const cid = id ?? cs[0]?.id;
   const c = e.proyecto.clips.find((x) => x.id === cid);
   const t = reloj.get().t;
-  if (!c || e.seleccion.length !== 1 || !tipoTransformable(e.proyecto, c) || t < c.start - 1e-4 || t >= fin(c) - 1e-4) return false;
+  if (!c || (!id && cs.length !== 1) || !tipoTransformable(e.proyecto, c) || t < c.start - 1e-4 || t >= fin(c) - 1e-4) return false;
   const s = transformar.get();
   if (s.activa && s.clip === cid) return true;
-  transformar.set({ activa: true, recorte: false, clip: cid, antes: c });
+  transformar.set({ activa: true, recorte: false, clip: cid, antes: c, grupo: null, antesGrupo: [] });
   return true;
 }
 export function aceptarTransformar() {
-  if (transformar.get().activa) transformar.set({ activa: false, recorte: false, clip: null, antes: null });
+  if (transformar.get().activa) transformar.set({ activa: false, recorte: false, clip: null, antes: null, grupo: null, antesGrupo: [] });
 }
 export function cancelarTransformar() {
   const s = transformar.get();
+  if (s.activa && s.grupo) {
+    const ahora = almacen.get().proyecto.clips;
+    const nuevos = new Map<string, Clip>();
+    for (const antes of s.antesGrupo) {
+      const c = ahora.find((x) => x.id === antes.id);
+      if (!c || !PROPS_LIBRES.some((k) => JSON.stringify(c[k]) !== JSON.stringify(antes[k]))) continue;
+      const r: Clip = { ...c };
+      for (const k of PROPS_LIBRES) (r as any)[k] = antes[k];
+      nuevos.set(c.id, r);
+    }
+    editarVarios(nuevos, true);
+    return aceptarTransformar();
+  }
   if (!s.activa || !s.antes) return aceptarTransformar();
   const antes = s.antes;
   const ahora = almacen.get().proyecto.clips.find((c) => c.id === s.clip);
@@ -169,6 +222,18 @@ const redondearCaja = (k: Caja): Caja => ({ x: +k.x.toFixed(5), y: +k.y.toFixed(
 function moverPx(dx: number, dy: number) {
   const s = transformar.get();
   const p = almacen.get().proyecto;
+  if (s.grupo) {
+    const { w: W, h: H } = FORMATOS[p.formato];
+    const t = reloj.get().t;
+    const nuevos = new Map<string, Clip>();
+    for (const id of s.grupo) {
+      const c0 = p.clips.find((c) => c.id === id);
+      if (!c0) continue;
+      const ahora = tipoTransformable(p, c0) === 'medio' ? (encuadreEn(c0, Math.min(c0.dur, Math.max(0, t - c0.start))) as Clip) : c0;
+      nuevos.set(id, poner(poner(c0, 'x', (ahora.x ?? 0) + dx / W, t), 'y', (ahora.y ?? 0) + dy / H, t));
+    }
+    return editarVarios(nuevos, true);
+  }
   const c0 = p.clips.find((c) => c.id === s.clip);
   if (!c0) return;
   const { w: W, h: H } = FORMATOS[p.formato];
@@ -200,7 +265,9 @@ export function CajaTransformar() {
   // Si cambia la selección, lo que estaba en marcha se acepta.
   useEffect(() => {
     const s = transformar.get();
-    if (s.activa && (seleccion.length !== 1 || seleccion[0] !== s.clip)) aceptarTransformar();
+    const ids = seleccionTransformable().map((c) => c.id);
+    if (s.activa && !s.grupo && (ids.length !== 1 || ids[0] !== s.clip)) aceptarTransformar();
+    if (s.activa && s.grupo && ids.join() !== s.grupo.join()) aceptarTransformar();
   }, [seleccion]);
 
   // Texto sin recuadro guardado: se mide lo que se ve (después de pintarse).
@@ -272,6 +339,7 @@ export function CajaTransformar() {
   }, []);
 
   const { w: W, h: H } = FORMATOS[proyecto.formato];
+  if (seleccionTransformable().length > 1) return t >= 0 ? <CajaGrupo t={t} /> : null;
   const geo = clip ? geometria(proyecto, clip, t, medida) : null;
   if (!clip || !geo) return null;
   const activa = estado.activa && estado.clip === clip.id;
@@ -470,23 +538,28 @@ export function editarTransformacion(id: string, cambios: Partial<Pick<Clip, 'es
 }
 
 /** «Restablecer transformación»: como estaba antes de tocarlo (sin zoom, posición, giro libre, estirado, recorte ni perspectiva). */
-export function restablecerTransformacion(id: string) {
+export function restablecerTransformacion(id: string | string[]) {
   const p = almacen.get().proyecto;
+  if (Array.isArray(id)) {
+    const nuevos = new Map<string, Clip>();
+    for (const x of id) {
+      const c = p.clips.find((k) => k.id === x);
+      if (c && tipoTransformable(p, c)) nuevos.set(x, sinTransformar(c, tipoTransformable(p, c) === 'medio'));
+    }
+    return editarVarios(nuevos, true);
+  }
   const c0 = p.clips.find((c) => c.id === id);
   if (!c0) return;
   const medio = tipoTransformable(p, c0) === 'medio';
-  editarClip(
-    id,
-    (c) => {
-      const claves = { ...(c.claves || {}) };
-      for (const k of ['escala', 'x', 'y', 'giro'] as const) if (medio || k !== 'escala') delete claves[k];
-      const r: Clip = { ...c, x: undefined, y: undefined, giro: undefined, escalaX: undefined, escalaY: undefined, recorte: undefined, esquinas: undefined, cajaTexto: undefined, claves: Object.keys(claves).length ? claves : undefined };
-      // En los textos, la escala es su tamaño (se cambia en su panel): se queda.
-      if (medio) r.escala = undefined;
-      return r;
-    },
-    true,
-  );
+  editarClip(id, (c) => sinTransformar(c, medio), true);
+}
+function sinTransformar(c: Clip, medio: boolean): Clip {
+  const claves = { ...(c.claves || {}) };
+  for (const k of ['escala', 'x', 'y', 'giro'] as const) if (medio || k !== 'escala') delete claves[k];
+  const r: Clip = { ...c, x: undefined, y: undefined, giro: undefined, escalaX: undefined, escalaY: undefined, recorte: undefined, esquinas: undefined, cajaTexto: undefined, claves: Object.keys(claves).length ? claves : undefined };
+  // En los textos, la escala es su tamaño (se cambia en su panel): se queda.
+  if (medio) r.escala = undefined;
+  return r;
 }
 
 /** Número con coma que se aplica al pulsar Intro o al salir (admite negativos). */
@@ -523,7 +596,7 @@ function Numero({ etiqueta, valor, dec = 0, sufijo = '', min = -Infinity, max = 
 }
 
 /** Inspector: escala, posición, rotación, estirado y recorte en números, y «Restablecer transformación». */
-export function PanelTransformar({ clip }: { clip: Clip }) {
+export function PanelTransformar({ clip, ids }: { clip: Clip; ids?: string[] }) {
   const proyecto = useEstado((e) => e.proyecto);
   useSyncExternalStore(reloj.suscribir, () => (reloj.get().reproduciendo ? -1 : reloj.get().t)); // valores del cabezal
   const estado = useTransformar();
@@ -531,17 +604,19 @@ export function PanelTransformar({ clip }: { clip: Clip }) {
   if (!tipo) return null;
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const v = valoresTransformar(proyecto, clip);
-  const ed = (cambios: Parameters<typeof editarTransformacion>[1]) => editarTransformacion(clip.id, cambios);
+  const varios = !!ids && ids.length > 1;
+  const ed = (cambios: Parameters<typeof editarTransformacion>[1]) => (varios ? editarTransformacionVarios(ids!, cambios, v) : editarTransformacion(clip.id, cambios));
   const rec = (lado: 'izq' | 'der' | 'arriba' | 'abajo', pctv: number) => {
     const r = { ...v.recorte, [lado]: pctv / 100 };
     const otro = { izq: 'der', der: 'izq', arriba: 'abajo', abajo: 'arriba' }[lado] as keyof typeof r;
     r[lado] = Math.max(0, Math.min(0.98 - r[otro], r[lado]));
     ed({ recorte: r });
   };
-  const activa = estado.activa && estado.clip === clip.id;
+  const activa = estado.activa && (varios ? !!estado.grupo : estado.clip === clip.id);
   return (
     <>
-      <h4 className="seccion-editor">Transformar</h4>
+      <h4 className="seccion-editor">Transformar{varios ? ` · ${ids!.length} clips` : ''}</h4>
+      {varios && <p className="ayuda">Se ven los números del primero; lo que cambies se aplica a todos a la vez (la escala, el ancho y el alto en proporción; la rotación, la posición y el recorte, lo mismo a cada uno).</p>}
       <div className="campos-transformar">
         {tipo === 'medio' && <Numero etiqueta="Escala" valor={v.escala * 100} sufijo="%" min={1} max={2000} onAplicar={(x) => ed({ escala: x / 100 })} titulo="Zoom (proporcional)" />}
         <Numero etiqueta="Rotación" valor={v.giro} dec={1} sufijo="°" min={-3600} max={3600} onAplicar={(x) => ed({ giro: x })} titulo="Giro libre, en el sentido de las agujas" />
@@ -560,7 +635,7 @@ export function PanelTransformar({ clip }: { clip: Clip }) {
         <button
           className={`boton-sec mini${activa ? ' activo' : ''}`}
           title="Caja de transformación en el visor (⌘T). Pon el cabezal dentro del clip."
-          onClick={() => (activa ? aceptarTransformar() : abrirTransformar(clip.id))}
+          onClick={() => (activa ? aceptarTransformar() : abrirTransformar(varios ? undefined : clip.id))}
         >
           {activa ? 'Aceptar (Intro)' : 'Transformar (⌘T)'}
         </button>
@@ -568,7 +643,7 @@ export function PanelTransformar({ clip }: { clip: Clip }) {
           className="boton-sec mini"
           title="Recortar por los lados en el visor (C con la caja abierta)"
           onClick={() => {
-            if (abrirTransformar(clip.id)) transformar.set({ ...transformar.get(), recorte: !(activa && estado.recorte) });
+            if (abrirTransformar(varios ? undefined : clip.id)) transformar.set({ ...transformar.get(), recorte: !(activa && estado.recorte) });
           }}
         >
           Recortar (C)
@@ -578,7 +653,7 @@ export function PanelTransformar({ clip }: { clip: Clip }) {
             Quitar perspectiva
           </button>
         )}
-        <button className="boton-sec mini" title="Sin zoom, posición, giro libre, estirado, recorte ni perspectiva" onClick={() => restablecerTransformacion(clip.id)}>
+        <button className="boton-sec mini" title="Sin zoom, posición, giro libre, estirado, recorte ni perspectiva" onClick={() => restablecerTransformacion(varios ? ids! : clip.id)}>
           Restablecer transformación
         </button>
       </div>
@@ -589,4 +664,286 @@ export function PanelTransformar({ clip }: { clip: Clip }) {
       </p>
     </>
   );
+}
+
+// ── Varios clips a la vez ──────────────────────────────────────────────
+type Miembro = { c: Clip; geo: Geo; q: number[][] };
+
+/** Los clips del grupo con su geometría en el cabezal (los textos, con su recuadro guardado o medido). */
+function miembrosGrupo(p: Proyecto, ids: string[], t: number, medidas: Record<string, Caja | null>): Miembro[] {
+  const out: Miembro[] = [];
+  for (const id of ids) {
+    const c = p.clips.find((x) => x.id === id);
+    if (!c || !tipoTransformable(p, c)) continue;
+    const geo = geometria(p, c, t, medidas[id] ?? null);
+    if (geo) out.push({ c, geo, q: esquinasVisibles(geo.M, geo.rect) });
+  }
+  return out;
+}
+
+/** Lo que le pasa a un clip con la operación del grupo (desde cómo estaba al empezar el gesto). */
+function aplicarGrupo(base: Clip, m: Miembro, op: Parameters<typeof transformarEnGrupo>[1], W: number, H: number, tc: number): Clip {
+  const n = valoresEnGrupo(m.geo.c, m.geo.p, m.geo.tipo === 'medio', op, W, H) as Partial<Record<'escala' | 'escalaX' | 'escalaY' | 'giro' | 'x' | 'y', number>>;
+  let c = base;
+  if (n.escala !== undefined) c = poner(c, 'escala', n.escala, tc);
+  if (n.escalaX !== undefined) c = { ...c, escalaX: n.escalaX, escalaY: n.escalaY };
+  if (n.giro !== undefined) {
+    const g = c.claves?.giro?.length ? n.giro : normalizarGrados(n.giro);
+    c = poner(c, 'giro', Math.round(g * 100) / 100, tc);
+  }
+  return poner(poner(c, 'x', n.x!, tc), 'y', n.y!, tc);
+}
+
+function CajaGrupo({ t }: { t: number }) {
+  const raiz = useRef<HTMLDivElement>(null);
+  const proyecto = useEstado((e) => e.proyecto);
+  const seleccion = useEstado((e) => e.seleccion);
+  const estado = useTransformar();
+  const [medidas, setMedidas] = useState<Record<string, Caja | null>>({});
+  const [pantalla, setPantalla] = useState(1);
+  const [cmd, setCmd] = useState(false);
+  const { w: W, h: H } = FORMATOS[proyecto.formato];
+
+  // Los textos sin recuadro guardado se miden en el visor (los que se ven en el cabezal).
+  useEffect(() => {
+    let vivo = true;
+    const id = requestAnimationFrame(() => {
+      if (!vivo) return;
+      const p = almacen.get().proyecto;
+      const nuevas: Record<string, Caja | null> = {};
+      let cambio = false;
+      for (const sid of seleccion) {
+        const c = p.clips.find((x) => x.id === sid);
+        if (!c || c.cajaTexto || tipoTransformable(p, c) !== 'texto') continue;
+        const k = t >= c.start - 1e-4 && t < fin(c) - 1e-4 ? medirTexto(c.id, c) : null;
+        nuevas[sid] = k;
+        const m = medidas[sid];
+        if (!k !== !m || (k && m && Math.abs(k.x - m.x) + Math.abs(k.y - m.y) + Math.abs(k.w - m.w) + Math.abs(k.h - m.h) > 1e-4)) cambio = true;
+      }
+      if (cambio) setMedidas(nuevas);
+    });
+    return () => {
+      vivo = false;
+      cancelAnimationFrame(id);
+    };
+  });
+  useEffect(() => {
+    const el = raiz.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (el.offsetWidth && r.width) setPantalla(r.width / el.offsetWidth);
+  });
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => (e.key === 'Meta' || e.key === 'Control') && setCmd(e.type === 'keydown');
+    const fuera = () => setCmd(false);
+    window.addEventListener('keydown', k, true);
+    window.addEventListener('keyup', k, true);
+    window.addEventListener('blur', fuera);
+    return () => {
+      window.removeEventListener('keydown', k, true);
+      window.removeEventListener('keyup', k, true);
+      window.removeEventListener('blur', fuera);
+    };
+  }, []);
+
+  const miembros = miembrosGrupo(proyecto, seleccion, t, medidas);
+  if (miembros.length < 2) return null;
+  const caja = cajaGrupo(miembros.map((m) => m.q))!;
+  const M = matrizLibre(caja);
+  const rectTodo = { u0: 0, u1: 1, v0: 0, v1: 1 };
+  const q = esquinasVisibles(M, rectTodo);
+  const activa = estado.activa && !!estado.grupo;
+  const recortando = activa && estado.recorte;
+  const asa = 9 / pantalla;
+  const tc = reloj.get().t;
+  const pivote: [number, number] = [caja.cx, caja.cy];
+  const aPx = (ev: { clientX: number; clientY: number }) => {
+    const r = raiz.current!.getBoundingClientRect();
+    return [((ev.clientX - r.left) / r.width) * W, ((ev.clientY - r.top) / r.height) * H] as [number, number];
+  };
+
+  /** Un gesto sobre todo el grupo: un paso de deshacer al primer movimiento, siempre desde cómo estaban. */
+  const gesto = (ev: React.PointerEvent, aplicarMov: (base: Map<string, Clip>, P: [number, number], m: PointerEvent) => Map<string, Clip> | null) => {
+    if (ev.button !== 0) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    abrirGrupo();
+    const p = almacen.get().proyecto;
+    const base = new Map(miembros.map((m) => [m.c.id, conCaja(p.clips.find((c) => c.id === m.c.id)!)]));
+    const P0 = aPx(ev);
+    let movido = false;
+    try {
+      (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
+    } catch {}
+    const mover = (m: PointerEvent) => {
+      const P = aPx(m);
+      if (!movido && Math.hypot((P[0] - P0[0]) * pantalla, (P[1] - P0[1]) * pantalla) < 2) return;
+      const nuevos = aplicarMov(base, P, m);
+      if (!nuevos) return;
+      if (!movido) marcarPaso();
+      movido = true;
+      editarVarios(nuevos, false);
+    };
+    const soltar = () => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar);
+  };
+  const conOp = (op: Omit<Parameters<typeof transformarEnGrupo>[1], 'pivote'> & { pivote?: [number, number] }) => (base: Map<string, Clip>) =>
+    new Map(miembros.map((m) => [m.c.id, aplicarGrupo(base.get(m.c.id)!, m, { pivote, ...op }, W, H, tc)]));
+
+  const moverDentro = (ev: React.PointerEvent) => {
+    const P0 = aPx(ev);
+    gesto(ev, (base, P) => conOp({ dx: P[0] - P0[0], dy: P[1] - P0[1] })(base));
+  };
+
+  const escalar = (i: number) => (ev: React.PointerEvent) => {
+    if (ev.metaKey || ev.ctrlKey) {
+      if (i > 3) return;
+      // Perspectiva: la misma esquina de cada uno se mueve lo mismo que la del grupo.
+      return gesto(ev, (base, P) => {
+        const v = [P[0] - q[i][0], P[1] - q[i][1]];
+        const nuevos = new Map<string, Clip>();
+        for (const m of miembros) {
+          const c0 = base.get(m.c.id)!;
+          const esquinas = esquinasConPunto(c0, m.geo.p, i, [m.q[i][0] + v[0], m.q[i][1] + v[1]]);
+          if (esquinas) nuevos.set(m.c.id, { ...c0, esquinas });
+        }
+        return nuevos;
+      });
+    }
+    gesto(ev, (base, P, m) => {
+      const lado = i >= 4;
+      const r = escalarConAsa(M, caja, rectTodo, i, P, { proporcional: lado ? m.shiftKey : !m.shiftKey, centro: m.altKey });
+      // El grupo se escala alrededor de su centro y el centro se mueve r.dx, r.dy.
+      return conOp({ fx: r.fx, fy: r.fy, dx: r.dx, dy: r.dy })(base);
+    });
+  };
+
+  const girar = (ev: React.PointerEvent) => {
+    if (dentro(q, aPx(ev))) return moverDentro(ev);
+    const a0 = anguloDesde(pivote[0], pivote[1], aPx(ev));
+    gesto(ev, (base, P, m) => {
+      let g = anguloDesde(pivote[0], pivote[1], P) - a0;
+      if (m.shiftKey) g = Math.round(g / 15) * 15;
+      return conOp({ giro: g })(base);
+    });
+  };
+
+  // Recortar el grupo: cada uno se recorta lo mismo en píxeles por ese lado (en sus ejes).
+  const recortar = (i: number) => (ev: React.PointerEvent) =>
+    gesto(ev, (base, P) => {
+      const izq = i === 0 || i === 3 || i === 7;
+      const der = i === 1 || i === 2 || i === 5;
+      const arriba = i === 0 || i === 1 || i === 4;
+      const abajo = i === 2 || i === 3 || i === 6;
+      const x0 = caja.cx - caja.bw / 2;
+      const y0 = caja.cy - caja.bh / 2;
+      const d = { izq: P[0] - x0, der: x0 + caja.bw - P[0], arriba: P[1] - y0, abajo: y0 + caja.bh - P[1] };
+      const nuevos = new Map<string, Clip>();
+      const redondo = (x: number) => Math.round(x * 1e4) / 1e4;
+      const lim = (x: number, otro: number) => Math.max(0, Math.min(0.98 - otro, x));
+      for (const m of miembros) {
+        const c0 = base.get(m.c.id)!;
+        const r = { ...recorteDe(m.geo.c) };
+        const anchoPx = Math.abs(m.geo.p.bw * m.geo.p.sx);
+        const altoPx = Math.abs(m.geo.p.bh * m.geo.p.sy);
+        if (izq) r.izq = lim(r.izq + d.izq / anchoPx, r.der);
+        if (der) r.der = lim(r.der + d.der / anchoPx, r.izq);
+        if (arriba) r.arriba = lim(r.arriba + d.arriba / altoPx, r.abajo);
+        if (abajo) r.abajo = lim(r.abajo + d.abajo / altoPx, r.arriba);
+        nuevos.set(m.c.id, { ...c0, recorte: { izq: redondo(r.izq), der: redondo(r.der), arriba: redondo(r.arriba), abajo: redondo(r.abajo) } });
+      }
+      return nuevos;
+    });
+
+  const puntos = [...q, ...q.map((p, i) => [(p[0] + q[(i + 1) % 4][0]) / 2, (p[1] + q[(i + 1) % 4][1]) / 2])];
+  const pct = (p: number[]) => ({ left: `${(p[0] / W) * 100}%`, top: `${(p[1] / H) * 100}%` });
+  const poligono = (pts: number[][]) => pts.map((p) => `${p[0]},${p[1]}`).join(' ');
+  return (
+    <div
+      ref={raiz}
+      className={`caja-transformar${activa ? ' activa' : ''}`}
+      style={{ ['--asa' as string]: `${asa}px` }}
+      onPointerDown={(ev) => {
+        if (ev.button !== 0) return;
+        if (dentro(q, aPx(ev))) return moverDentro(ev);
+        ev.stopPropagation();
+        aceptarTransformar();
+      }}
+    >
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+        {miembros.map((m) => (
+          <polygon key={m.c.id} points={poligono(m.q)} className="contenido" style={{ strokeWidth: 1 / pantalla }} />
+        ))}
+        <polygon points={poligono(q)} className="borde" style={{ strokeWidth: 1.5 / pantalla }} />
+      </svg>
+      {!recortando &&
+        q.map((p, i) => <div key={`g${i}`} className="zona-girar" title="Girar todo (⇧ de 15 en 15°)" style={{ ...pct(p), cursor: CURSOR_GIRAR }} onPointerDown={girar} />)}
+      {puntos.map((p, i) => {
+        const ang = (Math.atan2(p[1] - pivote[1], p[0] - pivote[0]) * 180) / Math.PI;
+        const esquina = i < 4;
+        const persp = !recortando && esquina && cmd;
+        return (
+          <div
+            key={i}
+            className={`asa${recortando ? ' recorte' : ''}${persp ? ' perspectiva' : ''}`}
+            title={recortando ? 'Recortar todos' : esquina ? 'Escalar todos (⇧ libre, ⌥ desde el centro, ⌘ perspectiva)' : 'Estirar todos en un eje (⇧ proporcional, ⌥ desde el centro)'}
+            style={{ ...pct(p), cursor: persp ? 'crosshair' : cursorEscalar(ang) }}
+            onPointerDown={recortando ? recortar(i) : escalar(i)}
+          />
+        );
+      })}
+      {activa && (
+        <div className="barra-transformar" onPointerDown={(e) => e.stopPropagation()} style={{ transform: `scale(${1 / pantalla})` }}>
+          <span>{recortando ? `Recortar ${miembros.length}` : `Transformación libre · ${miembros.length} clips`}</span>
+          <button className={recortando ? 'en' : ''} title="Recortar por los lados (C)" onClick={() => transformar.set({ ...transformar.get(), recorte: !recortando })}>
+            Recortar
+          </button>
+          <button title="Aceptar (Intro)" onClick={aceptarTransformar}>
+            Aceptar
+          </button>
+          <button title="Dejarlo como estaba (Esc)" onClick={cancelarTransformar}>
+            Cancelar
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Inspector con varios seleccionados: el cambio del número se aplica a todos en relativo (la escala,
+ * el ancho y el alto se multiplican; la rotación, la posición y el recorte se suman). Un paso de
+ * deshacer. `v` = los valores del primero (los que se ven en los campos).
+ */
+export function editarTransformacionVarios(ids: string[], cambios: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'giro' | 'escalaX' | 'escalaY' | 'recorte' | 'esquinas'>>, v: ReturnType<typeof valoresTransformar>) {
+  const p = almacen.get().proyecto;
+  const t = reloj.get().t;
+  const nuevos = new Map<string, Clip>();
+  for (const id of ids) {
+    const c0 = p.clips.find((c) => c.id === id);
+    if (!c0 || !tipoTransformable(p, c0)) continue;
+    let c = conCaja(c0);
+    if (tipoTransformable(p, c) === 'texto' && !c.cajaTexto && Object.keys(cambios).some((k) => k !== 'x' && k !== 'y')) continue;
+    const w = valoresTransformar(p, c);
+    for (const [k, val] of Object.entries(cambios)) {
+      if (k === 'escala') c = poner(c, 'escala', Math.max(0.01, w.escala * ((val as number) / (v.escala || 1))), t);
+      else if (k === 'giro') c = poner(c, 'giro', Math.round((w.giro + (val as number) - v.giro) * 100) / 100, t);
+      else if (k === 'x') c = poner(c, 'x', w.x + (val as number) - v.x, t);
+      else if (k === 'y') c = poner(c, 'y', w.y + (val as number) - v.y, t);
+      else if (k === 'escalaX') c = { ...c, escalaX: +(w.escalaX * ((val as number) / (v.escalaX || 1))).toFixed(5) };
+      else if (k === 'escalaY') c = { ...c, escalaY: +(w.escalaY * ((val as number) / (v.escalaY || 1))).toFixed(5) };
+      else if (k === 'recorte') {
+        const r = val as ReturnType<typeof recorteDe>;
+        const lim = (x: number) => Math.max(0, Math.min(0.98, x));
+        const n = { izq: lim(w.recorte.izq + r.izq - v.recorte.izq), der: lim(w.recorte.der + r.der - v.recorte.der), arriba: lim(w.recorte.arriba + r.arriba - v.recorte.arriba), abajo: lim(w.recorte.abajo + r.abajo - v.recorte.abajo) };
+        c = { ...c, recorte: recorteDe({ recorte: n }) };
+      } else c = { ...c, [k]: val };
+    }
+    nuevos.set(id, c);
+  }
+  editarVarios(nuevos, true);
 }
