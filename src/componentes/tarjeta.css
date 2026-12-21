@@ -1,0 +1,39 @@
+/* Editor de la tarjeta flotante (Inspector → Gráfico) */
+.editor-tarjeta .linea-tarjeta {
+  border: 1px solid var(--linea, #2a2a2e);
+  border-radius: 8px;
+  padding: 6px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.editor-tarjeta .linea-tarjeta-fila,
+.editor-tarjeta .fila-tiempo {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.editor-tarjeta .linea-tarjeta-texto {
+  flex: 1;
+  min-width: 0;
+}
+.editor-tarjeta .linea-tarjeta-fila select {
+  flex: 1;
+  min-width: 0;
+}
+.editor-tarjeta input[type='number'] {
+  width: 64px;
+  flex: none;
+}
+.editor-tarjeta .icono-muestra {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+}
+.editor-tarjeta .casilla {
+  margin: 6px 0 2px;
+}

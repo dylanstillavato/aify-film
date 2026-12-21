@@ -334,6 +334,7 @@ export type TipoGrafico =
   | 'subarriba' | 'numerogrande' | 'dia' | 'lugar' | 'puntos' | 'featuring' | 'episodio' | 'maquina' | 'oficina' | 'cabeza' // rótulos de vlog documental
   | 'flashcorte' | 'siluetanegro' | 'siluetaparpadeo' | 'bandas' | 'velonegro' // efectos de vlog documental
   | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
+  | 'tarjetaflotante' // tarjeta casi negra con iconos que se llena línea a línea (estilo Mejuto)
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
 export interface Grafico {

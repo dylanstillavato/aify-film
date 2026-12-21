@@ -1731,6 +1731,7 @@ export async function sfxDelVideo() {
       else if (g.tipo === 'glitch') ev.push({ t: c.start, cat: 'glitch', que: 'efecto glitch', mom: 'graficos' });
       else if (g.tipo === 'zoomgolpe' || g.tipo === 'temblor' || g.tipo === 'latido') ev.push({ t: c.start, cat: 'golpe', que: `efecto ${g.tipo}`, mom: 'graficos' });
       else if (g.tipo === 'flash' || g.tipo === 'flashpersona') ev.push({ t: c.start, cat: 'flash', que: `efecto ${g.tipo}`, mom: 'graficos' });
+      else if (g.tipo === 'tarjetaflotante') ev.push({ t: c.start, cat: 'woosh', que: 'tarjeta flotante', mom: 'graficos' });
       else if (g.tipo !== 'pelicula') ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}`, mom: 'graficos' });
     } else if (pista.tipo === 'texto' && pista.papel !== 'titulo' && c.diseno && c.texto) {
       const clave = c.diseno.lineas.some((l) => l.tipo === 'clave' || l.tam === 'mega' || l.tam === 'enorme');

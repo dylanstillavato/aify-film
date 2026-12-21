@@ -5,6 +5,8 @@
 import type { Clip, Grafico, TipoGrafico } from '../tipos';
 import { Objeto, OBJETOS } from './Objetos';
 import { Efecto, esEfecto } from './Efectos';
+import { TarjetaFlotante } from './TarjetaFlotante';
+import { DATOS_TARJETA } from '../../shared/tarjeta.mjs';
 
 const SERIF = '"Hoefler Text", "Baskerville", Georgia, serif';
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -112,6 +114,8 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
       ['x', 'Sitio en horizontal (-40 izquierda … 40 derecha)'],
     ],
   },
+  // Datos de fábrica = la referencia; se edita en su propio editor (EditorTarjeta).
+  tarjetaflotante: { nombre: 'Tarjeta flotante', dur: 6, y: 0.1, datos: { ...DATOS_TARJETA }, campos: [] },
   etiqueta: { nombre: 'Etiqueta con destellos', dur: 2, y: 0.28, datos: { texto: 'ordenando' }, campos: [['texto', 'Texto']], antiguo: true },
   titular: { nombre: 'Titular serif', dur: 3, y: 0.2, datos: { texto: 'Cómo *piensa* el sistema' }, campos: [['texto', 'Texto (*destacada*)']], antiguo: true },
 };
@@ -372,6 +376,7 @@ function Pildora({ g, local, dur, k }: { g: Grafico; local: number; dur: number;
 export function GraficoEnPantalla({ c, local, ancho, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
   const g = c.grafico!;
   if (esEfecto(g)) return <Efecto c={c} local={local} ancho={ancho} capa={capa} fijo={fijo} />;
+  if (g.tipo === 'tarjetaflotante') return <TarjetaFlotante c={c} local={local} ancho={ancho} />;
   const k = (ancho / 1080) * (g.escala ?? 1);
   const y = g.y ?? TIPOS_GRAFICO[g.tipo]?.y ?? 0.5;
   const props = { g, local, dur: c.dur, k };

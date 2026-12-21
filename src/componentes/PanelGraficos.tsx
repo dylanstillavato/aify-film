@@ -9,6 +9,9 @@ import { GraficoEnPantalla, TIPOS_GRAFICO } from './Graficos';
 import { acentoObjeto } from './Objetos';
 import { EfectosGraficos } from './ElegirMedios';
 import { SelectorColor } from './SelectorColor';
+import { MuestraTarjeta } from './TarjetaFlotante';
+import { EditorTarjeta } from './EditorTarjeta';
+import { DATOS_TARJETA } from '../../shared/tarjeta.mjs';
 
 const ANCHO = 120;
 
@@ -64,6 +67,60 @@ function Muestra({ tipo, datos }: { tipo: TipoGrafico; datos?: Record<string, st
   );
 }
 
+/** Las dos entradas de la tarjeta flotante que salen en el panel (luego se cambia todo en el Inspector). */
+const TARJETAS: { nombre: string; ayuda: string; datos: Record<string, string> }[] = [
+  { nombre: 'Tarjeta flotante', ayuda: 'Entra desde la izquierda y se llena línea a línea', datos: { entra: 'izquierda', sale: 'izquierda' } },
+  { nombre: 'Tarjeta desde píldora', ayuda: 'Sale de una píldora oscura, como la Dynamic Island', datos: { entra: 'pop', sale: 'pop' } },
+];
+const DATOS_MUESTRA = { lineas: JSON.stringify([{ texto: 'Ir a casa', icono: 'casa', t: 0.45 }, { texto: 'Comer', icono: 'cubiertos', t: 0.9 }, { texto: 'Estudiar', icono: 'libro', t: 1.5 }]) };
+
+function Tarjetas() {
+  const [encima, setEncima] = useState<number | null>(null);
+  const [t, setT] = useState(2.6);
+  useEffect(() => {
+    if (encima === null) {
+      setT(2.6);
+      return;
+    }
+    let vivo = true;
+    const t0 = performance.now();
+    let ultimo = 0;
+    const paso = (ahora: number) => {
+      if (!vivo) return;
+      requestAnimationFrame(paso);
+      if (ahora - ultimo < 33) return;
+      ultimo = ahora;
+      setT(((ahora - t0) / 1000) % 4.5);
+    };
+    requestAnimationFrame(paso);
+    return () => {
+      vivo = false;
+    };
+  }, [encima]);
+  return (
+    <>
+      <h4>Tarjetas</h4>
+      <p className="ayuda">Una lista que se llena mientras lo dices: título, logo, iconos y cada línea en su segundo. Pasa el ratón por encima para verla.</p>
+      <div className="rejilla-efectos">
+        {TARJETAS.map((x, i) => (
+          <button
+            key={x.nombre}
+            className="tarjeta-efecto"
+            title={`Poner «${x.nombre}» en el cabezal`}
+            onPointerEnter={() => setEncima(i)}
+            onPointerLeave={() => setEncima((e) => (e === i ? null : e))}
+            onClick={() => anadirGrafico('tarjetaflotante', undefined, x.datos)}
+          >
+            <MuestraTarjeta datos={{ ...DATOS_TARJETA, ...DATOS_MUESTRA, ...x.datos }} t={encima === i ? t : 2.6} lado={132} />
+            <b>{x.nombre}</b>
+            <span>{x.ayuda}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function PanelGraficos() {
   const [unicolor, setUnicolor] = useState<'' | 'si' | 'neg'>('');
   const ia = useIa();
@@ -83,6 +140,7 @@ export function PanelGraficos() {
         {ia.pensando ? 'Tu Claude está mirando…' : 'Gráficos con IA'}
       </button>
       {aviso && <p className="ayuda">{aviso}</p>}
+      <Tarjetas />
       <EfectosGraficos />
       <h4>Emojis</h4>
       <p className="ayuda">Pulsa uno para ponerlo en el cabezal. Luego lo editas en la pestaña Texto y lo arrastras en el visor.</p>
@@ -163,6 +221,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         </label>
       ))}
 
+      {g.tipo === 'tarjetaflotante' && <EditorTarjeta c={c} editar={editar} />}
       {g.tipo === 'emoji' && (
         <div className="segmentado">
           {(['', 'si', 'neg'] as const).map((u) => (
@@ -172,7 +231,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
           ))}
         </div>
       )}
-      {!sinSitio && (<>
+      {!sinSitio && g.tipo !== 'tarjetaflotante' && (<>
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
         <option value="">La suya</option>

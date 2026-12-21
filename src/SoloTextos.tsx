@@ -42,14 +42,17 @@ export function SoloTextos() {
         // principal espera al que lleva la marca buena (azul 7) y no fotografía el de sin silueta.
         flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, provisional: true } as any));
         await esperarSiluetasPedidas();
-        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, otra: Math.random() } as any));
+        // Sigue «provisional» hasta que estén también las imágenes y los vídeos: si no, el proceso
+        // principal podía fotografiar un pintado con la marca buena y sin el logo aún dibujado.
+        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, provisional: true, otra: Math.random() } as any));
         // Vídeos e imágenes de los efectos: al fotograma exacto antes de fotografiar.
         const esperas = [...document.querySelectorAll<HTMLVideoElement | HTMLImageElement>('[data-efecto]')].map(
           (el) =>
             new Promise<void>((ok) => {
               const fin = setTimeout(ok, 3000);
               const listo = () => (clearTimeout(fin), ok());
-              if (el instanceof HTMLImageElement) return el.complete ? listo() : el.addEventListener('load', listo, { once: true });
+              // Cargada no basta: hasta que no está descodificada, el primer fotograma sale sin ella.
+              if (el instanceof HTMLImageElement) return void el.decode().then(listo, listo);
               const ir = () => {
                 const obj = Number(el.dataset.t || 0) % (el.duration || 1e9);
                 if (Math.abs(el.currentTime - obj) < 0.01 && el.readyState >= 2) return listo();
@@ -60,7 +63,9 @@ export function SoloTextos() {
               else el.addEventListener('loadedmetadata', ir, { once: true });
             }),
         );
-        Promise.all(esperas).then(() => requestAnimationFrame(() => res(true)));
+        await Promise.all(esperas);
+        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, otra: Math.random() } as any));
+        requestAnimationFrame(() => res(true));
       });
   }, []);
   if (!estado) return null;
