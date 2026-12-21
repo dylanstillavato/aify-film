@@ -13,7 +13,7 @@
 // Mezcla del fotograma i (0 … N−1) del encadenado: B pesa i/N (como xfade=fade de ffmpeg).
 // Negro de entrada en el fotograma i: 1 − i/n; de salida (i desde el principio del fundido): i/n
 // (como fade=in / fade=out de ffmpeg).
-import { esRampa, factorConstante, fin, fuenteEn } from './modelo.mjs';
+import { esRampa, fin, fuenteEn, localDeFuente } from './modelo.mjs';
 
 export const FUNDIDO_MIN = 0.2;
 export const FUNDIDO_MAX = 2;
@@ -80,11 +80,11 @@ export function piezasPista(clips, medios, fps) {
     const ini = (tc - h) / fps;
     const sinFundidos = ({ _entraNegro, _saleNegro, transicion, ...x }) => x;
     const a = { ...sinFundidos(A), start: ini, dur: (2 * h) / fps, in: fuenteEn(A, ini - A.start) };
-    const fb = factorConstante(B);
-    const inB = B.in - (h / fps) * fb;
+    // B empieza h fotogramas antes en su bruto (con velocidad, lo que recorre la curva ahí).
+    const inB = fuenteEn(B, -h / fps);
     const b = { ...sinFundidos(B), start: ini, dur: (2 * h) / fps, in: inB };
     if (inB < 0) {
-      b._congela = Math.round((-inB / fb) * fps);
+      b._congela = Math.round((h / fps + localDeFuente(B, 0)) * fps);
       b.in = 0;
     }
     extra.push({ id: `fundido-${B.id}`, pista: B.pista, medio: B.medio, start: ini, dur: (2 * h) / fps, in: 0, fundido: { a, b } });

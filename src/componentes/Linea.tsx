@@ -1,4 +1,5 @@
 import { TIPOS_GRAFICO } from './Graficos';
+import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
@@ -42,8 +43,9 @@ function aplicar(p: Proyecto, a: Arrastre): Clip[] {
       }
       return { ...c, start: c.start + a.dx, pista };
     }
-    // Con velocidad constante, cada segundo del montaje son `factor` segundos del bruto.
-    if (a.tipo === 'izq') return { ...c, start: c.start + a.dx, in: c.in + a.dx * factorConstante(c), dur: c.dur - a.dx };
+    // Con velocidad, el borde izquierdo cae en el segundo del bruto que se veía ahí (las claves de
+    // velocidad van pegadas al bruto, así que lo demás del clip no cambia de sitio).
+    if (a.tipo === 'izq') return { ...c, start: c.start + a.dx, in: fuenteEn(c, a.dx), dur: c.dur - a.dx };
     return { ...c, dur: c.dur + a.dx };
   });
 }
@@ -61,11 +63,11 @@ function limitar(p: Proyecto, a: Arrastre, dx: number) {
     if (a.tipo === 'mover') dx = Math.max(dx, -c.start);
     else if (a.tipo === 'izq') {
       dx = Math.max(dx, -c.start);
-      if (!fija) dx = Math.max(dx, -c.in / factorConstante(c));
+      if (!fija) dx = Math.max(dx, localDeFuente(c, 0));
       dx = Math.min(dx, c.dur - f);
     } else {
       dx = Math.max(dx, f - c.dur);
-      if (!fija && m) dx = Math.min(dx, (m.duracion - finFuente(c)) / factorConstante(c));
+      if (!fija && m) dx = Math.min(dx, localDeFuente(c, m.duracion) - c.dur);
     }
   }
   return dx;
@@ -580,20 +582,24 @@ function CabeceraPista({ pista }: { pista: Pista }) {
   );
 }
 
-/** Rombos de los keyframes del clip (todas las propiedades), en su sitio del montaje. Clic: ir ahí. */
+/** Rombos de los keyframes del clip (todas las propiedades), en su sitio del montaje. Clic: ir ahí. Los de velocidad, en azul. */
 function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
-  const ts = new Set<number>();
-  for (const k of TODAS_CLAVES) for (const cl of c.claves?.[k as 'escala'] || []) ts.add(Math.round(localDeFuente(c, cl.t) * 1000) / 1000);
+  const ts = new Map<number, boolean>(); // segundo del clip → solo de velocidad
+  for (const k of TODAS_CLAVES)
+    for (const cl of c.claves?.[k as 'escala'] || []) {
+      const t = Math.round(localDeFuente(c, cl.t) * 1000) / 1000;
+      ts.set(t, (ts.get(t) ?? true) && k === 'velocidad');
+    }
   return (
     <>
       {[...ts]
-        .filter((t) => t >= 0 && t <= c.dur)
-        .map((t) => (
+        .filter(([t]) => t >= 0 && t <= c.dur)
+        .map(([t, vel]) => (
           <div
             key={t}
-            className="rombo-clave"
+            className={`rombo-clave${vel ? ' velocidad' : ''}`}
             style={{ left: t * zoom - 5 }}
-            title="Keyframe (clic: llevar el cabezal aquí)"
+            title={vel ? 'Keyframe de velocidad (clic: llevar el cabezal aquí)' : 'Keyframe (clic: llevar el cabezal aquí)'}
             onPointerDown={(e) => {
               e.stopPropagation();
               irA(c.start + t);
@@ -601,6 +607,22 @@ function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
           />
         ))}
     </>
+  );
+}
+
+/** Curva de la velocidad sobre el clip (escala logarítmica de ×0,1 a ×8; la raya, ×1). */
+function LineaVelocidad({ c, zoom, alto, ancho }: { c: Clip; zoom: number; alto: number; ancho: number }) {
+  const n = Math.max(2, Math.min(240, Math.round(ancho / 3)));
+  const y = (v: number) => 4 + (1 - (Math.log(v) - Math.log(FACTOR_MIN)) / (Math.log(FACTOR_MAX) - Math.log(FACTOR_MIN))) * (alto - 10);
+  const pts = Array.from({ length: n + 1 }, (_, i) => {
+    const local = (c.dur * i) / n;
+    return `${(local * zoom).toFixed(1)},${y(velocidadEn(c, local)).toFixed(1)}`;
+  }).join(' ');
+  return (
+    <svg className="linea-velocidad" width={ancho} height={alto}>
+      <line x1={0} x2={ancho} y1={y(1)} y2={y(1)} className="linea-velocidad-uno" />
+      <polyline points={pts} fill="none" stroke="#6fb6ff" strokeWidth="1.5" />
+    </svg>
   );
 }
 
@@ -654,6 +676,7 @@ const ClipVista = memo(function ClipVista(props: {
       {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}
       {tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} ancho={ancho} />}
       {tipo === 'audio' && <Fundidos c={c} zoom={zoom} alto={alto} ancho={ancho} />}
+      {tipo !== 'texto' && velocidadVariable(c) && <LineaVelocidad c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       <div className="clip-nombre">
         {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
@@ -793,7 +816,7 @@ function Onda({ picos, c, zoom, alto, ancho }: { picos: number[]; c: Clip; zoom:
       const hgt = Math.min(mitad, (max / 255) * mitad * vol);
       g.fillRect(x, mitad - hgt, 1, hgt * 2 || 0.5);
     }
-  }, [picos, c.in, c.dur, c.volumen, c.velocidad, w, alto]);
+  }, [picos, c.in, c.dur, c.volumen, c.velocidad, c.claves?.velocidad, w, alto]);
   return <canvas ref={ref} className="onda" style={{ width: w * (ancho / w), height: alto }} />;
 }
 

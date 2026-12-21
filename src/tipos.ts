@@ -62,8 +62,8 @@ export interface Clip {
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
-  claves?: Partial<Record<PropAnimable, Clave[]>>; // keyframes, con t = segundo del BRUTO
-  velocidad?: Velocidad; // rampa (misma duración y mismo tramo del bruto) o constante (lee in .. in + dur·factor)
+  claves?: Partial<Record<PropAnimable | 'velocidad', Clave[]>>; // keyframes, con t = segundo del BRUTO (velocidad: v en ×, ver shared/modelo.mjs)
+  velocidad?: Velocidad; // constante (lee in .. in + dur·factor); `{ forma, lento }` = rampa de antes (al abrir pasa a claves.velocidad)
   color?: ColorManual; // corrección de color a mano (encima del look)
   seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
   trato?: Trato; // tratamiento después del encuadre: viñeta, B/N, rojo, oscuro, aberración cromática (shared/documental.mjs)

@@ -1,6 +1,16 @@
 /* Keyframes y rampas de velocidad */
 .rombo-clave { position: absolute; bottom: 3px; width: 10px; height: 10px; transform: rotate(45deg); background: #ffd84a; border: 1px solid #1a1a1a; border-radius: 2px; z-index: 3; cursor: pointer; }
 .rombo-clave:hover { background: #fff; }
+.rombo-clave.velocidad { background: #6fb6ff; }
+.linea-velocidad { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
+.linea-velocidad-uno { stroke: rgba(111, 182, 255, 0.35); stroke-width: 1; stroke-dasharray: 3 3; }
+.rombo-boton.velocidad.animado, .rombo-boton.velocidad.en { border-color: #6fb6ff; }
+.rombo-boton.velocidad.en { background: #6fb6ff; }
+.curva-velocidad { display: block; width: 100%; height: 56px; background: #1c1c1f; border: 1px solid #3a3a40; border-radius: 4px; margin: 4px 0 6px; cursor: pointer; }
+.curva-velocidad .uno { stroke: #3a3a40; stroke-dasharray: 3 3; }
+.curva-velocidad .punto { fill: #6fb6ff; stroke: #1a1a1a; }
+.curva-velocidad .punto.en { fill: #fff; }
+.curva-velocidad .cabezal { stroke: #ff5a4a; }
 .marca-rampa { color: #ffd84a; }
 
 .fila-animable { display: flex; align-items: center; gap: 6px; }

@@ -9,7 +9,7 @@
 // Calidad de Instagram (memoria feedback_export_quality_instagram): libx264 a 16 Mbps fijos,
 // high, bt709 marcado con x264-params, AAC 256k a 48 kHz. Nunca CRF.
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,26 +22,93 @@ import { anclasLocales, libre, matrizLibre, parametrosMedio, puntosPerspectiva, 
 import { piezasPista } from '../shared/transiciones.mjs';
 import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente, valorEn } from '../shared/modelo.mjs';
 
+import { finFuente, mapaVelocidad, normalizarVelocidad, tiempoDeMapa, velocidadEnFuente, velocidadVariable } from '../shared/modelo.mjs';
+
 const n = (x) => Number(x).toFixed(4);
 
 /**
- * Rampa de velocidad: setpts que lleva cada fotograma del bruto (T, en s desde el principio del
- * clip) a su sitio en el montaje. Tramos rectos entre 64 puntos de la curva.
+ * Velocidad del clip: setpts que lleva cada fotograma del bruto (T, en s desde `desde`, el punto
+ * del bruto donde empieza la lectura) a su sitio en el montaje, P(T) = local(desde + T) − local(desde).
+ * Constante: T/factor. Con claves de velocidad: tramos de parábola entre los puntos de la curva
+ * (error < 0,2 ms), en un árbol de if para no recorrerlos todos en cada fotograma.
  */
-export function remapeoVelocidad(c) {
-  if (!c.velocidad) return null;
-  // Velocidad constante: cada fotograma del bruto, a T/factor.
+export function remapeoVelocidad(c, desde = c.in) {
   if (esConstante(c)) return Math.abs(factorConstante(c) - 1) < 1e-6 ? null : `setpts='(T/${n(factorConstante(c))})/TB'`;
-  const K = 64;
-  const pts = Array.from({ length: K + 1 }, (_, i) => ({ s: fuenteEn(c, (c.dur * i) / K) - c.in, t: (c.dur * i) / K }));
-  let e = `${n(pts[K].t)}+(T-${n(pts[K].s)})`;
-  for (let i = K - 1; i >= 0; i--) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const k = (b.t - a.t) / Math.max(1e-6, b.s - a.s);
-    e = `if(lt(T,${n(b.s)}),${n(a.t)}+(T-${n(a.s)})*${n(k)},${e})`;
-  }
+  const m = mapaVelocidad(c);
+  if (!m) return null;
+  const e = expresionTiempo((T) => localDeFuente(c, desde + T) - localDeFuente(c, desde), {
+    hasta: Math.max(1 / 30, finFuente(c) - desde + 0.5),
+    cortes: m.s.map((s) => s - desde),
+    pendienteFinal: 1 / velocidadEnFuente(c, finFuente(c) + 0.5),
+    variable: 'T',
+  });
   return `setpts='(${e})/TB'`;
+}
+
+const f9 = (x) => Number(x).toFixed(9);
+/** «x − a» sin dos signos seguidos («t--0,2»). */
+const menos = (x, a) => (a < 0 ? `(${x}+${f9(-a)})` : `(${x}-${f9(a)})`);
+
+/**
+ * Expresión de ffmpeg de una función del tiempo f(x) (x ≥ 0) suave a trozos: parábolas por tramos
+ * que se parten hasta que el error queda por debajo de `tol` (s), cortando siempre en `cortes`
+ * (donde la curva cambia de tramo). Más allá de `hasta`, recta con `pendienteFinal`.
+ */
+export function expresionTiempo(f, { hasta, cortes = [], pendienteFinal = 1, variable = 't', tol = 2e-4 }) {
+  const bordes = [...new Set([0, ...cortes.filter((x) => x > 1e-9 && x < hasta - 1e-9), hasta])].sort((a, b) => a - b);
+  const piezas = [];
+  const partir = (a, b, prof) => {
+    const h = b - a;
+    const [fa, fm, fb] = [f(a), f(a + h / 2), f(b)];
+    const C = (2 * (fb - fa - 2 * (fm - fa))) / (h * h);
+    const B = (fb - fa) / h - C * h;
+    const q = (x) => fa + x * (B + x * C);
+    const err = Math.max(Math.abs(q(h / 4) - f(a + h / 4)), Math.abs(q((3 * h) / 4) - f(a + (3 * h) / 4)));
+    if (err > tol && prof < 16 && h > 1e-4) {
+      partir(a, a + h / 2, prof + 1);
+      partir(a + h / 2, b, prof + 1);
+    } else piezas.push({ a, fa, B, C });
+  };
+  for (let i = 0; i < bordes.length - 1; i++) partir(bordes[i], bordes[i + 1], 0);
+  const x = variable;
+  const pieza = (p) => (Math.abs(p.C) < 1e-12 ? `${f9(p.fa)}+${menos(x, p.a)}*(${f9(p.B)})` : `${f9(p.fa)}+${menos(x, p.a)}*(${f9(p.B)}+${menos(x, p.a)}*(${f9(p.C)}))`);
+  const ultimo = { a: hasta, fa: f(hasta), B: pendienteFinal, C: 0 };
+  const todas = [...piezas, ultimo];
+  const arbol = (lo, hi) => {
+    if (lo === hi) return pieza(todas[lo]);
+    const mid = (lo + hi) >> 1;
+    return `if(lt(${x},${f9(todas[mid + 1].a)}),${arbol(lo, mid)},${arbol(mid + 1, hi)})`;
+  };
+  return arbol(0, todas.length - 1);
+}
+
+/**
+ * Segundo del bruto (desde el principio del bruto) que se ve en el segundo `t` del clip, como
+ * expresión exacta: la integral de la velocidad, un polinomio por cada tramo entre claves.
+ */
+export function expresionFuente(c, variable = 't') {
+  const m = mapaVelocidad(c);
+  if (!m) return `(${n(c.in)}+${variable}*${n(factorConstante(c))})`;
+  const u0 = tiempoDeMapa(m, c.in);
+  const t = m.u.map((u) => u - u0);
+  const N = m.s.length - 1;
+  const x = variable;
+  const tramo = (i) => {
+    const D = m.u[i + 1] - m.u[i];
+    const w = `(${menos(x, t[i])}/${f9(D)})`;
+    const G = m.g[i + 1] === 'lineal' ? `${w}*${w}/2` : `${w}*${w}*${w}*(1-${w}/2)`;
+    return `${f9(m.s[i])}+${menos(x, t[i])}*${f9(m.v[i])}+(${f9((m.v[i + 1] - m.v[i]) * D)})*${G}`;
+  };
+  const piezas = [`${f9(m.s[0])}+${menos(x, t[0])}*${f9(m.v[0])}`];
+  for (let i = 0; i < N; i++) piezas.push(tramo(i));
+  piezas.push(`${f9(m.s[N])}+${menos(x, t[N])}*${f9(m.v[N])}`);
+  const arbol = (lo, hi) => {
+    if (lo === hi) return piezas[lo];
+    const mid = (lo + hi) >> 1;
+    // La pieza j (j ≥ 1) empieza en t[j − 1].
+    return `if(lt(${x},${f9(t[mid])}),${arbol(lo, mid)},${arbol(mid + 1, hi)})`;
+  };
+  return `(${arbol(0, piezas.length - 1)})`;
 }
 
 /**
@@ -64,8 +131,47 @@ export function cadenaAtempo(factor) {
   return out.map((x) => `atempo=${Number(x.toFixed(6))}`);
 }
 
-/** Expresión (en t = segundos desde el principio del clip) de una propiedad con keyframes. */
+/**
+ * Audio con claves de velocidad: el tempo de cada trozo de `paso` s del bruto (desde el `in`) es la
+ * velocidad media en ese trozo (Δbruto / Δmontaje), así cada trozo dura en el montaje lo que dice
+ * la curva. [{ T, tempo }] solo donde cambia.
+ */
+export function tempoPorTramos(c, paso = 0.01) {
+  const L = largoFuente(c);
+  const out = [];
+  const nT = Math.max(1, Math.ceil(L / paso - 1e-6));
+  let antes = localDeFuente(c, c.in);
+  for (let i = 0; i < nT; i++) {
+    const a = i * paso;
+    const b = Math.min(L, (i + 1) * paso);
+    const u = localDeFuente(c, c.in + b);
+    const tempo = (b - a) / Math.max(1e-9, u - antes);
+    antes = u;
+    if (!out.length || Math.abs(tempo / out[out.length - 1].tempo - 1) > 1e-5) out.push({ T: a, tempo });
+  }
+  return out;
+}
+
+let rubberband = null;
+/** El ffmpeg tiene rubberband (el de ffmpeg-static sí). */
+export function hayRubberband() {
+  if (rubberband === null) {
+    try {
+      rubberband = /\brubberband\b/.test(execFileSync(FFMPEG, ['-hide_banner', '-filters'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+    } catch {
+      rubberband = false;
+    }
+  }
+  return rubberband;
+}
+
+/**
+ * Expresión (en t = segundos desde el principio del clip) de una propiedad con keyframes. Con la
+ * velocidad cambiando, los keyframes se interpolan en el segundo del bruto, como valorEn en la
+ * vista previa: el segundo del bruto (expresionFuente) se guarda en la variable 1 (st/ld).
+ */
 export function expresionClave(c, prop, base) {
+  if (velocidadVariable(c) && c.claves?.[prop]?.length) return expresionClaveBruto(c, prop);
   const ks = (c.claves?.[prop] || []).map((k) => ({ t: localDeFuente(c, k.t), v: k.v, curva: k.curva }));
   if (!ks.length) return n(c[prop] ?? base);
   let e = n(ks[ks.length - 1].v);
@@ -78,6 +184,20 @@ export function expresionClave(c, prop, base) {
     e = `if(lt(t,${n(b.t)}),${n(a.v)}+(${n(b.v - a.v)})*${curva},${e})`;
   }
   return `if(lt(t,${n(ks[0].t)}),${n(ks[0].v)},${e})`;
+}
+
+function expresionClaveBruto(c, prop) {
+  const ks = c.claves[prop];
+  let e = f9(ks[ks.length - 1].v);
+  for (let i = ks.length - 2; i >= 0; i--) {
+    const a = ks[i];
+    const b = ks[i + 1];
+    const d = Math.max(1e-6, b.t - a.t);
+    const u = `clip(${menos('ld(1)', a.t)}/${f9(d)},0,1)`;
+    const curva = b.curva === 'lineal' ? u : `(${u})*(${u})*(3-2*(${u}))`;
+    e = `if(lt(ld(1),${f9(b.t)}),${f9(a.v)}+(${f9(b.v - a.v)})*${curva},${e})`;
+  }
+  return `if(lt(st(1,${expresionFuente(c, 't')}),${f9(ks[0].t)}),${f9(ks[0].v)},${e})`;
 }
 
 /**
@@ -190,29 +310,28 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
   // redondea su duración y la persona se desfasa del vídeo (sale doble al moverse).
   const aF = (x) => Math.round(x * fps) / fps;
   for (const tr of tramos) {
-    const c = tr.clip;
+    const c = normalizarVelocidad(tr.clip);
     const a = Math.max(aF(tr.a), t);
     const b = aF(tr.b);
     const m = proyecto.medios[c.medio];
     const s = siluetas[`${m.clave}-r${(((c.rot ?? 0) % 360) + 360) % 360}`];
-    // Rampas: sin recorte de la persona (el texto va por delante ahí). Velocidad constante y
-    // keyframes sí: la silueta pasa por la misma cadena que el vídeo.
+    // Con velocidad (constante o con claves) y keyframes, la silueta pasa por la misma cadena que el vídeo.
     // Un solo fotograma también vale (b − a puede quedar una milésima por debajo de 1/fps).
-    if (!s || b - a < 0.5 / fps || esRampa(c)) continue;
+    if (!s || b - a < 0.5 / fps) continue;
     hueco(a - t);
     const d = b - a;
     const nf = Math.max(1, Math.round(d * fps));
-    // Segundo del bruto en el que empieza el tramo (con velocidad constante, avanza factor× más rápido).
+    // Segundo del bruto en el que empieza el tramo (con velocidad, el que se ve ahí).
     const local0 = a - c.start;
     const desde = fuenteEn(c, local0);
-    const remapeo = remapeoVelocidad(c);
+    const remapeo = remapeoVelocidad(c, desde);
     const g = dimsGiradas(m, c);
     const im = entradas.length;
     entradas.push(['-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${s.w}x${s.h}`, '-framerate', String(s.fps), '-i', s.ruta]);
     const et = `ps${sig()}`;
     // La silueta es pequeña (256 px): se lleva al tiempo del montaje y se escala al tamaño del bruto.
     const fuente = [
-      `[${im}:v]trim=start=${n(desde)}:duration=${n(d * factorConstante(c) + 0.2)}`,
+      `[${im}:v]trim=start=${n(desde)}:duration=${n(fuenteEn(c, local0 + d) - desde + 0.2)}`,
       'setpts=PTS-STARTPTS',
       remapeo,
       `framerate=fps=${fps}:interp_start=0:interp_end=255`,
@@ -311,6 +430,8 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
 }
 
 export function construirGrafo(proyecto, op = {}) {
+  // Las rampas de velocidad de antes, como claves de velocidad (mismo tiempo).
+  proyecto = { ...proyecto, clips: proyecto.clips.map(normalizarVelocidad) };
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const fps = proyecto.fps;
   // Trozo (exportación por trozos): solo [a, b) del montaje, con el segundo `a` en el 0.
@@ -732,11 +853,34 @@ export function construirGrafo(proyecto, op = {}) {
           (c.audio?.reverso ? 'areverse,asetpts=PTS-STARTPTS,' : '') +
           // Velocidad constante: el audio al mismo ritmo que su vídeo, sin cambiar el tono.
           (esConstante(c) ? [...cadenaAtempo(factorConstante(c)), `atrim=duration=${n(c.dur)}`, 'asetpts=PTS-STARTPTS'].map((x) => `${x},`).join('') : '') +
+          // Con claves de velocidad, el tempo va cambiando con la curva (también sin cambiar el tono).
+          (velocidadVariable(c) ? audioVelocidad(c) : '') +
           filtrosAudioFx(c) +
           `${c.claves?.volumen?.length ? `volume='${expresionClave(c, 'volumen', 1)}':eval=frame` : `volume=${n(c.volumen ?? 1)}`}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
       (porPapel[pista.papel] || porPapel.sfx).push(et);
     }
+  }
+  // Audio que sigue la curva de velocidad sin cambiar el tono: rubberband (hecho para cambiar el
+  // tempo sobre la marcha; atempo con cambios cada 10 ms repetía trozos) con el tempo cambiado
+  // cada 10 ms del bruto (asendcmd) a la velocidad media de ese trozo, así cada trozo dura en el
+  // montaje lo que dice la curva. Al final, la duración exacta del clip. Sin rubberband en el
+  // ffmpeg (AIFY_FFMPEG propio), atempo a la velocidad media: dura lo mismo pero no sigue la curva.
+  function audioVelocidad(c) {
+    const fin_ = [`apad=whole_dur=${n(c.dur)}`, `atrim=duration=${n(c.dur)}`, 'asetpts=PTS-STARTPTS'];
+    if (!hayRubberband()) return [...cadenaAtempo(largoFuente(c) / c.dur), ...fin_].map((x) => `${x},`).join('');
+    const tp = tempoPorTramos(c);
+    const id = `rubberband@vt${k}`;
+    const dir = op.dirTmp || os.tmpdir();
+    const ruta = path.join(dir, `tempo-${k}.cmd`);
+    k++;
+    fs.writeFileSync(ruta, tp.map((x) => `${x.T.toFixed(3)} ${id} tempo ${f9(x.tempo)};`).join('\n') + '\n');
+    return [
+      'asetnsamples=n=480:p=0',
+      `asendcmd=f='${ruta.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")}'`,
+      `${id}=tempo=${f9(tp[0]?.tempo ?? 1)}`,
+      ...fin_,
+    ].map((x) => `${x},`).join('');
   }
   // Filtros de audio del clip (vlog documental): paso alto, paso bajo con barrido (tres biquads
   // con Q 0,5, 1 y 1 = |H| 1/(1+(f/fc)^6), cambiados por asendcmd cada 10 ms), medio/lados y canales.
