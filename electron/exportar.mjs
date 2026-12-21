@@ -283,12 +283,27 @@ export function leerLook(ruta) {
 // ffmpeg da varios fotogramas congelados y ~0,3 s más tarde. Para el vídeo de esos brutos se
 // lee desde el principio y se recorta en el grafo (lo mismo que hace el proxy de la vista previa).
 const esTS = (ruta) => /\.(mts|m2ts|ts)$/i.test(ruta || '');
+/**
+ * Dónde empezar a leer el bruto para que el primer fotograma sea el que se ve en `desde`: el que
+ * empezó en floor(desde·fps)/fps (como la vista previa, que enseña el fotograma que contiene ese
+ * segundo), un cuarto de fotograma antes por el redondeo. Sin esto, con el punto de entrada a mitad
+ * de un fotograma del bruto (in = 6,18 a 25 fps), ffmpeg empezaba en el siguiente y la exportación
+ * iba un fotograma por delante de la vista previa.
+ */
+export function inicioFotograma(desde, fpsFuente) {
+  if (!(fpsFuente > 0)) return desde;
+  const f = Math.floor(desde * fpsFuente + 1e-6);
+  return Math.max(0, f / fpsFuente - 0.25 / fpsFuente);
+}
+
 /** Entrada de vídeo desde `desde` durante `d`: args de -i y el filtro que va delante en la cadena. */
-export function entradaVideo(ruta, desde, d) {
-  if (!esTS(ruta)) return { args: ['-ss', n(desde), '-t', n(d), '-i', ruta], pre: 'setpts=PTS-STARTPTS' };
+export function entradaVideo(ruta, desde, d, fpsFuente = 0) {
+  const ini = inicioFotograma(desde, fpsFuente);
+  const dd = d + (desde - ini);
+  if (!esTS(ruta)) return { args: ['-ss', n(ini), '-t', n(dd), '-i', ruta], pre: 'setpts=PTS-STARTPTS' };
   return {
-    args: ['-t', n(desde + d + 0.5), '-i', ruta],
-    pre: `setpts=PTS-STARTPTS,trim=start=${n(desde)}:duration=${n(d + 0.1)},setpts=PTS-STARTPTS`,
+    args: ['-t', n(ini + dd + 0.5), '-i', ruta],
+    pre: `setpts=PTS-STARTPTS,trim=start=${n(ini)}:duration=${n(dd + 0.1)},setpts=PTS-STARTPTS`,
   };
 }
 
@@ -495,7 +510,7 @@ export function construirGrafo(proyecto, op = {}) {
     const idx = entradas.length;
     // Con velocidad constante se lee el tramo entero del bruto (dur·factor).
     if (deVideo && m.tipo !== 'imagen') {
-      const ev = entradaVideo(m.ruta, c.in, largoFuente(c));
+      const ev = entradaVideo(m.ruta, c.in, largoFuente(c), m.fps);
       entradas.push(ev.args);
       return { i: idx, pre: ev.pre };
     }

@@ -37,9 +37,12 @@ export function SoloTextos() {
     // que el fotograma que recibe es este y no uno anterior.
     (window as any).__pintar = (t: number, k: number) =>
       new Promise(async (res) => {
-        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos }));
-        // Subtítulos detrás de la cabeza: hace falta la silueta de la persona antes de pintar.
-        if (await esperarSiluetasPedidas()) flushSync(() => setEstado({ p: proyecto!, t, k: k, parte, capa, titulos, otra: Math.random() } as any));
+        // Subtítulos detrás de la cabeza: hace falta la silueta de la persona antes de pintar. Si
+        // aún no estaba, el primer pintado lleva la marca de «provisional» (azul 8): el proceso
+        // principal espera al que lleva la marca buena (azul 7) y no fotografía el de sin silueta.
+        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, provisional: true } as any));
+        await esperarSiluetasPedidas();
+        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, otra: Math.random() } as any));
         // Vídeos e imágenes de los efectos: al fotograma exacto antes de fotografiar.
         const esperas = [...document.querySelectorAll<HTMLVideoElement | HTMLImageElement>('[data-efecto]')].map(
           (el) =>
@@ -64,7 +67,7 @@ export function SoloTextos() {
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden' }}>
       <CapaTextos ancho={window.innerWidth} proyectoFijo={estado.p} tFijo={estado.t} solo="subtitulos" parte={estado.parte} capa={estado.capa} tinte={estado.parte === 'negativo'} conTitulos={estado.titulos} />
-      <div style={{ position: 'fixed', left: 0, top: 0, width: 2, height: 2, background: `rgb(${estado.k % 256}, ${Math.floor(estado.k / 256) % 256}, 7)` }} />
+      <div style={{ position: 'fixed', left: 0, top: 0, width: 2, height: 2, background: `rgb(${estado.k % 256}, ${Math.floor(estado.k / 256) % 256}, ${(estado as any).provisional ? 8 : 7})` }} />
     </div>
   );
 }

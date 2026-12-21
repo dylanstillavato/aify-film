@@ -410,11 +410,14 @@ export const TIPOS_DOCUMENTAL = ['subarriba', 'numerogrande', 'dia', 'lugar', 'p
 const PINTORES: Partial<Record<string, (x: Ctx, capa?: 'detras' | 'delante') => Lienzo | null>> = { subarriba: subArriba, numerogrande: numeroGrande, dia, lugar, puntos, featuring, episodio, maquina, oficina, cabeza };
 
 /** El rótulo o efecto a pantalla completa (dentro de .efecto-lleno, como el resto de efectos). */
-export function Documental({ c, local, ancho, capa }: { c: Clip; local: number; ancho: number; capa?: 'detras' | 'delante' }) {
+export function Documental({ c, local: local0, ancho, capa }: { c: Clip; local: number; ancho: number; capa?: 'detras' | 'delante' }) {
   const g = c.grafico!;
   const p = proyectoPintado();
   const { w, h } = FORMATOS[p.formato];
   const fps = p.fps;
+  // Al principio de su fotograma, como la exportación (que pinta cada fotograma en N/fps): si no,
+  // con el cabezal dentro del fotograma, el velo o la palabra que entra salían a medias.
+  const local = Math.floor((local0 + c.start) * fps + 1e-4) / fps - c.start;
   const ref = useRef<HTMLCanvasElement>(null);
   const pintor = PINTORES[g.tipo];
   // Repintar cuando llega una cifra de Didot que aún no estaba.

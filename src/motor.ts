@@ -39,6 +39,17 @@ function urlReverso(m: Medio | undefined): string | undefined {
   return undefined;
 }
 
+/**
+ * Segundo del bruto para el vídeo. Parado, el del principio del fotograma del montaje y 1 ms más:
+ * justo en el borde, el redondeo (29,52 − 29,32 = 0,19999…) dejaba en el visor el fotograma
+ * anterior del bruto y no el que sale en la exportación.
+ */
+function fuenteQuieta(c: Clip, local: number, fps: number, reproduciendo: boolean) {
+  if (reproduciendo) return fuentePieza(c, local, fps);
+  const f = Math.floor(local * fps + 1e-4) / fps;
+  return fuentePieza(c, f, fps) + 0.001;
+}
+
 class MotorPista {
   ranuras: Ranura[];
   /** Tiempo del montaje según el sonido de esta pista (si es la maestra y está sonando). */
@@ -278,7 +289,7 @@ class MotorPista {
     if (usaMedio(activo)) {
       // Con velocidad (constante o con claves), el bruto avanza a otro ritmo: el vídeo y su sonido
       // a la vez, el sonido sin cambiar el tono.
-      const esperado = this.esVideo ? fuentePieza(activo!, t - activo!.start, p.fps) : fuenteEn(activo!, t - activo!.start);
+      const esperado = this.esVideo ? fuenteQuieta(activo!, t - activo!.start, p.fps, reproduciendo) : fuenteEn(activo!, t - activo!.start);
       const ritmo = esConstante(real) ? factorConstante(real) : velocidadEn(real!, t - real!.start);
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
@@ -326,7 +337,7 @@ class MotorPista {
       rExtra = this.ranuras.find((r) => r !== rActivo && r.clipId === extra.id) || this.ranuras.find((r) => r !== rActivo) || null;
       if (rExtra) {
         const local = t - extra.start;
-        const esperadoB = fuentePieza(extra, local, p.fps);
+        const esperadoB = fuenteQuieta(extra, local, p.fps, reproduciendo);
         // Sin tirador, el primer fotograma de B se queda quieto hasta que le toca.
         const quieto = !!(extra as any)._congela && local < (extra as any)._congela / p.fps;
         if (rExtra.clipId !== extra.id) this.cargar(rExtra, extra, url(extra)!, esperadoB);
@@ -414,6 +425,8 @@ export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: 
 }
 
 export class Motor {
+  /** Todas las pistas enseñan su fotograma (para las fotos del visor; listo solo mira la maestra). */
+  completo = true;
   private pistas = new Map<string, MotorPista>();
   /** Tiempo que marca el sonido maestro en este fotograma (null = manda el reloj). */
   tiempoMaestro: number | null = null;
@@ -428,6 +441,7 @@ export class Motor {
       }
     }
     let listo = true;
+    let completo = true;
     // Pista maestra: la primera de voz con un clip sonando bajo el cabezal (si no, la primera de audio).
     const activaEn = (id: string) => p.clips.some((c) => c.pista === id && c.medio && t >= c.start && t < fin(c));
     const audios = p.pistas.filter((x) => x.tipo === 'audio');
@@ -448,8 +462,10 @@ export class Motor {
       // El vídeo que tarda en cargar no frena al sonido: solo cuenta para arrancar si no hay maestra.
       const ok = mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !!pista.muda, ganancia, pista.id === maestra);
       if (!ok && (!maestra || pista.id === maestra)) listo = false;
+      if (!ok) completo = false;
       if (pista.id === maestra) this.tiempoMaestro = mp.tiempoMaestro;
     }
+    this.completo = completo;
     return listo;
   }
 

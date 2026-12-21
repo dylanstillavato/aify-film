@@ -55,7 +55,7 @@ export function Visor() {
       // Nada arranca hasta que todas las pistas tienen su fotograma: así vídeo, voz y reloj salen juntos.
       listo = motor.actualizar(p, medios.get(), r2.t, r2.reproduciendo && listo);
       // Para las pruebas sin ventana (AIFY_FILM_VISOR): si el visor ya enseña el instante pedido.
-      (window as any).__visor = { listo, t: r2.t, n: ((window as any).__visor?.n ?? 0) + 1 };
+      (window as any).__visor = { listo: listo && motor.completo, t: r2.t, n: ((window as any).__visor?.n ?? 0) + 1 };
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

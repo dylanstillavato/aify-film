@@ -343,6 +343,7 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
     webPreferences: { preload: path.join(AQUI, 'preload.cjs'), contextIsolation: true, sandbox: false, offscreen: true, backgroundThrottling: false },
   });
   win.setContentSize(W, H);
+  if (process.env.AIFY_FILM_LOG) win.webContents.on('console-message', (e) => console.log(`[capa] ${e.message}`));
   try {
     if (process.env.VITE_DEV_URL) await win.loadURL(`${process.env.VITE_DEV_URL}#capa-textos`);
     else await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'), { hash: 'capa-textos' });
@@ -377,7 +378,10 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
       serie++;
       const k = serie;
       await win.webContents.executeJavaScript(`window.__pintar(${t}, ${k})`);
-      for (let i = 0; i < 400; i++) {
+      // Hasta 10 s: el primer fotograma de un trozo (siluetas, fuentes y lienzos por estrenar)
+      // tardaba más de 1,6 s en llegar y salía vacío (sin los subtítulos de detrás de la cabeza).
+      const hasta = Date.now() + 10000;
+      for (let i = 0; Date.now() < hasta || i < 400; i++) {
         win.webContents.invalidate();
         await new Promise((r) => setTimeout(r, 4));
         const im = ultimo;
@@ -404,7 +408,9 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
         await escribir(vacio);
         continue;
       }
+      const t1 = Date.now();
       const r = await pintar(t);
+      if (process.env.AIFY_FILM_LOG && (f === f0 || !r || Date.now() - t1 > 2000)) console.log(`[capas] fotograma ${f}: ${r ? 'ok' : 'sin pintar'} en ${Date.now() - t1} ms`);
       if (!r) {
         await escribir(vacio);
         continue;
@@ -1285,7 +1291,9 @@ async function capturarVisor(rutaTrabajo) {
         console.log('[visor:lut]', t, lut.t, decodeURIComponent(lut.src));
       }
     }
-    const img = await win.webContents.capturePage(r, { stayHidden: true });
+    let img = await win.webContents.capturePage(r, { stayHidden: true });
+    // `ancho`: guardar más pequeño (menos disco en las pasadas largas).
+    if (tr.ancho && img.getSize().width > tr.ancho) img = img.resize({ width: tr.ancho, quality: 'best' });
     const nombre = path.join(tr.carpeta, `v${t.toFixed(2).padStart(7, '0')}.png`);
     fs.writeFileSync(nombre, img.toPNG());
     console.log(`[visor] ${t.toFixed(2)} s ${falta ? '(sin terminar: ' + falta + ')' : ''} ${r.width}x${r.height} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
