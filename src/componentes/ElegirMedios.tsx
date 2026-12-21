@@ -42,6 +42,27 @@ const GRUPOS: { nombre: string; ayuda: string; efectos: DefEfecto[] }[] = [
     ],
   },
   {
+    nombre: 'Vlog documental',
+    ayuda: 'Rótulos y cortes de cine, como en los vlogs de SOLD OUT.',
+    efectos: [
+      { tipo: 'flashcorte', nombre: 'Flash de corte', ayuda: 'Un fotograma blanco al 85 % y otro al 35 %', quieto: 0 },
+      { tipo: 'siluetanegro', nombre: 'Silueta en negro', ayuda: 'La persona en blanco sobre negro y vuelve el fondo', quieto: 0.05 },
+      { tipo: 'siluetaparpadeo', nombre: 'Silueta que parpadea', ayuda: 'La persona en blanco dos veces', quieto: 0 },
+      { tipo: 'numerogrande', nombre: 'Número grande', ayuda: 'Cifra en Didot con una línea espaciada', quieto: 1 },
+      { tipo: 'dia', nombre: 'Día', ayuda: 'El día enorme con la fecha debajo', quieto: 1 },
+      { tipo: 'lugar', nombre: 'Lugar · hora', ayuda: 'Etiqueta pequeña con glitch RGB', quieto: 1 },
+      { tipo: 'maquina', nombre: 'Día a máquina', ayuda: 'Letra a letra, con la fecha', quieto: 1 },
+      { tipo: 'oficina', nombre: 'Lugar con barra', ayuda: 'Etiqueta, barra blanca y frase grande', quieto: 1.5 },
+      { tipo: 'featuring', nombre: 'Featuring', ayuda: 'Nombre en serif con flecha a mano', quieto: 1.2 },
+      { tipo: 'episodio', nombre: 'Episodio', ayuda: 'EPISODIO y número en Bodoni', quieto: 1.2 },
+      { tipo: 'subarriba', nombre: 'Frase arriba', ayuda: 'Subtítulo pequeño en minúscula arriba', quieto: 1 },
+      { tipo: 'puntos', nombre: 'Lista de puntos', ayuda: 'Una línea más en cada punto', quieto: 1 },
+      { tipo: 'cabeza', nombre: 'Detrás de la cabeza', ayuda: 'Palabras que salen de detrás de la cabeza', quieto: 1.5 },
+      { tipo: 'bandas', nombre: 'Bandas de cine', ayuda: 'Franjas negras arriba y abajo', quieto: 1 },
+      { tipo: 'velonegro', nombre: 'Entrar desde negro', ayuda: 'Abre desde negro en 3 fotogramas', quieto: 0.04 },
+    ],
+  },
+  {
     nombre: 'Ambiente',
     ayuda: 'Para dar textura a un tramo o al vídeo entero.',
     efectos: [

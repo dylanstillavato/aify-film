@@ -4,6 +4,7 @@ import { cambiar, useEstado } from '../estado';
 import type { EstiloTexto, Plantilla } from '../tipos';
 import { GaleriaSubtitulos } from './GaleriaSubtitulos';
 import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
+import { SelectorColor } from './SelectorColor';
 
 let cache: { global: string[]; plantillas: Plantilla[] } | null = null;
 export async function cargarPlantillas() {
@@ -61,10 +62,10 @@ export function EditorEstilo({ rol, e, editar }: { rol: 'subtitulo' | 'titulo'; 
       </label>
       <div className="fila-colores">
         <label>
-          Color <input type="color" value={e.color} onChange={(x) => ed({ color: x.target.value })} />
+          Color <SelectorColor value={e.color} onChange={(hex) => ed({ color: hex })} />
         </label>
         <label>
-          Destacado <input type="color" value={e.colorDestacado || e.color} onChange={(x) => ed({ colorDestacado: x.target.value })} />
+          Destacado <SelectorColor value={e.colorDestacado || e.color} onChange={(hex) => ed({ colorDestacado: hex })} />
         </label>
       </div>
       <div className="fila-casillas">
@@ -99,7 +100,7 @@ export function EditorEstilo({ rol, e, editar }: { rol: 'subtitulo' | 'titulo'; 
           </label>
           <div className="fila-colores">
             <label>
-              Color del trazo <input type="color" value={e.contorno.color} onChange={(x) => ed({ contorno: { ...e.contorno!, color: x.target.value } })} />
+              Color del trazo <SelectorColor value={e.contorno.color} onChange={(hex) => ed({ contorno: { ...e.contorno!, color: hex } })} />
             </label>
           </div>
         </>

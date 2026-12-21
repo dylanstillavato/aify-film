@@ -66,6 +66,28 @@ export interface Clip {
   velocidad?: Velocidad; // rampa (misma duración y mismo tramo del bruto) o constante (lee in .. in + dur·factor)
   color?: ColorManual; // corrección de color a mano (encima del look)
   seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
+  trato?: Trato; // tratamiento después del encuadre: viñeta, B/N, rojo, oscuro, aberración cromática (shared/documental.mjs)
+  audio?: AudioFx; // filtros de audio del clip: paso bajo con barrido, paso alto, medio/lados, canales, al revés
+}
+
+/** Tratamiento de un clip de vídeo después del encuadre (en este orden). */
+export interface Trato {
+  vineta?: number; // ángulo de la viñeta (PI/5 = la de los vlogs de cine)
+  vinetaPegada?: boolean; // la viñeta crece con el zoom animado del clip (va «dentro» de la imagen)
+  bn?: { modo: 'luma' | 'eq'; contraste: number; brillo: number }; // blanco y negro con contraste
+  rojo?: boolean; // luz roja (×1,30 / 0,42 / 0,38 y +18 en el rojo)
+  oscuro?: number; // multiplica la luz (0,55)
+  cromatico?: number; // aberración cromática: px (a 1920 de ancho) que se separan el rojo y el azul
+}
+
+/** Filtros de audio de un clip (t de las curvas = segundo del bruto). */
+export interface AudioFx {
+  pasoBajo?: { t: number; v: number }[]; // Hz (≥ 20000 = sin filtro); entre dos claves, en escala logarítmica
+  pasoAlto?: number; // Hz
+  medio?: { t: number; v: number }[]; // ganancia del centro (M)
+  lados?: { t: number; v: number }[]; // ganancia de los lados (S): ensancha el estéreo
+  canales?: [number, number]; // ganancia de cada lado
+  reverso?: boolean; // suena al revés (el tramo in … in + dur, de atrás adelante)
 }
 
 export interface ColorManual {
@@ -170,6 +192,8 @@ export interface Palabra {
 
 export interface Proyecto {
   sfx?: Record<string, { on: boolean; sonidos: string[]; ajuste: number; cada?: number }>; // SFX del vídeo por momento
+  sonoridad?: boolean; // false = la mezcla tal cual (sin llevarla a −14 LUFS)
+  limitador?: number; // techo de picos de la mezcla (0-1, p. ej. 0,891); sin él, nada
   version: number;
   nombre: string;
   formato: Formato;
@@ -223,6 +247,8 @@ declare global {
       descargarSonido(op: { url: string; desde?: number; hasta?: number; nombre?: string }): Promise<{ ruta: string; url: string; nombre: string }>;
       urlFuente(ruta: string | null): Promise<string | null>;
       proponer(prompt: string): Promise<any>;
+      chatEdicion(prompt: string): Promise<any>;
+      chatCancelar(): Promise<void>;
       iaDisponible(): Promise<boolean>;
       genEstado(): Promise<EstadoGen>;
       genCoste(op: PedidoGen): Promise<number | null>;
@@ -249,6 +275,7 @@ declare global {
       alUsb(fn: (d: { nombre: string; ruta: string }) => void): () => void;
       leerProyecto(ruta: string): Promise<string>;
       priorizar(clave: string): Promise<void>;
+      reverso(medio: Medio): Promise<string>;
       silueta(medio: Medio, rot: number): Promise<{ url: string; w: number; h: number; fps: number; n: number } | null>;
       fotograma(medio: Medio, t: number): Promise<string | null>;
       fotogramaLook(medio: Medio, t: number, look: string | null): Promise<string | null>;
@@ -293,6 +320,8 @@ export type TipoGrafico =
   | 'emoji'
   | 'flash' | 'flashpersona' | 'destello' | 'muro' | 'orbita' | 'tarjeta' | 'sello' // efectos de un clic
   | 'glitch' | 'zoomgolpe' | 'temblor' | 'latido' | 'pelicula' // efectos de cámara y ambiente
+  | 'subarriba' | 'numerogrande' | 'dia' | 'lugar' | 'puntos' | 'featuring' | 'episodio' | 'maquina' | 'oficina' | 'cabeza' // rótulos de vlog documental
+  | 'flashcorte' | 'siluetanegro' | 'siluetaparpadeo' | 'bandas' | 'velonegro' // efectos de vlog documental
   | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */

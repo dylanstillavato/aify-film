@@ -393,3 +393,65 @@ export function normalizarGrados(g) {
   if (r > 180) r -= 360;
   return Math.round(r * 1000) / 1000;
 }
+
+// ── Varios a la vez (⌘T con varios clips seleccionados) ──────────────
+/** Recuadro (alineado con el lienzo) que abraza los cuadriláteros de todos: [[x0, y0], …] en px. */
+export function cajaGrupo(cuadros) {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const q of cuadros)
+    for (const [x, y] of q) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  if (!Number.isFinite(x0)) return null;
+  return { bw: Math.max(1, x1 - x0), bh: Math.max(1, y1 - y0), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, sx: 1, sy: 1, giro: 0, hom: IDENTIDAD };
+}
+
+/**
+ * Lo que le pasa a un clip del grupo cuando el grupo se escala `fx, fy` y gira `giro` grados
+ * alrededor de `pivote` y luego se mueve `dx, dy` (px del lienzo). `cx, cy` = centro del clip en
+ * px y `giroClip` su giro. Devuelve cuánto se mueve su centro (px), el factor de cada eje del
+ * clip (en sus ejes: con el clip girado, el estirado del grupo se reparte entre los dos) y el giro
+ * que se le suma. Así todos guardan su sitio unos respecto a otros.
+ * @param {{ cx: number, cy: number, giroClip?: number }} clip
+ * @param {{ fx?: number, fy?: number, giro?: number, dx?: number, dy?: number, pivote: [number, number] }} op
+ */
+export function transformarEnGrupo({ cx, cy, giroClip = 0 }, { fx = 1, fy = 1, giro = 0, dx = 0, dy = 0, pivote }) {
+  const [px, py] = pivote;
+  const [rx, ry] = aplicar(rotacion(giro), (cx - px) * fx, (cy - py) * fy);
+  const nx = px + rx + dx;
+  const ny = py + ry + dy;
+  let kx = fx;
+  let ky = fy;
+  if (Math.abs(fx - fy) > 1e-9) {
+    const a = (giroClip * Math.PI) / 180;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    kx = Math.hypot(fx * c, fy * s);
+    ky = Math.hypot(fx * s, fy * c);
+  }
+  return { mx: nx - cx, my: ny - cy, kx, ky, giro };
+}
+
+/**
+ * Valores nuevos de un clip del grupo: `v0` = sus valores en el cabezal (escala, x, y, giro,
+ * escalaX, escalaY), `p` = los parámetros de su matriz, `medio` = vídeo o imagen (los textos se
+ * escalan con escalaX / escalaY: su escala es el tamaño de la letra). Devuelve solo lo que cambia.
+ */
+export function valoresEnGrupo(v0, p, medio, op, W, H) {
+  const r = transformarEnGrupo({ cx: p.cx, cy: p.cy, giroClip: p.giro }, op);
+  const out = {};
+  if (Math.abs(r.kx - 1) > 1e-9 || Math.abs(r.ky - 1) > 1e-9) {
+    if (medio && Math.abs(r.kx - r.ky) < 1e-9) out.escala = Math.max(0.01, (v0.escala ?? 1) * r.kx);
+    else {
+      out.escalaX = +((v0.escalaX ?? 1) * r.kx).toFixed(5);
+      out.escalaY = +((v0.escalaY ?? 1) * r.ky).toFixed(5);
+    }
+  }
+  if (Math.abs(r.giro) > 1e-9) out.giro = (v0.giro ?? 0) + r.giro;
+  out.x = Math.round(((v0.x ?? 0) + r.mx / W) * W * 100) / (W * 100);
+  out.y = Math.round(((v0.y ?? 0) + r.my / H) * H * 100) / (H * 100);
+  return out;
+}

@@ -8,6 +8,7 @@ import type { Clip, TipoGrafico } from '../tipos';
 import { GraficoEnPantalla, TIPOS_GRAFICO } from './Graficos';
 import { acentoObjeto } from './Objetos';
 import { EfectosGraficos } from './ElegirMedios';
+import { SelectorColor } from './SelectorColor';
 
 const ANCHO = 120;
 
@@ -121,7 +122,7 @@ function Colores({ valor, poner, defecto }: { valor?: string; poner: (c: string 
       {COLORES_GRAFICO.map((c) => (
         <button key={c} className={`chip-color${(valor || defecto).toLowerCase() === c.toLowerCase() ? ' activo' : ''}`} style={{ background: c }} title={c} onClick={() => poner(c)} />
       ))}
-      <input type="color" value={valor || defecto} onChange={(e) => poner(e.target.value)} title="Otro color" />
+      <SelectorColor value={valor || defecto} title="Otro color" onChange={(hex) => poner(hex)} />
       {valor && (
         <button className="boton-enlace" onClick={() => poner(undefined)}>
           El suyo

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
+import { despremultiplicar } from '../shared/imagen.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
 import { exportar, leerLook } from './exportar.mjs';
 import { crearTrozos } from './trozos.mjs';
@@ -16,7 +17,8 @@ import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { libre } from '../shared/transformar.mjs';
-import { analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
+import { EFECTOS_SILUETA } from '../shared/documental.mjs';
+import { CACHE, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
 import { registrarAnalisis } from './analisis.mjs';
@@ -300,6 +302,7 @@ ipcMain.handle('exportar:elegirCarpeta', async () => {
 });
 
 // ── Capas de la exportación que no son ffmpeg puro ────────────────
+
 // Subtítulos en bloques / detrás de la persona: se fotografía la misma capa de la vista previa
 // (ventana invisible, fondo transparente) y se pasa a ffmpeg como vídeo con transparencia.
 async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa = null, ventana = null, conTitulos = false) {
@@ -397,6 +400,7 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
       }
       let bmp = r.b;
       if (r.size.width !== W || r.size.height !== H) bmp = nativeImage.createFromBitmap(bmp, r.size).resize({ width: W, height: H, quality: 'best' }).toBitmap();
+      if (bmp.length === vacio.length) despremultiplicar(bmp);
       await escribir(bmp.length === vacio.length ? bmp : vacio);
       if (f % 15 === 0) alProgreso?.((f - f0) / n);
     }
@@ -411,7 +415,7 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
 
 /** Siluetas de la persona para los tramos con subtítulos (texto detrás del cuerpo). */
 /** Efectos de Gráficos que van (en parte) detrás de la persona. */
-const efectoPersona = (c) => c.grafico && ['muro', 'orbita'].includes(c.grafico.tipo);
+const efectoPersona = (c) => c.grafico && ['muro', 'orbita', 'cabeza'].includes(c.grafico.tipo);
 
 async function siluetasExport(proyecto) {
   const pista = proyecto.pistas.find((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta);
@@ -486,7 +490,20 @@ async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas
     }
     flash = { tramos, siluetas, clips: flashes.map((c) => ({ start: c.start, dur: c.dur })) };
   }
-  return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash, titulos };
+  // Silueta en negro y parpadeo: la silueta de quien sale en esos tramos (ffmpeg la pinta).
+  const efSil = proyecto.clips.filter((c) => EFECTOS_SILUETA.includes(c.grafico?.tipo) && !ocultas.has(c.pista));
+  let silueta = null;
+  if (efSil.length) {
+    const tramos = tramosArriba(proyecto, rangosDe(efSil));
+    const siluetas = {};
+    for (const tr of tramos) {
+      const m = proyecto.medios[tr.clip.medio];
+      const k = `${m.clave}-r${(((tr.clip.rot ?? 0) % 360) + 360) % 360}`;
+      if (!(k in siluetas)) siluetas[k] = await siluetaPersona(m, tr.clip.rot ?? 0).catch(() => null);
+    }
+    silueta = { tramos, siluetas, efectos: efSil.map((c) => ({ start: c.start, dur: c.dur, grafico: c.grafico })) };
+  }
+  return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash, silueta, titulos };
 }
 
 ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
@@ -732,6 +749,18 @@ ipcMain.handle('ia:proponer', async (_e, prompt) => {
   propuestaEnCurso?.kill('SIGTERM'); // solo vale la última (el montaje ha cambiado)
   return proponer(prompt, { alHijo: (h) => (propuestaEnCurso = h) });
 });
+// Chat de edición: su propio `claude` (no corta ni lo cortan las propuestas automáticas).
+let chatEnCurso = null;
+ipcMain.handle('ia:chat', async (_e, prompt) => {
+  chatEnCurso?.kill('SIGTERM');
+  let mio = null;
+  try {
+    return await proponer(prompt, { alHijo: (h) => (chatEnCurso = mio = h) });
+  } finally {
+    if (chatEnCurso === mio) chatEnCurso = null;
+  }
+});
+ipcMain.handle('ia:chatCancelar', async () => chatEnCurso?.kill('SIGTERM'));
 // ── Audio de la voz: igualar volumen y limpiar con IA ──
 ipcMain.handle('audio:sonoridad', async (_e, ruta, desde, dur) => sonoridad(ruta, desde, dur).catch(() => null));
 ipcMain.handle('audio:hayIA', async () => !!deepFilter());
@@ -948,6 +977,28 @@ ipcMain.handle('medios:silueta', async (_e, medio, rot) => {
   const r = await siluetaPersona(medio, rot).catch(() => null);
   return r ? { url: servidor.url(r.ruta), w: r.w, h: r.h, fps: r.fps, n: r.n } : null;
 });
+// Audio al revés para la vista previa (la exportación usa areverse en el tramo).
+const reversosEnCurso = new Map();
+ipcMain.handle('medios:reverso', async (_e, medio) => {
+  const salida = path.join(CACHE, 'reversos', `${medio.clave}.wav`);
+  if (!fs.existsSync(salida)) {
+    if (!reversosEnCurso.has(salida)) {
+      fs.mkdirSync(path.dirname(salida), { recursive: true });
+      reversosEnCurso.set(
+        salida,
+        new Promise((res, rej) =>
+          execFile(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', medio.ruta, '-vn', '-af', 'areverse', '-ar', '48000', '-c:a', 'pcm_s16le', `${salida}.tmp.wav`], (err) => {
+            if (err) return rej(err);
+            fs.renameSync(`${salida}.tmp.wav`, salida);
+            res();
+          }),
+        ),
+      );
+    }
+    await reversosEnCurso.get(salida);
+  }
+  return servidor.url(salida);
+});
 ipcMain.handle('medios:fotogramaLook', async (_e, medio, t, look) => {
   const r = await fotogramaConLook(medio, t, look, look ? leerLook(look) : null).catch(() => null);
   return r ? servidor.url(r) : null;
@@ -1069,7 +1120,70 @@ function vigilarVolumenes() {
 // «Edita con IA» (electron/analisis.mjs)
 registrarAnalisis(ipcMain, enviar);
 
+// Exportación sin ventana (pruebas y línea de comandos): AIFY_FILM_EXPORTAR=trabajo.json con
+// { proyecto: ruta .aifyfilm, salida: ruta .mp4, desde?: s, hasta?: s }. Exporta ese tramo con
+// las mismas capas que la app (subtítulos y gráficos fotografiados en una ventana invisible) y
+// sale. Úsalo con AIFY_FILM_DATOS apuntando a otra carpeta para no tocar la app abierta.
+async function exportarSinVentana(rutaTrabajo) {
+  // Trabajo: { proyecto, salida, desde?, hasta?, conservar? }. Para comprobar sin abrir la app:
+  // los mismos trozos de 5 s que la exportación de la app (proyectoVentana + capas + exportarTrozo),
+  // el audio de los clips que suenan en el tramo y la unión sin recodificar.
+  const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
+  const proyecto = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
+  const fps = proyecto.fps;
+  const a = tr.desde ?? 0;
+  const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);
+  const { ventanas, proyectoVentana } = await import('./trozos.mjs');
+  const vs = ventanas(proyecto).filter((v) => v.b > a + 1e-6 && v.a < b - 1e-6);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-sin-ventana-'));
+  const t0 = Date.now();
+  const { exportarTrozo, exportarAudio, unirTrozos } = await import('./exportar.mjs');
+  try {
+    const trozos = [];
+    for (const v of vs) {
+      const sub = path.join(dir, `t${v.fa}`);
+      fs.mkdirSync(sub);
+      const pv = proyectoVentana(proyecto, v);
+      const extras = await prepararCapas(pv, sub, null, v);
+      const salida = path.join(dir, `trozo-${v.fa}.mp4`);
+      await exportarTrozo(pv, { ventana: v, salida, extras, dirTmp: sub }).promesa;
+      trozos.push(salida);
+      console.log(`[sin ventana] trozo ${v.a.toFixed(2)}-${v.b.toFixed(2)} s (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+    }
+    const A = vs[0].a;
+    const B = vs[vs.length - 1].b;
+    // Solo los clips que suenan en el tramo (un montaje largo tiene cientos de entradas).
+    const enTramo = { ...proyecto, clips: proyecto.clips.filter((c) => c.start < B + 1 && c.start + c.dur > A - 1) };
+    const audio = path.join(dir, 'audio.m4a');
+    await exportarAudio(enTramo, { salida: audio, dirTmp: dir });
+    const cortado = path.join(dir, 'audio-tramo.m4a');
+    await new Promise((res, rej) => {
+      const h = spawn(FFMPEG, ['-hide_banner', '-y', '-v', 'error', '-ss', String(A), '-t', String(B - A), '-i', audio, '-c', 'copy', cortado]);
+      h.on('close', (k) => (k === 0 ? res() : rej(new Error('recorte del audio'))));
+    });
+    await unirTrozos(trozos, cortado, { salida: tr.salida, total: B - A, dirTmp: dir });
+    console.log(`[sin ventana] ${tr.salida} (${A}-${B} s, ${Math.round((B - A) * fps)} fotogramas) en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  } catch (e) {
+    console.error('[sin ventana] ffmpeg', e?.senal || '', e?.errores || '');
+    throw e;
+  } finally {
+    if (!tr.conservar) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 app.whenReady().then(async () => {
+  if (process.env.AIFY_FILM_EXPORTAR) {
+    app.dock?.hide();
+    servidor = await arrancarServidor();
+    try {
+      await exportarSinVentana(process.env.AIFY_FILM_EXPORTAR);
+      app.exit(0);
+    } catch (e) {
+      console.error('[sin ventana]', e?.stack || e);
+      app.exit(1);
+    }
+    return;
+  }
   // Sin empaquetar (npm start), el Dock enseñaría el icono de Electron: se pone el de @Film.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(path.join(AQUI, '..', 'build', 'icon.png'));
   servidor = await arrancarServidor();
@@ -1082,6 +1196,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  if (process.env.AIFY_FILM_EXPORTAR) return; // las ventanas invisibles de la captura se cierran solas
   if (exportActual) exportActual.cancelar();
   app.quit();
 });
