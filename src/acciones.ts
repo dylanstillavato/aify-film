@@ -1,6 +1,6 @@
 import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
-import { cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
+import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido } from './tipos';
@@ -202,6 +202,8 @@ export function borrarSeleccion(cerrarHueco = false) {
             clips = clips.map((c) => (c.pista === pid && c.start >= fin(h) - 1e-6 ? { ...c, start: aFotograma(c.start - h.dur, p.fps) } : c));
           }
         }
+        // Los textos de los vídeos que se han adelantado van con ellos.
+        return conTextos(p, clips);
       }
       return { ...p, clips };
     },
@@ -1905,6 +1907,10 @@ function idsVelocidad(p: Proyecto) {
   }
   return ids;
 }
+/** El proyecto con los clips nuevos y sus textos encima de su vídeo (shared/modelo.mjs, textosSiguen). */
+export function conTextos(q: Proyecto, clips: Clip[], excluir: Set<string> = new Set()): Proyecto {
+  return { ...q, clips: textosSiguen(q.clips, clips, q.pistas, { fps: q.fps, excluir }) as Clip[] };
+}
 const opVelocidad = (q: Proyecto) => ({
   fps: q.fps,
   duracionMedio: (c: Clip) => (q.medios[c.medio]?.tipo === 'imagen' ? Infinity : q.medios[c.medio]?.duracion ?? Infinity),
@@ -1922,7 +1928,7 @@ const opVelocidad = (q: Proyecto) => ({
 export function ponerVelocidad(vel: Velocidad | null) {
   const ids = idsVelocidad(proy());
   if (!ids.size) return;
-  cambiar((q) => ({ ...q, clips: aplicarVelocidad(q.clips, ids, vel, opVelocidad(q)) }));
+  cambiar((q) => conTextos(q, aplicarVelocidad(q.clips, ids, vel, opVelocidad(q))));
 }
 
 /** Clip de referencia para la velocidad: el primero seleccionado de vídeo (o de audio). */
@@ -1953,7 +1959,7 @@ function editarVelocidad(fn: (c: Clip, f: number) => Clip) {
     });
   }
   if (!cambios.has(ref.id)) return;
-  cambiar((q) => ({ ...q, clips: cambiarVelocidades(q.clips, cambios, opVelocidad(q)) }));
+  cambiar((q) => conTextos(q, cambiarVelocidades(q.clips, cambios, opVelocidad(q))));
   const nuevo = proy().clips.find((c) => c.id === ref.id);
   if (nuevo && dentro) irA(nuevo.start + localDeFuente(nuevo, fRef));
 }

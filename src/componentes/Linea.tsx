@@ -3,7 +3,7 @@ import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../sh
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
-import { ponerFundido } from '../acciones';
+import { conTextos, ponerFundido } from '../acciones';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
@@ -189,7 +189,9 @@ export function Linea() {
         const nuevos = aplicar(p, a).map((c) => (a.ids.has(c.id) ? { ...c, start: aFotograma(c.start, p.fps), in: Math.max(0, c.in), dur: aFotograma(c.dur, p.fps) } : c));
         let clips = nuevos;
         for (const c of nuevos.filter((x) => a.ids.has(x.id))) clips = sobrescribir(clips, c.pista, c.start, fin(c), a.ids);
-        return { ...p, clips };
+        // Los textos de los vídeos movidos o recortados se quedan encima de su vídeo (los que se
+        // arrastran a mano pasan a ser del vídeo que tengan debajo).
+        return conTextos(p, clips, a.ids);
       });
     };
     window.addEventListener('pointermove', mover);
