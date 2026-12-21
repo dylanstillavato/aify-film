@@ -283,12 +283,27 @@ export function leerLook(ruta) {
 // ffmpeg da varios fotogramas congelados y ~0,3 s más tarde. Para el vídeo de esos brutos se
 // lee desde el principio y se recorta en el grafo (lo mismo que hace el proxy de la vista previa).
 const esTS = (ruta) => /\.(mts|m2ts|ts)$/i.test(ruta || '');
+/**
+ * Dónde empezar a leer el bruto para que el primer fotograma sea el que se ve en `desde`: el que
+ * empezó en floor(desde·fps)/fps (como la vista previa, que enseña el fotograma que contiene ese
+ * segundo), un cuarto de fotograma antes por el redondeo. Sin esto, con el punto de entrada a mitad
+ * de un fotograma del bruto (in = 6,18 a 25 fps), ffmpeg empezaba en el siguiente y la exportación
+ * iba un fotograma por delante de la vista previa.
+ */
+export function inicioFotograma(desde, fpsFuente) {
+  if (!(fpsFuente > 0)) return desde;
+  const f = Math.floor(desde * fpsFuente + 1e-6);
+  return Math.max(0, f / fpsFuente - 0.25 / fpsFuente);
+}
+
 /** Entrada de vídeo desde `desde` durante `d`: args de -i y el filtro que va delante en la cadena. */
-export function entradaVideo(ruta, desde, d) {
-  if (!esTS(ruta)) return { args: ['-ss', n(desde), '-t', n(d), '-i', ruta], pre: 'setpts=PTS-STARTPTS' };
+export function entradaVideo(ruta, desde, d, fpsFuente = 0) {
+  const ini = inicioFotograma(desde, fpsFuente);
+  const dd = d + (desde - ini);
+  if (!esTS(ruta)) return { args: ['-ss', n(ini), '-t', n(dd), '-i', ruta], pre: 'setpts=PTS-STARTPTS' };
   return {
-    args: ['-t', n(desde + d + 0.5), '-i', ruta],
-    pre: `setpts=PTS-STARTPTS,trim=start=${n(desde)}:duration=${n(d + 0.1)},setpts=PTS-STARTPTS`,
+    args: ['-t', n(ini + dd + 0.5), '-i', ruta],
+    pre: `setpts=PTS-STARTPTS,trim=start=${n(ini)}:duration=${n(dd + 0.1)},setpts=PTS-STARTPTS`,
   };
 }
 
@@ -495,7 +510,7 @@ export function construirGrafo(proyecto, op = {}) {
     const idx = entradas.length;
     // Con velocidad constante se lee el tramo entero del bruto (dur·factor).
     if (deVideo && m.tipo !== 'imagen') {
-      const ev = entradaVideo(m.ruta, c.in, largoFuente(c));
+      const ev = entradaVideo(m.ruta, c.in, largoFuente(c), m.fps);
       entradas.push(ev.args);
       return { i: idx, pre: ev.pre };
     }
@@ -954,9 +969,20 @@ export function construirGrafo(proyecto, op = {}) {
     const fs = Math.min(c.fundidoSale || 0, c.dur);
     return (fe > 0.005 ? `,afade=t=in:st=0:d=${n(fe)}` : '') + (fs > 0.005 ? `,afade=t=out:st=${n(Math.max(0, c.dur - fs))}:d=${n(fs)}` : '');
   }
+  // amix (ffmpeg 6) pierde la mezcla entera si todas sus entradas empiezan tarde (adelay de
+  // minutos: un tramo del final de un montaje largo salía en silencio). Una base de silencio
+  // desde el segundo 0 lo evita y no cambia el volumen (normalize=0).
+  const conBase = (lista) => {
+    const sil = `sil${k++}`;
+    filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[${sil}]`);
+    return [sil, ...lista];
+  };
   const mezclar = (lista, nombre) => {
     if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
-    else filtros.push(`${lista.map((x) => `[${x}]`).join('')}amix=inputs=${lista.length}:normalize=0:duration=longest[${nombre}]`);
+    else {
+      const todas = conBase(lista);
+      filtros.push(`${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest[${nombre}]`);
+    }
     return nombre;
   };
   const finales = [];
@@ -984,7 +1010,8 @@ export function construirGrafo(proyecto, op = {}) {
   } else if (!finales.length) filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[aout]`);
   else {
     // Volumen final como el de Instagram/TikTok: −14 LUFS y nunca por encima de −1,5 dB (sin saturar).
-    const final = `${finales.length === 1 ? `[${finales[0]}]` : `${finales.map((x) => `[${x}]`).join('')}amix=inputs=${finales.length}:normalize=0:duration=longest,`}`;
+    const todas = finales.length === 1 ? finales : conBase(finales);
+    const final = `${todas.length === 1 ? `[${todas[0]}]` : `${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest,`}`;
     const sonoridad = proyecto.sonoridad === false ? '' : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
     // Limitador de picos (el af_lineal de los scripts: ganancia fija y alimiter).
     const limitador = proyecto.limitador ? `,alimiter=limit=${n(proyecto.limitador)}:attack=2:release=60:level=0` : '';
@@ -1033,7 +1060,8 @@ function pasada(args, total, onProgreso, alHijo) {
   return new Promise((res, rej) => {
     hijo.on('close', (codigo, senal) => {
       if (codigo === 0) res();
-      else if (senal) rej(Object.assign(new Error('Exportación cancelada'), { senal, errores: errores.slice(-2500) }));
+      // ffmpeg atrapa SIGTERM y sale con 255: si lo hemos parado nosotros, es una cancelación.
+      else if (senal || hijo.killed) rej(Object.assign(new Error('Exportación cancelada'), { senal, errores: errores.slice(-2500) }));
       else rej(new Error(`ffmpeg terminó con código ${codigo}.\n${errores.slice(-2500)}`));
     });
   });

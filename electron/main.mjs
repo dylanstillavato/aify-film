@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { libre } from '../shared/transformar.mjs';
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
-import { CACHE, alPintarCompuesto, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
+import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
 import { registrarAnalisis } from './analisis.mjs';
@@ -50,6 +50,7 @@ let pantallaActual = 'inicio';
 let saliendo = false;
 ipcMain.on('pantalla', (_e, p) => (pantallaActual = p));
 app.on('before-quit', () => (saliendo = true));
+app.on('will-quit', () => pararCodificaciones());
 
 function enviar(canal, datos) {
   if (ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, datos);
@@ -278,7 +279,8 @@ ipcMain.handle('trozos:estado', async () => motorTrozos().estado());
 ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
   try {
     const e = JSON.parse(json);
-    if (e?.proyecto && !exportActual) motorTrozos().cambio(e.proyecto);
+    // En las fotos del visor (pruebas) no se adelantan trozos: gastarían disco y CPU.
+    if (e?.proyecto && !exportActual && !process.env.AIFY_FILM_VISOR) motorTrozos().cambio(e.proyecto);
   } catch {}
   try {
     if (fs.existsSync(AUTOGUARDADO())) {
@@ -341,6 +343,7 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
     webPreferences: { preload: path.join(AQUI, 'preload.cjs'), contextIsolation: true, sandbox: false, offscreen: true, backgroundThrottling: false },
   });
   win.setContentSize(W, H);
+  if (process.env.AIFY_FILM_LOG) win.webContents.on('console-message', (e) => console.log(`[capa] ${e.message}`));
   try {
     if (process.env.VITE_DEV_URL) await win.loadURL(`${process.env.VITE_DEV_URL}#capa-textos`);
     else await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'), { hash: 'capa-textos' });
@@ -375,7 +378,10 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
       serie++;
       const k = serie;
       await win.webContents.executeJavaScript(`window.__pintar(${t}, ${k})`);
-      for (let i = 0; i < 400; i++) {
+      // Hasta 10 s: el primer fotograma de un trozo (siluetas, fuentes y lienzos por estrenar)
+      // tardaba más de 1,6 s en llegar y salía vacío (sin los subtítulos de detrás de la cabeza).
+      const hasta = Date.now() + 10000;
+      for (let i = 0; Date.now() < hasta || i < 400; i++) {
         win.webContents.invalidate();
         await new Promise((r) => setTimeout(r, 4));
         const im = ultimo;
@@ -402,7 +408,9 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
         await escribir(vacio);
         continue;
       }
+      const t1 = Date.now();
       const r = await pintar(t);
+      if (process.env.AIFY_FILM_LOG && (f === f0 || !r || Date.now() - t1 > 2000)) console.log(`[capas] fotograma ${f}: ${r ? 'ok' : 'sin pintar'} en ${Date.now() - t1} ms`);
       if (!r) {
         await escribir(vacio);
         continue;
@@ -616,6 +624,17 @@ ipcMain.handle('looks:listar', async () => {
     .readdirSync(LOOKS)
     .filter((f) => /\.(cube|ffgraph)$/.test(f) && !/descartado|capcut/.test(f))
     .map((f) => ({ nombre: f.replace(/\.(cube|ffgraph)$/, '').replace(/[-_]/g, ' '), ruta: path.join(LOOKS, f) }));
+});
+// Texto de un LUT .cube para aplicarlo en directo en la vista previa (WebGL, src/lutVivo.ts).
+ipcMain.handle('looks:cubo', async (_e, ruta) => {
+  try {
+    if (!String(ruta).toLowerCase().endsWith('.cube')) return null;
+    const st = fs.statSync(ruta);
+    if (st.size > 20 * 1024 * 1024) return null;
+    return fs.readFileSync(ruta, 'utf8');
+  } catch {
+    return null;
+  }
 });
 ipcMain.handle('looks:elegir', async () => {
   const r = await dialog.showOpenDialog(ventana, { title: 'Elegir un LUT o look', properties: ['openFile'], filters: [{ name: 'LUT .cube o look .ffgraph', extensions: ['cube', 'ffgraph'] }] });
@@ -1180,15 +1199,133 @@ async function exportarSinVentana(rutaTrabajo) {
   }
 }
 
+// Fotos del visor sin enseñar la ventana (pruebas): AIFY_FILM_VISOR=trabajo.json con
+// { proyecto, carpeta, tiempos: [s…], ancho?: px del lienzo }. Abre la interfaz de verdad en una
+// ventana oculta, va a cada segundo, espera a que el visor tenga su fotograma (proxies, siluetas,
+// vídeos colocados) y guarda lo que se ve en el lienzo como carpeta/v<segundo>.png.
+async function capturarVisor(rutaTrabajo) {
+  const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
+  const json = fs.readFileSync(tr.proyecto, 'utf8');
+  fs.mkdirSync(tr.carpeta, { recursive: true });
+  const win = new BrowserWindow({
+    width: tr.anchoVentana || 2300,
+    height: tr.altoVentana || 1500,
+    show: false,
+    paintWhenInitiallyHidden: true,
+    webPreferences: { preload: path.join(AQUI, 'preload.cjs'), contextIsolation: true, sandbox: false, backgroundThrottling: false },
+  });
+  ventana = win; // los avisos de proxies y demás van a esta ventana
+  win.webContents.on('console-message', (e) => {
+    if (process.env.AIFY_FILM_LOG) console.log(`[ui] ${e.message}`);
+  });
+  await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'));
+  const js = (x) => win.webContents.executeJavaScript(x);
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  await js(`window.__film.acciones.cargarProyecto(${JSON.stringify(json)}, ${JSON.stringify(tr.proyecto)}); true`);
+  const listo = (t) =>
+    js(`(() => {
+      const T = ${t};
+      const v = window.__visor;
+      if (!v || !v.listo || Math.abs(v.t - T) > 1e-3) return 'visor';
+      // El visor tiene que haber vuelto a pintar desde la última comprobación (los proxies que
+      // llegan entre medias no cuentan hasta el siguiente fotograma).
+      if (v.n === window.__visorN) return 'pintando';
+      window.__visorN = v.n;
+      if (window.__siluetasPendientes && window.__siluetasPendientes()) return 'siluetas';
+      if (window.__cubosPendientes && window.__cubosPendientes()) return 'cubos';
+      const e = window.__film.estado;
+      const p = e.almacen.get().proyecto;
+      const m = e.medios.get();
+      for (const c of p.clips) {
+        const md = p.medios[c.medio];
+        const pista = p.pistas.find((x) => x.id === c.pista);
+        if (!md || md.tipo !== 'video' || pista?.tipo !== 'video' || pista.oculta) continue;
+        if (T < c.start - 0.5 || T >= c.start + c.dur + 0.5) continue;
+        const st = m[c.medio];
+        if (!st?.urlProxy) return 'proxy ' + md.nombre;
+        if (c.look && !c.look.toLowerCase().endsWith('.cube') && !st.lookUrl?.[c.look]) return 'look ' + md.nombre;
+      }
+      for (const el of document.querySelectorAll('.lienzo video')) if (el.style.opacity !== '0' && (el.readyState < 2 || el.seeking)) return 'video';
+      return '';
+    })()`);
+  const t0 = Date.now();
+  for (const t of tr.tiempos) {
+    await js(`window.__film.estado.irA(${t}); true`);
+    let falta = 'x';
+    const desde = Date.now();
+    // Dos comprobaciones seguidas en orden (la segunda, después de que React pinte los gráficos).
+    for (let ok = 0; ok < 2 && Date.now() - desde < (tr.espera || 600000); ) {
+      await espera(ok ? 250 : 120);
+      falta = await listo(t);
+      ok = falta ? 0 : ok + 1;
+    }
+    const r = await js(`(() => { const b = document.querySelector('.lienzo').getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()`);
+    if (tr.diagnostico)
+      console.log(
+        '[visor:clips]',
+        await js(`(() => { const e = window.__film.estado; const p = e.almacen.get().proyecto; const m = e.medios.get(); const T = ${t};
+          return JSON.stringify(p.clips.filter((c) => T >= c.start && T < c.start + c.dur).map((c) => ({ id: c.id, pista: c.pista, medio: p.medios[c.medio]?.nombre, proxy: !!m[c.medio]?.urlProxy, look: (c.look || '').slice(-12), tr: c.transicion }))); })()`)
+      );
+    if (tr.diagnostico)
+      console.log(
+        '[visor:capas]',
+        await js(`JSON.stringify([...document.querySelectorAll('.lienzo video, .lienzo canvas, .lienzo img')].filter((e) => e.style.opacity !== '0' && getComputedStyle(e).display !== 'none').map((e) => {
+          const o = { tag: e.tagName, clase: e.className, op: e.style.opacity, z: e.style.zIndex || getComputedStyle(e).zIndex, filtro: e.tagName === 'CANVAS' ? (e.getContext('2d')?.filter || '') : '' };
+          if (e.tagName === 'VIDEO') Object.assign(o, { rs: e.readyState, ct: +e.currentTime.toFixed(3), src: e.src.slice(-30) });
+          if (e.tagName === 'CANVAS' && e.width) {
+            try {
+              const c = document.createElement('canvas'); c.width = 16; c.height = 9;
+              const x = c.getContext('2d'); x.drawImage(e, 0, 0, 16, 9);
+              const d = x.getImageData(0, 0, 16, 9).data; let s = 0, al = 0; for (let i = 0; i < d.length; i += 4) { s += d[i] + d[i + 1] + d[i + 2]; al += d[i + 3]; }
+              o.media = Math.round(s / (d.length / 4) / 3); o.alfa = Math.round(al / (d.length / 4)); o.wh = e.width + 'x' + e.height;
+            } catch (err) { o.err = String(err); }
+          }
+          return o;
+        }))`)
+      );
+    if (tr.diagnostico) {
+      // El lienzo del LUT tal cual (sin encuadre ni trato), con el segundo del proxy que enseña.
+      const lut = await js(`(() => { const x = [...document.querySelectorAll('.lienzo canvas.capa-medio')].find((e) => e.style.opacity === '1' && e.__fuente); return x ? { png: x.toDataURL('image/png'), t: x.__fuente.currentTime, src: x.__fuente.src } : null; })()`);
+      if (lut) {
+        fs.writeFileSync(path.join(tr.carpeta, `lut${t.toFixed(2).padStart(7, '0')}.png`), Buffer.from(lut.png.split(',')[1], 'base64'));
+        console.log('[visor:lut]', t, lut.t, decodeURIComponent(lut.src));
+      }
+    }
+    let img = await win.webContents.capturePage(r, { stayHidden: true });
+    // `ancho`: guardar más pequeño (menos disco en las pasadas largas).
+    if (tr.ancho && img.getSize().width > tr.ancho) img = img.resize({ width: tr.ancho, quality: 'best' });
+    const nombre = path.join(tr.carpeta, `v${t.toFixed(2).padStart(7, '0')}.png`);
+    fs.writeFileSync(nombre, img.toPNG());
+    console.log(`[visor] ${t.toFixed(2)} s ${falta ? '(sin terminar: ' + falta + ')' : ''} ${r.width}x${r.height} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  }
+  win.destroy();
+}
+
 app.whenReady().then(async () => {
+  if (process.env.AIFY_FILM_VISOR) {
+    app.dock?.hide();
+    servidor = await arrancarServidor();
+    try {
+      await capturarVisor(process.env.AIFY_FILM_VISOR);
+      pararCodificaciones();
+      app.exit(0);
+    } catch (e) {
+      console.error('[visor]', e?.stack || e);
+      pararCodificaciones();
+      app.exit(1);
+    }
+    return;
+  }
   if (process.env.AIFY_FILM_EXPORTAR) {
     app.dock?.hide();
     servidor = await arrancarServidor();
     try {
       await exportarSinVentana(process.env.AIFY_FILM_EXPORTAR);
+      pararCodificaciones();
       app.exit(0);
     } catch (e) {
       console.error('[sin ventana]', e?.stack || e);
+      pararCodificaciones();
       app.exit(1);
     }
     return;
@@ -1205,7 +1342,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.env.AIFY_FILM_EXPORTAR) return; // las ventanas invisibles de la captura se cierran solas
+  if (process.env.AIFY_FILM_EXPORTAR || process.env.AIFY_FILM_VISOR) return; // las ventanas invisibles de la captura se cierran solas
   if (exportActual) exportActual.cancelar();
   app.quit();
 });
