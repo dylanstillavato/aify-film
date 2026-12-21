@@ -7,6 +7,7 @@ import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarC
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
 import { EditorAudioFx, EditorTrato } from './EditorDocumental';
+import { EditorFundido } from './EditorFundido';
 import { EditorEstilo } from './PanelPlantilla';
 import { editarEstiloClip, escalarTexto, estiloATodos } from '../acciones';
 import { useEffect, useState } from 'react';
@@ -116,6 +117,7 @@ export function Inspector() {
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && <Velocidad clip={clip} video />}
             <EditorTrato clip={clip} ed={ed} />
+            <EditorFundido clip={clip} />
             <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
           </>
         )}

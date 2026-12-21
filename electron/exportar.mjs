@@ -19,6 +19,7 @@ import { filtrosCamara } from '../shared/efectos.mjs';
 import { BLANCO_SILUETA, FOTOGRAMAS_SILUETA, comandosPasoBajo, expresionCurva, expresionesSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO } from '../shared/documental.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
 import { anclasLocales, libre, matrizLibre, parametrosMedio, puntosPerspectiva, rectVisible, zonaVisible } from '../shared/transformar.mjs';
+import { piezasPista } from '../shared/transiciones.mjs';
 import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente, valorEn } from '../shared/modelo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
@@ -351,9 +352,13 @@ export function construirGrafo(proyecto, op = {}) {
   let k = 0;
   if (!op.soloAudio) pistasVideoAbajoArriba(proyecto).forEach((pista) => {
     if (pista.oculta) return;
-    const clips = proyecto.clips
-      .filter((c) => c.pista === pista.id && medio(c) && medio(c).tipo !== 'audio' && fin(c) > A + 0.5 / fps && c.start < B - 0.5 / fps)
-      .sort((a, b) => a.start - b.start);
+    // Los fundidos se resuelven con los clips de la pista enteros (el vecino puede caer fuera del
+    // trozo) y luego se queda lo que cae dentro.
+    const clips = piezasPista(
+      proyecto.clips.filter((c) => c.pista === pista.id && medio(c) && medio(c).tipo !== 'audio'),
+      proyecto.medios,
+      fps,
+    ).filter((c) => fin(c) > A + 0.5 / fps && c.start < B - 0.5 / fps);
     if (!clips.length) return;
     // La pista de abajo es opaca (negro); las de encima, transparentes donde no hay clip.
     const base = capas.length === 0;
@@ -374,23 +379,29 @@ export function construirGrafo(proyecto, op = {}) {
       tf = hasta;
     };
     const par = (x) => Math.round(x / 2) * 2;
-    for (const c0 of clips) {
+    // Una pieza de la pista (un clip, o un lado de un fundido encadenado) en los fotogramas
+    // [fIni, fFin) del montaje: devuelve su etiqueta, o null si no se ve nada.
+    const pieza = (c0, fIni, fFin) => {
       // En un trozo, el clip se corta a lo que cae dentro. Los normales se piden ya cortados al
-      // bruto; los de rampa o keyframes (dependen del segundo del clip) se montan enteros y se
-      // recortan después (`tras`).
+      // bruto; los de rampa, keyframes o fundidos (dependen del fotograma del clip) se montan
+      // enteros y se recortan después (`tras`).
       const f0 = fr(c0.start);
       const entero = Math.max(1, fr(fin(c0)) - f0);
-      const fIni = Math.max(f0, tf);
-      const fFin = Math.min(fr(fin(c0)), fr(B));
       const N = fFin - fIni;
-      if (N <= 0) continue;
       const corteF = fIni - f0;
+      // Fundidos con negro y primer fotograma congelado (shared/transiciones.mjs), contados desde
+      // el primer fotograma del clip, después del color (como el brillo de la vista previa).
+      const congela = c0._congela ? `tpad=start=${c0._congela}:start_mode=clone` : null;
+      const negro = [
+        c0._entraNegro ? `fade=t=in:s=0:n=${c0._entraNegro}` : null,
+        c0._saleNegro ? `fade=t=out:s=${entero - c0._saleNegro}:n=${c0._saleNegro}` : null,
+      ].filter(Boolean);
       let c = c0;
       let tras = '';
       let finalF = N; // fotogramas que salen de la cadena del clip
       let salto = 0;
       if (corteF > 0 || N < entero) {
-        if (esRampa(c0) || tieneClaves(c0)) {
+        if (esRampa(c0) || tieneClaves(c0) || negro.length || congela) {
           tras = `,trim=start_frame=${corteF}:end_frame=${corteF + N},setpts=PTS-STARTPTS`;
           finalF = entero;
         } else {
@@ -401,7 +412,6 @@ export function construirGrafo(proyecto, op = {}) {
           salto = corteF;
         }
       }
-      hueco(fIni);
       const m = medio(c);
       const look = c.look ? leerLook(c.look) : null;
       const et = `s${k++}`;
@@ -412,8 +422,7 @@ export function construirGrafo(proyecto, op = {}) {
         // Transformación libre: la misma matriz que la vista previa, con perspective.
         const geo = geometriaLibre(c, m, { W, H, fps });
         if (!geo) {
-          hueco(fFin);
-          continue;
+          return null;
         }
         const ent = entrada(c, true);
         const i = typeof ent === 'number' ? ent : ent.i;
@@ -421,16 +430,14 @@ export function construirGrafo(proyecto, op = {}) {
         const [sc, bg] = [`lc${k++}`, `lb${k++}`];
         filtros.push(
           `[${i}:v]` +
-            [pre, remapeoVelocidad(c), `fps=${fps}`, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...filtrosGiro(c), ...geo, 'format=yuva420p']
+            [pre, remapeoVelocidad(c), `fps=${fps}`, congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, 'format=yuva420p']
               .filter(Boolean)
               .join(',') +
             `[${sc}]`,
         );
         filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
         filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,${trato(c)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
-        segs.push(et);
-        tf = fFin;
-        continue;
+        return et;
       }
       const cubrir = Math.max(W / g.ancho, H / g.alto) * (c.escala ?? 1);
       const sw = Math.max(2, par(g.ancho * cubrir));
@@ -443,8 +450,7 @@ export function construirGrafo(proyecto, op = {}) {
       const ch = Math.min(sh - cy, H - Math.max(0, py));
       if (cw < 2 || ch < 2) {
         // Clip fuera del lienzo: no se ve nada.
-        hueco(fFin);
-        continue;
+        return null;
       }
       const ent = entrada(c, true);
       const i = typeof ent === 'number' ? ent : ent.i;
@@ -473,7 +479,7 @@ export function construirGrafo(proyecto, op = {}) {
           const B = `(${A}+${H}/(${e}))`;
           filtros.push(
             `[${i}:v]` +
-              [pre, remapeo, `fps=${fps}`, look, ...filtrosColor(c.color), ...filtrosGiro(c),
+              [pre, remapeo, `fps=${fps}`, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
                 `scale=${Sw}:${Sh}:flags=bicubic`,
                 `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame`,
                 `scale=${W}:${H}:flags=bicubic`,
@@ -484,13 +490,11 @@ export function construirGrafo(proyecto, op = {}) {
           filtros.push(
             `[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`,
           );
-          segs.push(et);
-          tf = fFin;
-          continue;
+          return et;
         }
         filtros.push(
           `[${i}:v]` +
-            [pre, remapeo, `fps=${fps}`, look, ...filtrosColor(c.color), ...filtrosGiro(c),
+            [pre, remapeo, `fps=${fps}`, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
               `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
               `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
         );
@@ -498,17 +502,17 @@ export function construirGrafo(proyecto, op = {}) {
         filtros.push(
           `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,${trato(c)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`,
         );
-        segs.push(et);
-        tf = fFin;
-        continue;
+        return et;
       }
       const cadena = [
         pre,
         remapeo,
         `fps=${fps}`,
+        congela,
         salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null,
         look,
         ...filtrosColor(c.color),
+        ...negro,
         ...filtrosGiro(c),
         // Recortar en el bruto lo que se verá y escalar solo eso (un b-roll con zoom no pasa por 4K).
         `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
@@ -522,8 +526,39 @@ export function construirGrafo(proyecto, op = {}) {
         'setpts=PTS-STARTPTS',
       ].filter(Boolean).join(',') + tras;
       filtros.push(`[${i}:v]${cadena}[${et}]`);
-      segs.push(et);
-      tf = fFin;
+      return et;
+    };
+    // Encadenado: los dos lados enteros (A siguiendo, B empezando antes), xfade lineal y el trozo.
+    const encadenado = (x, fIni, fFin) => {
+      const f0 = fr(x.start);
+      const ff = fr(fin(x));
+      const ea = pieza(x.fundido.a, f0, ff);
+      const eb = pieza(x.fundido.b, f0, ff);
+      if (!ea && !eb) return null;
+      const lado = (e) => {
+        if (e) return e;
+        const v = `fv${k++}`;
+        filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((ff - f0 - 0.5) / fps)},format=${pix},setsar=1[${v}]`);
+        return v;
+      };
+      const [a, b, et] = [`xa${k++}`, `xb${k++}`, `x${k++}`];
+      filtros.push(`[${lado(ea)}]format=${pix},settb=1/${fps},setpts=N[${a}]`);
+      filtros.push(`[${lado(eb)}]format=${pix},settb=1/${fps},setpts=N[${b}]`);
+      filtros.push(
+        `[${a}][${b}]xfade=transition=fade:duration=${n((ff - f0) / fps)}:offset=0,trim=start_frame=${fIni - f0}:end_frame=${fFin - f0},setpts=PTS-STARTPTS[${et}]`,
+      );
+      return et;
+    };
+    for (const c0 of clips) {
+      const fIni = Math.max(fr(c0.start), tf);
+      const fFin = Math.min(fr(fin(c0)), fr(B));
+      if (fFin - fIni <= 0) continue;
+      hueco(fIni);
+      const et = c0.fundido ? encadenado(c0, fIni, fFin) : pieza(c0, fIni, fFin);
+      if (et) {
+        segs.push(et);
+        tf = fFin;
+      } else hueco(fFin);
     }
     hueco(fr(B));
     const tira = `t${k++}`;

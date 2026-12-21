@@ -68,6 +68,14 @@ export interface Clip {
   seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
   trato?: Trato; // tratamiento después del encuadre: viñeta, B/N, rojo, oscuro, aberración cromática (shared/documental.mjs)
   audio?: AudioFx; // filtros de audio del clip: paso bajo con barrido, paso alto, medio/lados, canales, al revés
+  transicion?: { entra?: Fundido; sale?: Fundido }; // vídeo: fundido en el corte con el clip de antes (o desde negro) y a negro al final (shared/transiciones.mjs)
+}
+
+/** Fundido de vídeo: encadenado (A se disuelve en B) o a negro; `dur` en s (0,2-2). */
+export interface Fundido {
+  tipo: 'encadenado' | 'negro';
+  dur: number;
+  audio?: boolean; // también la voz enlazada (fundido corto en el corte)
 }
 
 /** Tratamiento de un clip de vídeo después del encuadre (en este orden). */

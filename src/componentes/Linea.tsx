@@ -2,6 +2,7 @@ import { TIPOS_GRAFICO } from './Graficos';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
+import { ponerFundido } from '../acciones';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
@@ -666,11 +667,38 @@ const ClipVista = memo(function ClipVista(props: {
       </div>
       {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       {c.claves && <RombosClaves c={c} zoom={zoom} />}
+      {tipo === 'video' && c.transicion?.entra && <MarcaFundido c={c} lado="entra" />}
+      {tipo === 'video' && c.transicion?.sale && <MarcaFundido c={c} lado="sale" />}
       <div className="asa asa-izq" />
       <div className="asa asa-der" />
     </div>
   );
 });
+
+/** Marca de un fundido de vídeo en el borde del clip (en el corte); la × lo quita (un ⌘Z). */
+function MarcaFundido({ c, lado }: { c: Clip; lado: 'entra' | 'sale' }) {
+  const f = c.transicion![lado]!;
+  const nombre = f.tipo === 'negro' ? 'Fundido a negro' : 'Fundido encadenado';
+  return (
+    <div
+      className={`marca-fundido marca-fundido-${lado}${f.tipo === 'negro' ? ' negro' : ''}`}
+      title={`${nombre} · ${String(f.dur).replace('.', ',')} s${f.audio ? ' · con la voz' : ''}\nSe cambia en el Inspector`}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <span className="marca-fundido-icono" />
+      <button
+        className="marca-fundido-quitar"
+        title="Quitar el fundido"
+        onClick={(e) => {
+          e.stopPropagation();
+          ponerFundido(c.id, lado, null);
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
 
 /**
  * Fundidos de un clip de audio: la rampa dibujada sobre la onda y dos tiradores en las esquinas

@@ -2,7 +2,8 @@ import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, esConstante, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
-import type { PropAnimable, ColorManual, Velocidad } from './tipos';
+import type { PropAnimable, ColorManual, Velocidad, Fundido } from './tipos';
+import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
 import { COLOR_NEUTRO } from '../shared/modelo.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
@@ -2095,4 +2096,85 @@ export function pegarClips() {
     {},
   );
   if (nuevosIds.length) ajustar({ seleccion: nuevosIds });
+}
+
+// ── Fundidos de vídeo (shared/transiciones.mjs) ─────────────────
+type LadoFundido = 'entra' | 'sale';
+
+/**
+ * Dónde se guarda el fundido de un borde del clip: el del principio va en el propio clip (corte con
+ * el de antes, o desde negro si no hay); el del final, en el clip pegado de después si lo hay (es el
+ * mismo corte) o en el propio clip (a negro).
+ */
+export function bordeFundido(p: Proyecto, c: Clip, lado: LadoFundido): { clip: Clip; lado: LadoFundido; vecino: Clip | null } {
+  const pista = p.clips.filter((x) => x.pista === c.pista);
+  if (lado === 'entra') return { clip: c, lado: 'entra', vecino: clipAntes(pista, c, p.fps) };
+  const sig = clipDespues(pista, c, p.fps);
+  return sig ? { clip: sig, lado: 'entra', vecino: c } : { clip: c, lado: 'sale', vecino: null };
+}
+
+/** Pone, cambia o quita (f = null) el fundido de un borde del clip. Un solo paso de deshacer. */
+export function ponerFundido(id: string, lado: LadoFundido, f: Fundido | null) {
+  cambiar((p) => {
+    const c = p.clips.find((x) => x.id === id);
+    if (!c || tipoPista(p, c) !== 'video' || !pistaLibre(p, c)) return p;
+    const b = bordeFundido(p, c, lado);
+    const antes = b.clip.transicion?.[b.lado];
+    const nuevo = f ? { tipo: f.tipo, dur: durFundido(f), ...(f.audio ? { audio: true } : {}) } : undefined;
+    let clips = p.clips.map((x) => {
+      if (x.id !== b.clip.id) return x;
+      const t = { ...x.transicion, [b.lado]: nuevo };
+      if (!t.entra) delete t.entra;
+      if (!t.sale) delete t.sale;
+      const { transicion: _t, ...resto } = x;
+      return Object.keys(t).length ? { ...x, transicion: t } : resto;
+    });
+    // La voz enlazada: en un corte, un fundido corto a cada lado; en un borde, lo que dura el de vídeo.
+    const voces = (v: Clip | null) => (v ? [...enlazados(clips, new Set([v.id]))].filter((i) => i !== v.id) : []);
+    const ladoSale = b.vecino ?? (b.lado === 'sale' ? b.clip : null);
+    const ladoEntra = b.lado === 'entra' ? b.clip : null;
+    const fijar = (ids: string[], campo: 'fundidoEntra' | 'fundidoSale', quitar: number | null, poner: number | null) => {
+      clips = clips.map((x) => {
+        if (!ids.includes(x.id) || tipoPista(p, x) !== 'audio') return x;
+        let v = x[campo];
+        if (quitar !== null && v !== undefined && Math.abs(v - quitar) < 1e-6) v = undefined;
+        if (poner !== null) v = Math.min(poner, x.dur);
+        return { ...x, [campo]: v };
+      });
+    };
+    const dVoz = (g: Fundido | undefined) => (b.vecino ? FUNDIDO_VOZ : durFundido(g));
+    const quitar = antes?.audio ? dVoz(antes) : null;
+    const poner = nuevo?.audio ? dVoz(nuevo) : null;
+    if (quitar !== null || poner !== null) {
+      fijar(voces(ladoSale), 'fundidoSale', quitar, poner);
+      fijar(voces(ladoEntra), 'fundidoEntra', quitar, poner);
+    }
+    return { ...p, clips };
+  });
+}
+
+/**
+ * «Fundido» desde Efectos: en el clip de vídeo elegido (su principio si tiene uno pegado delante; si
+ * no, su final si tiene uno detrás; si no, desde negro) o, sin nada elegido, en el corte de vídeo
+ * más cercano al cabezal (a menos de 1 s). Devuelve false si no hay dónde ponerlo.
+ */
+export function ponerFundidoAqui(tipo: Fundido['tipo']): boolean {
+  const p = proy();
+  const f: Fundido = { tipo, dur: FUNDIDO_DEF, audio: true };
+  const elegido = p.clips.find((c) => est().seleccion.includes(c.id) && tipoPista(p, c) === 'video');
+  if (elegido) {
+    const pista = p.clips.filter((x) => x.pista === elegido.pista);
+    const lado: LadoFundido = clipAntes(pista, elegido, p.fps) ? 'entra' : clipDespues(pista, elegido, p.fps) ? 'sale' : 'entra';
+    ponerFundido(elegido.id, lado, f);
+    return true;
+  }
+  const t = reloj.get().t;
+  let mejor: Clip | null = null;
+  for (const c of p.clips) {
+    if (tipoPista(p, c) !== 'video' || !clipAntes(p.clips.filter((x) => x.pista === c.pista), c, p.fps)) continue;
+    if (Math.abs(c.start - t) < 1 && (!mejor || Math.abs(c.start - t) < Math.abs(mejor.start - t))) mejor = c;
+  }
+  if (!mejor) return false;
+  ponerFundido(mejor.id, 'entra', f);
+  return true;
 }
