@@ -49,7 +49,8 @@ export function SoloTextos() {
             new Promise<void>((ok) => {
               const fin = setTimeout(ok, 3000);
               const listo = () => (clearTimeout(fin), ok());
-              if (el instanceof HTMLImageElement) return el.complete ? listo() : el.addEventListener('load', listo, { once: true });
+              // Cargada no basta: hasta que no está descodificada, el primer fotograma sale sin ella.
+              if (el instanceof HTMLImageElement) return void el.decode().then(listo, listo);
               const ir = () => {
                 const obj = Number(el.dataset.t || 0) % (el.duration || 1e9);
                 if (Math.abs(el.currentTime - obj) < 0.01 && el.readyState >= 2) return listo();

@@ -41,7 +41,7 @@ function mediosDe(g: Grafico): MedioEfecto[] {
 
 const sinNada = () => () => {};
 const vacio = () => ({}) as Record<string, { urlProxy?: string }>;
-function useUrl(id: string) {
+export function useUrl(id: string) {
   const ms = useSyncExternalStore(medios.suscribir, medios.get) || vacio();
   return ms[id]?.urlProxy || (window as any).__urlsMedios?.[id] || '';
 }
