@@ -8,6 +8,7 @@ import { Exportar } from './componentes/Exportar';
 import { Icono } from './componentes/Iconos';
 import { Inspector } from './componentes/Inspector';
 import { useIAAutomatica } from './componentes/PanelIA';
+import { PanelChat } from './componentes/PanelChat';
 import { PanelPlantilla } from './componentes/PanelPlantilla';
 import { PanelSonidos } from './componentes/PanelSonidos';
 import { PanelColor } from './componentes/PanelColor';
@@ -27,7 +28,7 @@ export function App() {
   const [exportar, setExportar] = useState(false);
   const [altoLinea, setAltoLinea] = useState(360);
   const exportarRef = useRef(setExportar);
-  const [derecha, setDerecha] = useState<'clip' | 'texto' | 'ia' | 'plantilla'>('clip');
+  const [derecha, setDerecha] = useState<'clip' | 'texto' | 'ia' | 'plantilla' | 'chat'>('clip');
   // Un texto seleccionado se edita en «Texto»; un vídeo, imagen o audio en «Clip».
   const tipoSel = useEstado((e) => {
     const c = e.proyecto.clips.find((x) => x.id === e.seleccion[0]);
@@ -230,8 +231,10 @@ export function App() {
         </div>
         <Visor />
         <div className="columna">
-          <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['plantilla', 'Plantilla']]} />
-          {derecha === 'clip' || (derecha === 'texto' && tipoSel === 'texto') ? (
+          <Pestanas valor={derecha} cambiar={setDerecha} opciones={[['clip', 'Clip'], ['texto', 'Texto'], ['plantilla', 'Plantilla'], ['chat', 'Chat']]} />
+          {derecha === 'chat' ? (
+            <PanelChat />
+          ) : derecha === 'clip' || (derecha === 'texto' && tipoSel === 'texto') ? (
             <Inspector />
           ) : (
             <div className="panel panel-scroll">{derecha === 'texto' ? <PanelTexto /> : <PanelPlantilla />}</div>

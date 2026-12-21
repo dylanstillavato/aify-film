@@ -247,6 +247,8 @@ declare global {
       descargarSonido(op: { url: string; desde?: number; hasta?: number; nombre?: string }): Promise<{ ruta: string; url: string; nombre: string }>;
       urlFuente(ruta: string | null): Promise<string | null>;
       proponer(prompt: string): Promise<any>;
+      chatEdicion(prompt: string): Promise<any>;
+      chatCancelar(): Promise<void>;
       iaDisponible(): Promise<boolean>;
       genEstado(): Promise<EstadoGen>;
       genCoste(op: PedidoGen): Promise<number | null>;
