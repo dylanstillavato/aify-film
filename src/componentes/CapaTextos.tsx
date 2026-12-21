@@ -1,5 +1,6 @@
 import { GraficoEnPantalla } from './Graficos';
 import { efectoPersona } from './Efectos';
+import { esRotuloDocumental } from './Documental';
 import { emojiNegativo } from './Objetos';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
@@ -175,7 +176,8 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
         if (!el) return null;
         // Transformación libre (giro, estirado, perspectiva, recorte) sobre el recuadro guardado del
         // texto: la misma matriz en el visor y en la captura de la exportación.
-        const css = libre(c) && c.cajaTexto ? cssTexto(c, FORMATOS[proyecto.formato].w, FORMATOS[proyecto.formato].h, ancho / FORMATOS[proyecto.formato].w) : null;
+        // Los rótulos documentales giran y escalan ellos mismos (sobre lo pintado): aquí solo el sitio.
+        const css = libre(c) && c.cajaTexto && !esRotuloDocumental(c.grafico) ? cssTexto(c, FORMATOS[proyecto.formato].w, FORMATOS[proyecto.formato].h, ancho / FORMATOS[proyecto.formato].w) : null;
         return (
           <div
             key={p.id}

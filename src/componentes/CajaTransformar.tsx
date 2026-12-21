@@ -31,6 +31,7 @@ import {
 } from '../../shared/transformar.mjs';
 import { almacen, cambiar, cambiarSinPaso, crearAlmacen, marcarPaso, reloj, useEstado } from '../estado';
 import { esEfecto } from './Efectos';
+import { esRotuloDocumental } from './Documental';
 import type { Clip, Proyecto } from '../tipos';
 
 type Caja = { x: number; y: number; w: number; h: number };
@@ -57,7 +58,7 @@ export function tipoTransformable(p: Proyecto, c: Clip | undefined): Tipo | null
   if (!pista || pista.oculta) return null;
   if (pista.tipo === 'video') return ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) ? 'medio' : null;
   if (pista.tipo === 'texto') {
-    if (c.grafico) return esEfecto(c.grafico) ? null : 'texto';
+    if (c.grafico) return esEfecto(c.grafico) && !esRotuloDocumental(c.grafico) ? null : 'texto';
     return c.texto ? 'texto' : null;
   }
   return null;
@@ -98,7 +99,7 @@ export function medirTexto(id: string, c: Clip): Caja | null {
         const r = document.createRange();
         r.selectNodeContents(n);
         sumar(r.getBoundingClientRect());
-      } else if (!(n as Element).firstElementChild && !(n as Element).textContent?.trim()) sumar((n as Element).getBoundingClientRect());
+      } else if (!(n as Element).firstElementChild && !(n as Element).textContent?.trim() && !(n as Element).hasAttribute('data-sin-medida')) sumar((n as Element).getBoundingClientRect());
     }
   }
   if (!Number.isFinite(x0)) return null;
@@ -118,7 +119,8 @@ function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | 
     return { tipo, c: ahora, p: pm, M: matrizLibre(pm), rect: rectVisible(ahora) };
   }
   if (tipo === 'texto') {
-    const caja = c.cajaTexto ?? medida;
+    // Los rótulos documentales se miden en cada fotograma (los de la cabeza la siguen).
+    const caja = (vivoRotulo(c) ? medida : null) ?? c.cajaTexto ?? medida;
     if (!caja) return null;
     const pt = parametrosTexto({ ...c, cajaTexto: caja }, W, H)!;
     return { tipo, c, p: pt, M: matrizLibre(pt), rect: rectVisible(c), caja };
@@ -210,9 +212,12 @@ export function cancelarTransformar() {
   aceptarTransformar();
 }
 
+/** Rótulo de «Vlog documental»: su recuadro se mide siempre en el visor (gira y escala sobre lo pintado). */
+const vivoRotulo = (c: Clip) => esRotuloDocumental(c.grafico);
+
 /** Para un texto o gráfico, el recuadro con el que se transforma (se mide la primera vez). */
 export function conCaja(c: Clip): Clip {
-  if (c.cajaTexto || tipoTransformable(almacen.get().proyecto, c) !== 'texto') return c;
+  if ((c.cajaTexto && !vivoRotulo(c)) || tipoTransformable(almacen.get().proyecto, c) !== 'texto') return c;
   const caja = medirTexto(c.id, c);
   return caja ? { ...c, cajaTexto: redondearCaja(caja) } : c;
 }
@@ -272,7 +277,7 @@ export function CajaTransformar() {
 
   // Texto sin recuadro guardado: se mide lo que se ve (después de pintarse).
   useEffect(() => {
-    if (!clip || tipo !== 'texto' || clip.cajaTexto) return setMedida(null);
+    if (!clip || tipo !== 'texto' || (clip.cajaTexto && !vivoRotulo(clip))) return setMedida(null);
     let vivo = true;
     const id = requestAnimationFrame(() => {
       if (!vivo) return;
@@ -731,7 +736,7 @@ function CajaGrupo({ t }: { t: number }) {
       let cambio = false;
       for (const sid of seleccion) {
         const c = p.clips.find((x) => x.id === sid);
-        if (!c || c.cajaTexto || tipoTransformable(p, c) !== 'texto') continue;
+        if (!c || (c.cajaTexto && !vivoRotulo(c)) || tipoTransformable(p, c) !== 'texto') continue;
         const k = t >= c.start - 1e-4 && t < fin(c) - 1e-4 ? medirTexto(c.id, c) : null;
         nuevas[sid] = k;
         const m = medidas[sid];

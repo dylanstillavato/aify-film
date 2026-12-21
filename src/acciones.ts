@@ -3,7 +3,8 @@ import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, pon
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
-import type { PropAnimable, ColorManual, Velocidad, Fundido } from './tipos';
+import type { PropAnimable, ColorManual, Velocidad, Fundido, Trato } from './tipos';
+import { moverTiemposGrafico } from '../shared/parametros-documental.mjs';
 import { lookEnDirecto } from './lutVivo';
 import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
 import { COLOR_NEUTRO } from '../shared/modelo.mjs';
@@ -1184,7 +1185,7 @@ export function seleccionarMismoBruto() {
 }
 
 /** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
-const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'volumen', 'fundidoEntra', 'fundidoSale'] as const;
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'color', 'trato', 'volumen', 'fundidoEntra', 'fundidoSale'] as const;
 let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
 export function copiarAjustes() {
   const p = proy();
@@ -1388,6 +1389,8 @@ export function bordesSubtitulo(id: string, start: number, end: number) {
     if (e - s < min) e = s + min;
     // Tiempos de palabra relativos al principio: se conservan en tiempo absoluto.
     const retiempo = (x: Clip, nuevoStart: number, nuevaDur: number): Clip => {
+      // Subtítulos de detrás de la cabeza: sus palabras (en grafico.datos) también se quedan donde se dicen.
+      if (x.grafico) return { ...x, start: nuevoStart, dur: nuevaDur, grafico: moverTiemposGrafico(x.grafico, x.start - nuevoStart, nuevaDur) };
       const ws = tiemposDePalabras(x) as { s: number }[];
       return { ...x, start: nuevoStart, dur: nuevaDur, tiempos: ws.map((w) => Math.max(0, Math.min(nuevaDur - 0.05, x.start + w.s - nuevoStart))) };
     };
@@ -2014,8 +2017,53 @@ export function ponerColor(cambios: Partial<ColorManual> | null) {
   editarSeleccion((c) => ({ color: cambios ? { ...COLOR_NEUTRO, ...(c.color || {}), ...cambios } : undefined }), 'video');
 }
 
+/** Trato de cine (viñeta, B/N, rojo, oscuro, cromático) en todos los clips de vídeo seleccionados, un paso de deshacer. */
+export function ponerTrato(cambios: Partial<Trato> | null) {
+  editarSeleccion((c) => {
+    if (!cambios) return { trato: undefined };
+    const t: Trato = { ...(c.trato || {}), ...cambios };
+    for (const k of Object.keys(t) as (keyof Trato)[]) if (t[k] === undefined || t[k] === false) delete t[k];
+    return { trato: Object.keys(t).length ? t : undefined };
+  }, 'video');
+}
+
+/** Color, look y (si se pide) trato de un clip en los demás clips de vídeo de su pista. */
+export function colorAPista(id: string, conTrato: boolean) {
+  const p = proy();
+  const o = p.clips.find((c) => c.id === id);
+  if (!o) return 0;
+  let n = 0;
+  cambiar((q) => ({
+    ...q,
+    clips: q.clips.map((c) => {
+      const m = q.medios[c.medio];
+      if (c.pista !== o.pista || !m || (m.tipo !== 'video' && m.tipo !== 'imagen')) return c;
+      n++;
+      return { ...c, color: o.color ? { ...o.color } : undefined, ...(m.tipo === 'video' ? { look: o.look } : {}), ...(conTrato ? { trato: o.trato ? JSON.parse(JSON.stringify(o.trato)) : undefined } : {}) };
+    }),
+  }));
+  if (o.look) pedirProxiesDeColor(proy());
+  return n;
+}
+
+let colorCopiado: Pick<Clip, 'color' | 'look' | 'trato'> | null = null;
+/** Copia el color, el look y el trato de cine del clip (para pegarlo en otros). */
+export function copiarColor(id: string) {
+  const c = proy().clips.find((x) => x.id === id);
+  if (c) colorCopiado = JSON.parse(JSON.stringify({ color: c.color, look: c.look, trato: c.trato }));
+  return !!c;
+}
+export const hayColorCopiado = () => !!colorCopiado;
+/** Pega lo copiado en todos los clips de vídeo seleccionados (un paso de deshacer). */
+export function pegarColor() {
+  if (!colorCopiado) return;
+  const v = colorCopiado;
+  editarSeleccion((c) => ({ color: v.color ? { ...v.color } : undefined, trato: v.trato ? JSON.parse(JSON.stringify(v.trato)) : undefined, ...(proy().medios[c.medio]?.tipo === 'video' ? { look: v.look } : {}) }), 'video');
+  if (v.look) pedirProxiesDeColor(proy());
+}
+
 /** Copia el color manual (y el look) del clip a todos los clips de vídeo e imagen del montaje. */
-export function colorATodo(id: string) {
+export function colorATodo(id: string, conTrato = false) {
   const p = proy();
   const o = p.clips.find((c) => c.id === id);
   if (!o) return 0;
@@ -2026,7 +2074,7 @@ export function colorATodo(id: string) {
       const m = q.medios[c.medio];
       if (!m || (m.tipo !== 'video' && m.tipo !== 'imagen') || tipoPista(q, c) !== 'video' || !pistaLibre(q, c)) return c;
       n++;
-      return { ...c, color: o.color ? { ...o.color } : undefined, ...(m.tipo === 'video' ? { look: o.look } : {}) };
+      return { ...c, color: o.color ? { ...o.color } : undefined, ...(m.tipo === 'video' ? { look: o.look } : {}), ...(conTrato ? { trato: o.trato ? JSON.parse(JSON.stringify(o.trato)) : undefined } : {}) };
     }),
   }));
   if (o.look) pedirProxiesDeColor(proy());

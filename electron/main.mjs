@@ -1157,7 +1157,9 @@ async function exportarSinVentana(rutaTrabajo) {
   // los mismos trozos de 5 s que la exportación de la app (proyectoVentana + capas + exportarTrozo),
   // el audio de los clips que suenan en el tramo y la unión sin recodificar.
   const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
-  const proyecto = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
+  const leido = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
+  // Un autoguardado ({ proyecto, ruta, guardado }) también vale.
+  const proyecto = leido.proyecto && !leido.clips ? leido.proyecto : leido;
   const fps = proyecto.fps;
   const a = tr.desde ?? 0;
   const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);
@@ -1205,7 +1207,9 @@ async function exportarSinVentana(rutaTrabajo) {
 // vídeos colocados) y guarda lo que se ve en el lienzo como carpeta/v<segundo>.png.
 async function capturarVisor(rutaTrabajo) {
   const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
-  const json = fs.readFileSync(tr.proyecto, 'utf8');
+  const leido = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
+  // Un autoguardado ({ proyecto, ruta, guardado }) también vale.
+  const json = JSON.stringify(leido.proyecto && !leido.clips ? leido.proyecto : leido);
   fs.mkdirSync(tr.carpeta, { recursive: true });
   const win = new BrowserWindow({
     width: tr.anchoVentana || 2300,

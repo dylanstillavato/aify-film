@@ -1,4 +1,4 @@
-// Inspector: trato de cine del plano (viñeta, B/N, rojo, oscuro, cromático) y filtros de sonido del
+// Trato de cine del plano (viñeta, B/N, rojo, oscuro, cromático; en la pestaña Color) y filtros de sonido del
 // clip (paso alto, paso bajo con barrido, medio/lados, canales, al revés). Cada cambio, un paso de
 // deshacer. Lo mismo se ve en la vista previa y sale en la exportación.
 import type { AudioFx, Clip, Trato } from '../tipos';
@@ -7,37 +7,59 @@ import { SIN_FILTRO } from '../../shared/documental.mjs';
 type Ed = (c: Partial<Clip>) => void;
 const limpio = <T extends object>(o: T) => (Object.values(o).some((v) => v !== undefined && v !== false) ? o : undefined);
 
-export function EditorTrato({ clip, ed }: { clip: Clip; ed: Ed }) {
-  const t: Trato = clip.trato || {};
-  const poner = (c: Partial<Trato>) => ed({ trato: limpio({ ...t, ...c }) as Trato | undefined });
+/**
+ * Trato de cine del plano (pestaña Color): viñeta con su cantidad, blanco y negro con contraste y
+ * brillo, luz roja, oscurecer y aberración cromática. `poner` lo lleva a todos los seleccionados.
+ */
+export function EditorTrato({ t, poner }: { t: Trato; poner: (c: Partial<Trato> | null) => void }) {
+  const grados = (v: number) => `${Math.round((v * 180) / Math.PI)}°`;
+  const bn = t.bn;
   return (
     <>
       <h4>Trato de cine</h4>
       <label className="casilla">
-        <input type="checkbox" checked={!!t.vineta} onChange={(e) => poner({ vineta: e.target.checked ? Math.PI / 5 : undefined })} /> Viñeta (π/5)
+        <input type="checkbox" checked={!!t.vineta} onChange={(e) => poner({ vineta: e.target.checked ? Math.PI / 5 : undefined, vinetaPegada: e.target.checked ? t.vinetaPegada : undefined })} /> Viñeta
       </label>
-      <label className="casilla">
-        <input type="checkbox" checked={!!t.bn} onChange={(e) => poner({ bn: e.target.checked ? { modo: 'luma', contraste: 1.12, brillo: -4 } : undefined })} /> Blanco y negro
-      </label>
-      {t.bn && (
-        <label className="campo">
-          <span>Contraste</span>
-          <input type="range" min={0.8} max={1.5} step={0.01} value={t.bn.contraste} onChange={(e) => poner({ bn: { ...t.bn!, contraste: Number(e.target.value) } })} />
-          <span className="valor">{t.bn.contraste.toFixed(2)}</span>
+      {!!t.vineta && (
+        <label className="campo" title="Doble clic: la de siempre (36°)">
+          <span>Cantidad</span>
+          <input type="range" min={0.05} max={Math.PI / 2} step={0.01} value={t.vineta} onChange={(e) => poner({ vineta: Number(e.target.value) })} onDoubleClick={() => poner({ vineta: Math.PI / 5 })} />
+          <span className="valor">{grados(t.vineta)}</span>
         </label>
       )}
       <label className="casilla">
-        <input type="checkbox" checked={!!t.rojo} onChange={(e) => poner({ rojo: e.target.checked || undefined })} /> Rojo
+        <input type="checkbox" checked={!!bn} onChange={(e) => poner({ bn: e.target.checked ? { modo: 'luma', contraste: 1.12, brillo: -4 } : undefined })} /> Blanco y negro
       </label>
-      <label className="campo">
-        <span>Oscuro</span>
-        <input type="range" min={0.3} max={1} step={0.01} value={t.oscuro ?? 1} onChange={(e) => poner({ oscuro: Number(e.target.value) < 1 ? Number(e.target.value) : undefined })} onDoubleClick={() => poner({ oscuro: undefined })} />
-        <span className="valor">{t.oscuro ? `${Math.round(t.oscuro * 100)} %` : 'no'}</span>
+      {bn && (
+        <>
+          <label className="campo" title="Doble clic: el de siempre">
+            <span>Contraste</span>
+            <input type="range" min={0.5} max={2} step={0.01} value={bn.contraste} onChange={(e) => poner({ bn: { ...bn, contraste: Number(e.target.value) } })} onDoubleClick={() => poner({ bn: { ...bn, contraste: bn.modo === 'eq' ? 1.15 : 1.12 } })} />
+            <span className="valor">{Math.round(bn.contraste * 100)} %</span>
+          </label>
+          <label className="campo" title="Doble clic: el de siempre">
+            <span>Brillo</span>
+            {bn.modo === 'eq' ? (
+              <input type="range" min={-0.3} max={0.3} step={0.005} value={bn.brillo} onChange={(e) => poner({ bn: { ...bn, brillo: Number(e.target.value) } })} onDoubleClick={() => poner({ bn: { ...bn, brillo: -0.02 } })} />
+            ) : (
+              <input type="range" min={-60} max={60} step={1} value={bn.brillo} onChange={(e) => poner({ bn: { ...bn, brillo: Number(e.target.value) } })} onDoubleClick={() => poner({ bn: { ...bn, brillo: -4 } })} />
+            )}
+            <span className="valor">{bn.modo === 'eq' ? `${bn.brillo > 0 ? '+' : ''}${Math.round(bn.brillo * 255)}` : `${bn.brillo > 0 ? '+' : ''}${bn.brillo}`}</span>
+          </label>
+        </>
+      )}
+      <label className="casilla">
+        <input type="checkbox" checked={!!t.rojo} onChange={(e) => poner({ rojo: e.target.checked || undefined })} /> Luz roja
       </label>
-      <label className="campo">
+      <label className="campo" title="Doble clic: sin oscurecer">
+        <span>Luz</span>
+        <input type="range" min={0.2} max={1} step={0.01} value={t.oscuro ?? 1} onChange={(e) => poner({ oscuro: Number(e.target.value) < 1 ? Number(e.target.value) : undefined })} onDoubleClick={() => poner({ oscuro: undefined })} />
+        <span className="valor">{Math.round((t.oscuro ?? 1) * 100)} %</span>
+      </label>
+      <label className="campo" title="Doble clic: sin separar">
         <span>Cromático</span>
-        <input type="range" min={0} max={30} step={1} value={t.cromatico ?? 0} onChange={(e) => poner({ cromatico: Number(e.target.value) || undefined })} onDoubleClick={() => poner({ cromatico: undefined })} />
-        <span className="valor">{t.cromatico ? `${t.cromatico} px` : 'no'}</span>
+        <input type="range" min={0} max={40} step={1} value={t.cromatico ?? 0} onChange={(e) => poner({ cromatico: Number(e.target.value) || undefined })} onDoubleClick={() => poner({ cromatico: undefined })} />
+        <span className="valor">{t.cromatico ?? 0} px</span>
       </label>
     </>
   );

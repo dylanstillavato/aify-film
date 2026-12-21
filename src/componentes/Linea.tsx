@@ -4,6 +4,7 @@ import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
 import { conTextos, ponerFundido } from '../acciones';
+import { moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
@@ -49,7 +50,8 @@ function aplicar(p: Proyecto, a: Arrastre): Clip[] {
     }
     // Con velocidad, el borde izquierdo cae en el segundo del bruto que se veía ahí (las claves de
     // velocidad van pegadas al bruto, así que lo demás del clip no cambia de sitio).
-    if (a.tipo === 'izq') return { ...c, start: c.start + a.dx, in: fuenteEn(c, a.dx), dur: c.dur - a.dx };
+    // Los subtítulos de la cabeza guardan cuándo entra cada palabra: se quedan donde se dicen.
+    if (a.tipo === 'izq') return { ...c, start: c.start + a.dx, in: fuenteEn(c, a.dx), dur: c.dur - a.dx, ...(c.grafico ? { grafico: moverTiemposGrafico(c.grafico, -a.dx, c.dur - a.dx) } : {}) };
     return { ...c, dur: c.dur + a.dx };
   });
 }

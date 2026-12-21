@@ -6,7 +6,7 @@ import { encuadreEn, extremosRampa, fuenteEn, valorEn, INTENSIDADES, RAMPAS, FOR
 import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarClaves, saltarClave } from '../acciones';
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
-import { EditorAudioFx, EditorTrato } from './EditorDocumental';
+import { EditorAudioFx } from './EditorDocumental';
 import { EditorFundido } from './EditorFundido';
 import { lookEnDirecto } from '../lutVivo';
 import { EditorEstilo } from './PanelPlantilla';
@@ -122,9 +122,8 @@ export function Inspector() {
             <PanelTransformar clip={clip} ids={seleccion} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && <Velocidad clip={clip} video />}
-            <EditorTrato clip={clip} ed={ed} />
             <EditorFundido clip={clip} />
-            <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
+            <p className="ayuda">El color (look, a mano y trato de cine) está en la pestaña Color, a la izquierda.</p>
           </>
         )}
         {pista.tipo === 'audio' && (
