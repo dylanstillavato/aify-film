@@ -7,6 +7,7 @@ import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
 import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
 import { tiempoPalabra, anadirLinea } from '../acciones';
 import type { AnimTexto, Clip, Diseno, EfectoTexto, Entrada, LineaDiseno, Salida } from '../tipos';
+import { SelectorColor } from './SelectorColor';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja'; liquido?: boolean; brillo?: boolean }[] = [
   { n: 'Negativo azul', color: '#1E78FF', negativo: true, tono: 'azul' },
@@ -203,7 +204,7 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
                         {x.n}
                       </button>
                     ))}
-                    <input type="color" value={l.color || '#ffffff'} title="Otro color" onChange={(e) => lineaDe(i, { color: e.target.value, tono: undefined, color2: undefined })} />
+                    <SelectorColor value={l.color || '#ffffff'} title="Otro color" onChange={(hex) => lineaDe(i, { color: hex, tono: undefined, color2: undefined })} />
                   </div>
                   <div className="fila-casillas">
                     <label title="El texto enseña el vídeo invertido (con el tinte del color)">
@@ -497,7 +498,7 @@ export function EditorEfecto({ valor, poner, enTodo, enTodos }: { valor?: Efecto
             {COLORES_EFECTO.map((x) => (
               <button key={x} className={`chip-color${(valor?.color || defecto).toLowerCase() === x.toLowerCase() ? ' activo' : ''}`} style={{ background: x }} title={x} onClick={() => poner({ ...valor!, color: x })} />
             ))}
-            <input type="color" value={valor?.color || defecto} onChange={(e) => poner({ ...valor!, color: e.target.value })} title="Otro color" />
+            <SelectorColor value={valor?.color || defecto} title="Otro color" onChange={(hex) => poner({ ...valor!, color: hex })} />
           </div>
           <label className="campo">
             <span>Fuerza</span>
