@@ -111,7 +111,7 @@ export function Inspector() {
               <span className="tenue mini">{clip.rot ? `${clip.rot}°` : ''}</span>
             </div>
             <Encuadre clip={clip} />
-            {clips.length === 1 && <PanelTransformar clip={clip} />}
+            <PanelTransformar clip={clip} ids={seleccion} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && <Velocidad clip={clip} video />}
             <p className="ayuda">El color (look y a mano) está en la pestaña Color, a la izquierda.</p>
@@ -208,7 +208,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
           </div>
         )}
         </>)}
-        {almacen.get().seleccion.length === 1 && <PanelTransformar clip={clip} />}
+        <PanelTransformar clip={clip} ids={almacen.get().seleccion} />
       </div>
     </div>
   );
