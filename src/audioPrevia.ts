@@ -3,16 +3,34 @@
 // elemento no pasa de 1) y los filtros del clip (shared/documental.mjs): paso alto, paso bajo con
 // barrido (biquads con Q 0,5, 1 y 1, los mismos que la exportación), medio/lados y canales.
 import { Q_PASO_BAJO, SIN_FILTRO, valorCurva } from '../shared/documental.mjs';
+import { vigilarSalida } from '../shared/salidaAudio.mjs';
 import type { Clip } from './tipos';
 
 let ctx: AudioContext | null = null;
+let salida: ReturnType<typeof vigilarSalida> | null = null;
 function contexto() {
-  if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' });
+  if (!ctx) {
+    ctx = new AudioContext({ latencyHint: 'interactive' });
+    salida = vigilarSalida(ctx, typeof navigator === 'undefined' ? undefined : navigator.mediaDevices, (m, e) => (e ? console.warn(`[audio] ${m}:`, e) : console.info(`[audio] ${m}`)));
+  }
   return ctx;
 }
-/** El contexto se queda en pausa hasta que algo suena (política de reproducción automática). */
+/**
+ * El contexto se queda en pausa hasta que algo suena (política de reproducción automática) y
+ * puede quedarse «interrupted» si el sistema le quita la salida: se reanuda en cualquier estado
+ * que no sea «running».
+ */
+let ultimoDespertar = 0;
 export function despertarAudio() {
-  if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+  if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
+  // Se llama en cada fotograma mientras suena: un hueco largo quiere decir que acabas de darle a reproducir.
+  const ahora = performance.now();
+  if (ahora - ultimoDespertar > 500) salida?.comprobar();
+  ultimoDespertar = ahora;
+}
+/** Vuelve a abrir la salida de sonido (shared/salidaAudio.mjs). */
+export function reabrirSalida(motivo: string) {
+  return salida?.reabrir(motivo) ?? Promise.resolve();
 }
 
 const db = (q: number) => 20 * Math.log10(q);
