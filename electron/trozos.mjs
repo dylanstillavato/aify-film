@@ -52,6 +52,11 @@ export function huella(pv, v, { rapido, firma, banderas }) {
   }
   const medios = [...ids].sort().map((id) => {
     const m = pv.medios[id];
+    if (m?.compuesto) {
+      // Clip unido: su clave ya es la huella de su montaje; cuentan además los brutos de dentro.
+      const dentro = Object.entries(m.compuesto.medios || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, x.ruta, x.clave, mtime(x.ruta)]);
+      return [id, m.clave, dentro];
+    }
     return m ? [id, m.ruta, m.clave, m.tipo, m.ancho, m.alto, m.fps, m.rot, mtime(m.ruta)] : [id];
   });
   // Lo que solo afecta al audio no cuenta (subir la música no rehace el vídeo).

@@ -2032,3 +2032,7 @@ html.captura #raiz {
   padding: 0;
   cursor: pointer;
 }
+.aviso-clips {
+  max-width: 360px;
+  cursor: pointer;
+}

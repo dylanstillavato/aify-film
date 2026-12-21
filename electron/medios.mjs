@@ -124,8 +124,17 @@ function ffmpegConProgreso(args, duracion, onProgreso) {
  * (para que los cortes y el arrastre del cabezal vayan rápidos), AAC 48 kHz.
  * Usa el codificador por hardware del Mac y, si falla, libx264.
  */
+// Los clips unidos no tienen archivo: su «proxy» lo pinta la exportación (main.mjs lo enchufa aquí).
+let pintarUnidos = null;
+export const alPintarCompuesto = (fn) => (pintarUnidos = fn);
+
 export async function proxy(medio, onProgreso) {
   const salida = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+  if (medio.compuesto) {
+    if (fs.existsSync(salida)) return salida;
+    if (!pintarUnidos) throw new Error('No se puede preparar el clip unido.');
+    return enCola(1, medio.clave, () => (fs.existsSync(salida) ? salida : pintarUnidos(medio, salida, onProgreso)));
+  }
   if (fs.existsSync(salida)) {
     if (await proxyValido(salida)) return salida;
     // Un proxy roto (escrito a medias o por dos procesos a la vez) deja el clip en negro: se rehace.

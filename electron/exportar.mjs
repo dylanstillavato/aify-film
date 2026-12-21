@@ -24,7 +24,11 @@ import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, f
 
 import { finFuente, mapaVelocidad, normalizarVelocidad, tiempoDeMapa, velocidadEnFuente, velocidadVariable } from '../shared/modelo.mjs';
 
+import { proyectoCompuesto } from '../shared/compuestos.mjs';
+
 const n = (x) => Number(x).toFixed(4);
+// Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
+let UNICO = 0;
 
 /**
  * Velocidad del clip: setpts que lleva cada fotograma del bruto (T, en s desde `desde`, el punto
@@ -449,6 +453,43 @@ export function construirGrafo(proyecto, op = {}) {
     return f.length ? `${f.join(',')},` : '';
   };
 
+  // Clip unido (compuesto): su montaje de dentro va metido en este grafo (entradas renumeradas y
+  // etiquetas con prefijo); de vídeo, solo el tramo [s0, s1) de su montaje que hace falta.
+  const montarCompuesto = (m, opc) => {
+    const g = construirGrafo(proyectoCompuesto(m), { ...opc, dirTmp: op.dirTmp, limpia: op.limpia });
+    const off = entradas.length;
+    entradas.push(...g.entradas);
+    const pref = `cp${k++}_`;
+    filtros.push(
+      g.grafo
+        .replace(/\[(\d+):([va])\]/g, (_, a, b) => `[${Number(a) + off}:${b}]`)
+        .replace(/\[([A-Za-z_][A-Za-z0-9_]*)\]/g, (_, l) => `[${pref}${l}]`),
+    );
+    return `${pref}${opc.soloAudio ? 'aout' : 'vout'}`;
+  };
+  /** Vídeo de un clip: { ref (lo que va entre corchetes), pre (lo primero de su cadena) }. */
+  const entradaV = (c) => {
+    const m = medio(c);
+    if (m.compuesto) {
+      const s0 = Math.max(0, Math.floor(c.in * fps + 1e-6) / fps);
+      const s1 = Math.max(s0 + 1 / fps, Math.ceil((c.in + largoFuente(c)) * fps - 1e-6) / fps + 1 / fps);
+      const sub = montarCompuesto(m, { ventana: { a: s0, b: s1 }, soloVideo: true });
+      // settb: el montaje de dentro sale en 1/fps y el remapeo de velocidad necesita más resolución
+      // (con 1/fps los tiempos se truncaban al fotograma de antes y se veía uno adelantado).
+      return { ref: sub, pre: `trim=start=${n(c.in - s0)},settb=AVTB,setpts=PTS-STARTPTS` };
+    }
+    const ent = entrada(c, true);
+    return typeof ent === 'number' ? { ref: `${ent}:v`, pre: 'setpts=PTS-STARTPTS' } : { ref: `${ent.i}:v`, pre: ent.pre };
+  };
+  /** Sonido de un clip: lo que va entre corchetes. */
+  const entradaA = (c) => {
+    const m = medio(c);
+    if (!m.compuesto) return `${entrada(c)}:a`;
+    const sub = montarCompuesto(m, { soloAudio: true });
+    const et = `cpa${k++}`;
+    filtros.push(`[${sub}]atrim=start=${n(c.in)}:duration=${n(largoFuente(c))},asetpts=PTS-STARTPTS[${et}]`);
+    return et;
+  };
   const entrada = (c, deVideo = false) => {
     const m = medio(c);
     const idx = entradas.length;
@@ -545,12 +586,10 @@ export function construirGrafo(proyecto, op = {}) {
         if (!geo) {
           return null;
         }
-        const ent = entrada(c, true);
-        const i = typeof ent === 'number' ? ent : ent.i;
-        const pre = typeof ent === 'number' ? 'setpts=PTS-STARTPTS' : ent.pre;
+        const { ref: i, pre } = entradaV(c);
         const [sc, bg] = [`lc${k++}`, `lb${k++}`];
         filtros.push(
-          `[${i}:v]` +
+          `[${i}]` +
             [pre, remapeoVelocidad(c), `fps=${fps}`, congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, 'format=yuva420p']
               .filter(Boolean)
               .join(',') +
@@ -573,9 +612,7 @@ export function construirGrafo(proyecto, op = {}) {
         // Clip fuera del lienzo: no se ve nada.
         return null;
       }
-      const ent = entrada(c, true);
-      const i = typeof ent === 'number' ? ent : ent.i;
-      const pre = typeof ent === 'number' ? 'setpts=PTS-STARTPTS' : ent.pre;
+      const { ref: i, pre } = entradaV(c);
       const remapeo = remapeoVelocidad(c);
       if (tieneClaves(c)) {
         // Zoom y posición con keyframes: se escala cada fotograma a su tamaño y se coloca encima
@@ -599,7 +636,7 @@ export function construirGrafo(proyecto, op = {}) {
           const R = `(${L}+${W}/(${e}))`;
           const B = `(${A}+${H}/(${e}))`;
           filtros.push(
-            `[${i}:v]` +
+            `[${i}]` +
               [pre, remapeo, `fps=${fps}`, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
                 `scale=${Sw}:${Sh}:flags=bicubic`,
                 `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame`,
@@ -614,7 +651,7 @@ export function construirGrafo(proyecto, op = {}) {
           return et;
         }
         filtros.push(
-          `[${i}:v]` +
+          `[${i}]` +
             [pre, remapeo, `fps=${fps}`, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
               `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
               `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
@@ -646,7 +683,7 @@ export function construirGrafo(proyecto, op = {}) {
         `trim=end_frame=${finalF}`,
         'setpts=PTS-STARTPTS',
       ].filter(Boolean).join(',') + tras;
-      filtros.push(`[${i}:v]${cadena}[${et}]`);
+      filtros.push(`[${i}]${cadena}[${et}]`);
       return et;
     };
     // Encadenado: los dos lados enteros (A siguiendo, B empezando antes), xfade lineal y el trozo.
@@ -845,11 +882,11 @@ export function construirGrafo(proyecto, op = {}) {
     for (const c of proyecto.clips.filter((c) => c.pista === pista.id)) {
       const m = medio(c);
       if (!m || !m.audio) continue;
-      const i = entrada(c);
+      const i = entradaA(c);
       const ms = Math.round(c.start * 1000);
       const et = `a${k++}`;
       filtros.push(
-        `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
+        `[${i}]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
           (c.audio?.reverso ? 'areverse,asetpts=PTS-STARTPTS,' : '') +
           // Velocidad constante: el audio al mismo ritmo que su vídeo, sin cambiar el tono.
           (esConstante(c) ? [...cadenaAtempo(factorConstante(c)), `atrim=duration=${n(c.dur)}`, 'asetpts=PTS-STARTPTS'].map((x) => `${x},`).join('') : '') +
@@ -870,10 +907,10 @@ export function construirGrafo(proyecto, op = {}) {
     const fin_ = [`apad=whole_dur=${n(c.dur)}`, `atrim=duration=${n(c.dur)}`, 'asetpts=PTS-STARTPTS'];
     if (!hayRubberband()) return [...cadenaAtempo(largoFuente(c) / c.dur), ...fin_].map((x) => `${x},`).join('');
     const tp = tempoPorTramos(c);
-    const id = `rubberband@vt${k}`;
+    const u = ++UNICO;
+    const id = `rubberband@vt${u}`;
     const dir = op.dirTmp || os.tmpdir();
-    const ruta = path.join(dir, `tempo-${k}.cmd`);
-    k++;
+    const ruta = path.join(dir, `tempo-${u}.cmd`);
     fs.writeFileSync(ruta, tp.map((x) => `${x.T.toFixed(3)} ${id} tempo ${f9(x.tempo)};`).join('\n') + '\n');
     return [
       'asetnsamples=n=480:p=0',
@@ -890,17 +927,18 @@ export function construirGrafo(proyecto, op = {}) {
     const f = [];
     if (a.pasoAlto) f.push(`highpass=f=${n(a.pasoAlto)}:p=2`);
     if (a.pasoBajo?.length) {
-      const ids = Q_PASO_BAJO.map((_, j) => `lowpass@pb${k}x${j}`);
+      const u = ++UNICO; // único también con clips unidos (su grafo va dentro de este)
+      const ids = Q_PASO_BAJO.map((_, j) => `lowpass@pb${u}x${j}`);
       const f0 = frecuenciaInicial(a.pasoBajo, c.in);
       const cmds = comandosPasoBajo(a.pasoBajo, c.in, c.dur, ids);
       const cambia = cmds.length > ids.length * 2;
       if (cambia) {
         const dir = op.dirTmp || os.tmpdir();
-        const ruta = path.join(dir, `pasobajo-${k}.cmd`);
+        const ruta = path.join(dir, `pasobajo-${u}.cmd`);
         fs.writeFileSync(ruta, cmds.join('\n') + '\n');
         f.push(`asendcmd=f='${ruta.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")}'`);
       }
-      Q_PASO_BAJO.forEach((q, j) => f.push(`lowpass@pb${k}x${j}=f=${n(f0 ?? 20000)}:p=2:t=q:w=${q}:m=${f0 === null ? 0 : 1}`));
+      Q_PASO_BAJO.forEach((q, j) => f.push(`lowpass@pb${u}x${j}=f=${n(f0 ?? 20000)}:p=2:t=q:w=${q}:m=${f0 === null ? 0 : 1}`));
       k++;
     }
     if (a.medio?.length || a.lados?.length) {
@@ -1081,4 +1119,32 @@ export function unirTrozos(trozos, audio, { salida, total, dirTmp, alHijo }) {
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-f', 'concat', '-safe', '0', '-i', lista, '-i', audio,
     '-map', '0:v', '-map', '1:a', '-c', 'copy', '-t', n(total), '-movflags', '+faststart', salida];
   return pasada(args, total, null, alHijo || (() => {}));
+}
+
+// ── Clips unidos (compuestos) ───────────────────────────
+// La vista previa ve el montaje de dentro pintado a un archivo intermedio del tamaño de los proxies
+// (720 en el lado corto), con el mismo grafo que la exportación. Al exportar no se usa: el montaje
+// de dentro va a calidad completa en el propio grafo (construirGrafo → montarCompuesto).
+
+/** Pinta el compuesto `medio` a `salida` (mp4 del tamaño de un proxy). Devuelve la ruta. */
+export async function pintarCompuesto(medio, salida, onProgreso) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-unidos-'));
+  try {
+    const pv = proyectoCompuesto(medio);
+    const g = construirGrafo(pv, { dirTmp: tmp });
+    const escala = medio.ancho >= medio.alto ? 'scale=-2:720' : 'scale=720:-2';
+    const script = path.join(tmp, 'grafo.txt');
+    fs.writeFileSync(script, `${g.grafo};\n[vout]${escala}:flags=bicubic,format=yuv420p[vproxy]`);
+    const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
+    for (const e of g.entradas) args.push(...e);
+    const parcial = path.join(tmp, 'unidos.mp4');
+    args.push(...argsGrafo(script), '-map', '[vproxy]', '-map', '[aout]');
+    args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-g', String(Math.max(1, Math.round(pv.fps / 2))), '-r', String(pv.fps));
+    args.push('-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-t', n(g.total), '-movflags', '+faststart', parcial);
+    await pasada(args, g.total, onProgreso, () => {});
+    fs.renameSync(parcial, salida);
+    return salida;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }

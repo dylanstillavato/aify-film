@@ -1,8 +1,8 @@
 import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSubtitulos } from './acciones';
-import { ajustar, almacen, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
+import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion } from './acciones';
+import { ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
 import { Icono } from './componentes/Iconos';
@@ -135,7 +135,7 @@ export function App() {
       else if (cmd && k === 'z' && e.shiftKey) rehacer();
       else if (cmd && k === 'z') deshacer();
       else if (cmd && k === 'b') cortarEnCabezal();
-      else if (cmd && k === 'j') unirSubtitulos();
+      else if (cmd && k === 'j') unirSeleccion();
       else if (cmd && k === 'a') seleccionarTodo();
       else if (cmd && e.altKey && k === 'arrowleft') rotarSeleccion(-90);
       else if (cmd && e.altKey && k === 'arrowright') rotarSeleccion(90);
@@ -263,6 +263,22 @@ export function App() {
       {editaIA && <EditaConIA cerrar={() => setEditaIA(false)} />}
       {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
       {avisoUsb}
+      <AvisoClips />
+    </div>
+  );
+}
+
+/** Lo que ha hecho «Unir» o «Separar» (y por qué no, si no se puede). */
+function AvisoClips() {
+  const [texto, setTexto] = useState<string | null>(avisoClips.get());
+  useEffect(() => {
+    const quitar = avisoClips.suscribir(() => setTexto(avisoClips.get()));
+    return () => void quitar();
+  }, []);
+  if (!texto) return null;
+  return (
+    <div className="aviso-usb aviso-clips" role="status" onClick={() => avisoClips.set(null)}>
+      <div className="mini">{texto}</div>
     </div>
   );
 }

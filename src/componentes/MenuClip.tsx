@@ -19,6 +19,8 @@ import {
   editarSeleccion,
   moverCapa,
   unirSubtitulos,
+  unirClipsSeleccion,
+  separarSeleccion,
   insertarJunto,
 } from '../acciones';
 import { almacen } from '../estado';
@@ -36,6 +38,8 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
   const hayAudio = sel.some((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'audio');
   const n = sel.length;
   const nTexto = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'texto').length;
+  const nMedia = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo !== 'texto' && p.medios[c.medio]).length;
+  const hayUnido = sel.some((c) => p.medios[c.medio]?.compuesto);
 
   useLayoutEffect(() => {
     const r = caja.current!.getBoundingClientRect();
@@ -69,6 +73,8 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
           '-',
         ] as Item[])
       : []),
+    ...(nTexto < 2 && nMedia >= 2 ? ([{ t: `Unir ${nMedia} clips`, atajo: '⌘J', fn: unirClipsSeleccion }, '-'] as Item[]) : []),
+    ...(hayUnido ? ([{ t: 'Separar el clip unido', fn: separarSeleccion }, '-'] as Item[]) : []),
     ...(nTexto >= 2 ? ([{ t: `Unir ${nTexto} subtítulos en uno`, atajo: '⌘J', fn: unirSubtitulos }, '-'] as Item[]) : []),
     ...(nTexto === 1 && n === 1
       ? ([

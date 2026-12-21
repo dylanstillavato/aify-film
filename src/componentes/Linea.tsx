@@ -4,7 +4,7 @@ import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
 import { ponerFundido } from '../acciones';
-import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar, separarSeleccion } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -663,14 +663,27 @@ const ClipVista = memo(function ClipVista(props: {
       data-clip={c.id}
       onPointerDown={props.onPointerDown}
       onContextMenu={props.onContextMenu}
-      title={m ? `${m.nombre}\n${timecode(c.in)} → ${timecode(finFuente(c))}` : c.texto ? `${c.texto}\nDoble clic para editar` : ''}
+      title={
+        m?.compuesto
+          ? `${m.nombre}\nDoble clic para separarlo y editar sus clips (⌘Z lo vuelve a unir)`
+          : m
+            ? `${m.nombre}\n${timecode(c.in)} → ${timecode(finFuente(c))}`
+            : c.texto
+              ? `${c.texto}\nDoble clic para editar`
+              : ''
+      }
       onDoubleClick={
         tipo === 'texto'
           ? () => {
               seleccionar(c.id);
               requestAnimationFrame(() => (document.querySelector('textarea.texto-clip, .editor-bloque .texto-linea') as HTMLInputElement | null)?.focus());
             }
-          : undefined
+          : m?.compuesto
+            ? () => {
+                seleccionar(c.id);
+                separarSeleccion();
+              }
+            : undefined
       }
     >
       {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}
