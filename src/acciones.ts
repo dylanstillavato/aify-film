@@ -1,5 +1,6 @@
 import { TIPOS_GRAFICO } from './componentes/Graficos';
-import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, esConstante, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
+import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
+import { cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido } from './tipos';
@@ -1851,42 +1852,112 @@ export function saltarClave(dir: -1 | 1) {
   if (sig !== undefined) irA(sig);
 }
 
-/**
- * Velocidad de los clips seleccionados (null = normal).
- * - Rampa: solo en vídeo, misma duración y mismo tramo del bruto (su sonido va a velocidad normal).
- * - Constante (`{ forma: 'constante', factor }`): mismo tramo del bruto, la duración cambia
- *   (dur = tramo / factor) y lo de después en la pista se recorre. El audio enlazado lleva el
- *   mismo factor para que no se desincronice.
- */
-export function ponerVelocidad(vel: Velocidad | null) {
-  const p = proy();
+/** Clips a los que va un cambio de velocidad: los de vídeo y audio seleccionados y su sonido o vídeo enlazado. */
+function idsVelocidad(p: Proyecto) {
   const tipo = (c: Clip) => tipoPista(p, c);
   const sel = new Set(est().seleccion.filter((id) => {
     const c = p.clips.find((x) => x.id === id);
     return !!c && (tipo(c) === 'video' || tipo(c) === 'audio') && pistaLibre(p, c);
   }));
-  if (!sel.size) return;
-  const constante = vel?.forma === 'constante';
   const ids = new Set<string>();
   for (const id of enlazados(p.clips, sel)) {
     const c = p.clips.find((x) => x.id === id);
-    if (!c || !pistaLibre(p, c) || tipo(c) === 'texto') continue;
-    // Una rampa no va en el audio; si iba a velocidad constante, vuelve a la normal con su vídeo.
-    if (!constante && vel && tipo(c) === 'audio' && !esConstante(c)) continue;
-    ids.add(id);
+    if (c && pistaLibre(p, c) && tipo(c) !== 'texto' && p.medios[c.medio]?.tipo !== 'imagen') ids.add(id);
   }
-  cambiar((q) =>
-    ids.size
-      ? {
-          ...q,
-          clips: aplicarVelocidad(q.clips, ids, vel, {
-            fps: q.fps,
-            esAudio: (c: Clip) => tipoPista(q, c) === 'audio',
-            duracionMedio: (c: Clip) => (q.medios[c.medio]?.tipo === 'imagen' ? Infinity : q.medios[c.medio]?.duracion ?? Infinity),
-          }),
-        }
-      : q,
-  );
+  return ids;
+}
+const opVelocidad = (q: Proyecto) => ({
+  fps: q.fps,
+  duracionMedio: (c: Clip) => (q.medios[c.medio]?.tipo === 'imagen' ? Infinity : q.medios[c.medio]?.duracion ?? Infinity),
+});
+
+/**
+ * Velocidad de los clips seleccionados (y su vídeo o sonido enlazado), en un paso de deshacer:
+ * - null: normal.
+ * - Constante (`{ forma: 'constante', factor }`): todo el clip al mismo ritmo.
+ * - Rampa, frenada, arranque o pulso: escribe las claves de velocidad de esa forma (media ×1, la
+ *   misma duración) para retocarlas después.
+ * El tramo del bruto no cambia: la duración sigue a la velocidad y lo de después se recorre. El
+ * sonido sigue a su vídeo sin cambiar el tono.
+ */
+export function ponerVelocidad(vel: Velocidad | null) {
+  const ids = idsVelocidad(proy());
+  if (!ids.size) return;
+  cambiar((q) => ({ ...q, clips: aplicarVelocidad(q.clips, ids, vel, opVelocidad(q)) }));
+}
+
+/** Clip de referencia para la velocidad: el primero seleccionado de vídeo (o de audio). */
+function clipVelocidad(p: Proyecto) {
+  const sel = est().seleccion.map((id) => p.clips.find((c) => c.id === id)).filter((c): c is Clip => !!c && p.medios[c.medio]?.tipo !== 'imagen');
+  return sel.find((c) => tipoPista(p, c) === 'video') || sel.find((c) => tipoPista(p, c) === 'audio') || null;
+}
+
+/**
+ * Cambia la velocidad con `fn(clip, segundo del bruto bajo el cabezal)` en un paso de deshacer.
+ * El sonido o vídeo enlazado que va a la vez copia la del clip de referencia. El cabezal se queda
+ * en el mismo fotograma del bruto (el clip se alarga o se acorta a su alrededor).
+ */
+function editarVelocidad(fn: (c: Clip, f: number) => Clip) {
+  const p = proy();
+  const ref = clipVelocidad(p);
+  if (!ref) return;
+  const t = reloj.get().t;
+  const dentro = t >= ref.start - 1e-6 && t <= fin(ref) + 1e-6;
+  const fRef = fuenteBajoCabezal(ref);
+  const nuevoRef = fn(ref, fRef);
+  const cambios = new Map<string, (c: Clip) => Clip>();
+  for (const id of idsVelocidad(p)) {
+    cambios.set(id, (c) => {
+      if (c.id === ref.id) return nuevoRef;
+      if (Math.abs(c.start - ref.start) < 1e-3 && Math.abs(c.dur - ref.dur) < 1e-3) return copiarVelocidad(nuevoRef, c) as Clip;
+      return fn(c, fuenteBajoCabezal(c));
+    });
+  }
+  if (!cambios.has(ref.id)) return;
+  cambiar((q) => ({ ...q, clips: cambiarVelocidades(q.clips, cambios, opVelocidad(q)) }));
+  const nuevo = proy().clips.find((c) => c.id === ref.id);
+  if (nuevo && dentro) irA(nuevo.start + localDeFuente(nuevo, fRef));
+}
+
+/**
+ * Velocidad `v` (×) en el cabezal: con claves de velocidad, pone o cambia la clave del cabezal;
+ * sin claves, todo el clip a esa velocidad (constante).
+ */
+export function cambiarVelocidadCabezal(v: number) {
+  const ref = clipVelocidad(proy());
+  if (!ref) return;
+  if (!normalizarVelocidad(ref).claves?.velocidad?.length) return ponerVelocidad({ forma: 'constante', factor: v });
+  editarVelocidad((c, f) => ponerClaveVelocidad(c, f, v) as Clip);
+}
+
+/** Rombo de la velocidad: pone una clave en el cabezal con la velocidad de ahora, o la quita si ya hay una ahí. */
+export function alternarClaveVelocidad() {
+  editarVelocidad((c, f) => {
+    const x = normalizarVelocidad(c) as Clip;
+    const hay = x.claves?.velocidad?.some((k) => Math.abs(k.t - f) <= 1 / 120);
+    return (hay ? quitarClaveVelocidad(x, f, velocidadEnFuente(x, f)) : ponerClaveVelocidad(x, f, velocidadEnFuente(x, f))) as Clip;
+  });
+}
+
+/** Cómo se llega a la clave de velocidad del cabezal desde la anterior: suave o lineal. */
+export function curvaClaveVelocidad(curva: 'suave' | 'lineal') {
+  editarVelocidad((c, f) => {
+    const x = normalizarVelocidad(c) as Clip;
+    const ks = x.claves?.velocidad;
+    if (!ks?.some((k) => Math.abs(k.t - f) <= 1 / 120)) return c;
+    return { ...x, claves: { ...x.claves, velocidad: ks.map((k) => (Math.abs(k.t - f) <= 1 / 120 ? { ...k, curva } : k)) } };
+  });
+}
+
+/** Quita todas las claves de velocidad: el clip se queda a la velocidad que se ve en el cabezal (constante). */
+export function quitarClavesVelocidad() {
+  editarVelocidad((c, f) => {
+    const x = normalizarVelocidad(c) as Clip;
+    const v = velocidadEnFuente(x, f);
+    let out = x;
+    for (const k of x.claves?.velocidad || []) out = quitarClaveVelocidad(out, k.t, v) as Clip;
+    return out;
+  });
 }
 
 // ── Color manual ──────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
 import { FORMATOS } from '../shared/modelo.mjs';
+import { localDeFuente } from '../shared/modelo.mjs';
 // Motor de la vista previa.
 //
 // Cada pista tiene dos reproductores: el del clip activo y el del siguiente, ya cargado
@@ -213,10 +214,10 @@ class MotorPista {
     const real = activo;
     if (activo && !this.esVideo && activo.audio?.reverso) activo = { ...activo, in: Math.max(0, (p.medios[activo.medio]?.duracion ?? 0) - activo.in - activo.dur) };
     if (usaMedio(activo)) {
-      // Con rampa de velocidad, el bruto avanza a otro ritmo (misma duración en el montaje); solo
-      // el vídeo, su sonido sigue a velocidad normal. Con velocidad constante, vídeo y audio a la vez.
+      // Con velocidad (constante o con claves), el bruto avanza a otro ritmo: el vídeo y su sonido
+      // a la vez, el sonido sin cambiar el tono.
       const esperado = this.esVideo ? fuentePieza(activo!, t - activo!.start, p.fps) : fuenteEn(activo!, t - activo!.start);
-      const ritmo = esConstante(activo) ? factorConstante(activo) : this.esVideo && activo!.velocidad ? velocidadEn(activo!, t - activo!.start) : 1;
+      const ritmo = esConstante(real) ? factorConstante(real) : velocidadEn(real!, t - real!.start);
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
       const el = rActivo.el;
@@ -233,7 +234,7 @@ class MotorPista {
         } else if (maestra) {
           // La maestra no se recoloca (eso es lo que cortaba el sonido); solo si has saltado a otro sitio.
           if (desvio > 0.6) this.buscar(rActivo, esperado);
-          else if (!el.seeking && el.readyState >= 2) this.tiempoMaestro = activo!.start + (el.currentTime - activo!.in) / factorConstante(activo);
+          else if (!el.seeking && el.readyState >= 2) this.tiempoMaestro = activo!.start + localDeFuente(activo!, el.currentTime);
         } else if (desvio > (this.esVideo ? 0.2 : 0.3)) this.buscar(rActivo, esperado);
       } else {
         if (!el.paused) el.pause();
@@ -271,6 +272,9 @@ class MotorPista {
         const quieto = !!(extra as any)._congela && local < (extra as any)._congela / p.fps;
         if (rExtra.clipId !== extra.id) this.cargar(rExtra, extra, url(extra)!, esperadoB);
         const el = rExtra.el;
+        // B con su velocidad (constante o con claves), como el clip activo.
+        const ritmoB = velocidadEn(extra, Math.max(0, local - ((extra as any)._congela || 0) / p.fps));
+        if (Math.abs(el.playbackRate - ritmoB) > 0.01) el.playbackRate = Math.min(16, Math.max(0.0625, ritmoB));
         const desvio = Math.abs(el.currentTime - esperadoB);
         if (reproduciendo && !quieto) {
           if (el.paused) {

@@ -70,7 +70,7 @@ test('velocidad constante: fuenteEn, localDeFuente y velocidadEn', () => {
   assert.equal(velocidadEn(c, 0.3), 1.5);
   assert.equal(extremosRampa(c.velocidad), null);
   // Las rampas siguen usando dur como largo del bruto.
-  assert.equal(largoFuente({ in: 0, dur: 3, velocidad: { forma: 'rampa', lento: 0.3 } }), 3);
+  assert.ok(Math.abs(largoFuente({ in: 0, dur: 3, velocidad: { forma: 'rampa', lento: 0.3 } }) - 3) < 1e-9);
 });
 
 test('partir un clip a velocidad constante deja el punto de entrada bien', () => {
@@ -107,12 +107,14 @@ test('aplicarVelocidad: mismo tramo del bruto, cambia la duración y recorre la 
   assert.equal(pn.v1.velocidad, undefined);
   assert.equal(pn.v2.start, 4);
   assert.equal(pn.a2.start, 5);
-  // Una rampa no va en el audio y deja la duración del tramo.
+  // Una rampa escribe claves de velocidad (también en el audio, que la sigue) y deja la duración del tramo.
   const rr = aplicarVelocidad(r, new Set(['v1', 'a1']), { forma: 'rampa', lento: 0.3 }, { fps: 30, esAudio });
   const pr = Object.fromEntries(rr.map((c) => [c.id, c]));
   assert.equal(pr.v1.dur, 4);
-  assert.equal(pr.v1.velocidad.forma, 'rampa');
-  assert.equal(pr.a1.velocidad, undefined);
+  assert.equal(pr.v1.velocidad, undefined);
+  assert.equal(pr.v1.claves.velocidad.length, RAMPAS.rampa.forma.length);
+  assert.ok(Math.abs(finFuente(pr.v1) - 4) < 0.02);
+  assert.deepEqual(pr.a1.claves.velocidad, pr.v1.claves.velocidad);
   assert.equal(pr.a1.dur, 4);
   // Sin pasar del final del medio.
   const lento = aplicarVelocidad([{ id: 'x', pista: 'v1', in: 0, dur: 1, start: 0 }], new Set(['x']), { forma: 'constante', factor: 0.25 }, { fps: 30, duracionMedio: () => 1 });
@@ -148,7 +150,7 @@ test('exportar a velocidad constante: setpts y cadena de atempo', () => {
 });
 
 import { construirGrafo } from '../electron/exportar.mjs';
-import { proyectoVacio } from '../shared/modelo.mjs';
+import { proyectoVacio, normalizarVelocidad } from '../shared/modelo.mjs';
 
 test('texto detrás de la persona también en clips con keyframes y velocidad constante', () => {
   const base = proyectoVacio();
@@ -169,6 +171,8 @@ test('texto detrás de la persona también en clips con keyframes y velocidad co
   assert.match(mov, /trim=start=5\.0000/);
   assert.match(mov, /setpts='\(T\/2\.0000\)\/TB'/);
   assert.match(mov, /\(t\+1\.5000\)/);
-  // Las rampas siguen sin recorte.
-  assert.doesNotMatch(grafo({ ...c, velocidad: { forma: 'rampa', lento: 0.3 } }), /\[ps\d+\]/);
+  // Las rampas (y las claves de velocidad) también llevan el recorte, con la curva desde el tramo.
+  const rampa = grafo({ ...c, velocidad: { forma: 'rampa', lento: 0.3 } });
+  assert.match(rampa, /\[ps\d+\]/);
+  assert.match(rampa, new RegExp(`trim=start=${fuenteEn(normalizarVelocidad({ ...c, velocidad: { forma: 'rampa', lento: 0.3 } }), 1.5).toFixed(4)}`));
 });
