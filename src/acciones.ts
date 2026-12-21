@@ -5,6 +5,7 @@ import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarPro
 import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido, Trato } from './tipos';
 import { moverTiemposGrafico } from '../shared/parametros-documental.mjs';
+import { detrasEfectivo, ponerDetras } from '../shared/detras.mjs';
 import { lookEnDirecto } from './lutVivo';
 import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
 import { COLOR_NEUTRO } from '../shared/modelo.mjs';
@@ -2015,6 +2016,31 @@ export function quitarClavesVelocidad() {
 /** Cambia el color manual de los clips de vídeo seleccionados. */
 export function ponerColor(cambios: Partial<ColorManual> | null) {
   editarSeleccion((c) => ({ color: cambios ? { ...COLOR_NEUTRO, ...(c.color || {}), ...cambios } : undefined }), 'video');
+}
+
+/** Textos y gráficos seleccionados (pistas de texto). */
+function textosSeleccionados(p: Proyecto) {
+  const sel = new Set(est().seleccion);
+  return p.clips.filter((c) => sel.has(c.id) && tipoPista(p, c) === 'texto' && (c.texto || c.grafico));
+}
+/** ¿Van detrás de la persona todos los textos y gráficos seleccionados? null si no hay ninguno. */
+export function detrasSeleccion(): boolean | null {
+  const p = proy();
+  const cs = textosSeleccionados(p);
+  return cs.length ? cs.every((c) => c.detras === true || (c.detras === undefined && detrasEfectivo(p, c) && !c.grafico)) : null;
+}
+/**
+ * «Detrás de la persona» en los textos y gráficos seleccionados (un paso de deshacer). Sin valor,
+ * cambia: si todos van detrás, delante; si no, detrás.
+ */
+export function ponerDetrasSeleccion(detras?: boolean) {
+  const p = proy();
+  const cs = textosSeleccionados(p);
+  if (!cs.length) return 0;
+  const v = detras ?? !detrasSeleccion();
+  const ids = new Set(cs.map((c) => c.id));
+  cambiar((q) => ({ ...q, clips: q.clips.map((c) => (ids.has(c.id) ? (ponerDetras(q, c, v) as Clip) : c)) }));
+  return cs.length;
 }
 
 /** Trato de cine (viñeta, B/N, rojo, oscuro, cromático) en todos los clips de vídeo seleccionados, un paso de deshacer. */

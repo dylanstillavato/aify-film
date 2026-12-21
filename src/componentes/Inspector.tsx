@@ -7,6 +7,7 @@ import { alternarClave, cambiarPropiedad, claveEncuadre, ponerVelocidad, quitarC
 import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
 import { EditorAudioFx } from './EditorDocumental';
+import { CasillaDetras } from './CasillaDetras';
 import { EditorFundido } from './EditorFundido';
 import { lookEnDirecto } from '../lutVivo';
 import { EditorEstilo } from './PanelPlantilla';
@@ -168,6 +169,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
         </button>
       </div>
       <div className="inspector-cuerpo">
+        <CasillaDetras />
         {clip.grafico && (
           <>
             <EditorGrafico c={clip} editar={(cambios) => editarGrafico(id, cambios)} />

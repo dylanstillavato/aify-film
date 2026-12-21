@@ -34,6 +34,7 @@ export interface Clip {
   efecto?: EfectoTexto; // palabra suelta: sombra o resplandor // cómo entra y cómo sale (si no, la de siempre)
   estilo?: EstiloTexto; // plantilla propia de este tramo de subtítulos (si no, la del proyecto)
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
+  detras?: boolean; // a mano: true = entero detrás de la persona, false = delante (sin poner = lo de su estilo o efecto)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
   desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
   origen?: 'broll-ia' | 'graficos-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)

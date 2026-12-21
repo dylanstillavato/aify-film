@@ -1,7 +1,7 @@
 import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion } from './acciones';
+import { ponerDetrasSeleccion, abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion } from './acciones';
 import { ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { deslizarSeleccion } from './reemplazo';
 import { Biblioteca } from './componentes/Biblioteca';
@@ -135,6 +135,7 @@ export function App() {
       if (k === ' ') reproducir();
       else if (cmd && k === 'z' && e.shiftKey) rehacer();
       else if (cmd && k === 'z') deshacer();
+      else if (cmd && e.shiftKey && (k === 'd' || e.code === 'KeyD')) ponerDetrasSeleccion();
       else if (cmd && k === 'b') cortarEnCabezal();
       else if (cmd && k === 'j') unirSeleccion();
       else if (cmd && k === 'a') seleccionarTodo();

@@ -22,6 +22,8 @@ import {
   unirClipsSeleccion,
   separarSeleccion,
   insertarJunto,
+  detrasSeleccion,
+  ponerDetrasSeleccion,
 } from '../acciones';
 import { almacen } from '../estado';
 import { abrirReemplazar } from '../reemplazo';
@@ -88,6 +90,7 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
         ] as Item[])
       : []),
     ...(nMedia >= 1 ? ([{ t: nReemplazar > 1 ? `Reemplazar ${nReemplazar} clips…` : 'Reemplazar…', atajo: '⌥ + soltar', fn: () => abrirReemplazar() }, '-'] as Item[]) : []),
+    ...(nTexto > 0 ? ([{ t: detrasSeleccion() ? 'Delante de la persona' : 'Detrás de la persona', atajo: '⇧⌘D', fn: () => ponerDetrasSeleccion() }, '-'] as Item[]) : []),
     { t: 'Copiar', atajo: '⌘C', fn: () => void copiarClips(), off: n === 0 },
     { t: 'Cortar', atajo: '⌘X', fn: cortarClips, off: n === 0 },
     { t: 'Pegar en el cabezal', atajo: '⌘V', fn: pegarClips, off: !hayClipsCopiados() },
