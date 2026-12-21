@@ -64,3 +64,14 @@ test('las palabras de la cabeza se quedan donde se dicen al recortar el principi
   assert.equal(moverTiemposGrafico(otro, 0.3, 1), otro);
   assert.deepEqual(repartirTiempos(3, 0.05, 0.2), [0.05, 0.25, 0.45]);
 });
+
+test('flash de corte: intensidad de cada fotograma (por defecto como siempre)', async () => {
+  const { alfaFlashCorte } = await import('../shared/documental.mjs');
+  const g = { tipo: 'flashcorte', datos: {} };
+  assert.equal(alfaFlashCorte(g, 0, 0.2, 25), 0.85);
+  assert.equal(alfaFlashCorte(g, 0.04, 0.2, 25), 0.35);
+  assert.equal(alfaFlashCorte(g, 0.08, 0.2, 25), 0);
+  const h = { tipo: 'flashcorte', datos: { alfa1: '0,5', alfa2: 0.1 } };
+  assert.equal(alfaFlashCorte(h, 0, 0.2, 25), 0.5);
+  assert.equal(alfaFlashCorte(h, 0.04, 0.2, 25), 0.1);
+});

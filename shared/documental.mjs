@@ -316,9 +316,15 @@ export function expresionesSilueta(clips, fps, A = 0) {
 export function alfaFlashCorte(g, local, dur, fps) {
   const fuerza = Number(String(g?.datos?.fuerza ?? '1').replace(',', '.')) || 1;
   if (local < -1e-4 || local >= dur - 1e-4) return 0;
-  if ((g?.datos?.modo || 'corte') === 'lineal') return Math.min(1, 0.85 * fuerza * (1 - Math.max(0, local) / dur));
+  // Intensidad del primer y del segundo fotograma (Gráficos › Destello; por defecto 85 % y 35 %).
+  const alfa = (k, d) => {
+    const v = Number(String(g?.datos?.[k] ?? '').replace(',', '.'));
+    return g?.datos?.[k] === undefined || g?.datos?.[k] === '' || !Number.isFinite(v) ? d : Math.max(0, Math.min(1, v));
+  };
+  const a1 = alfa('alfa1', 0.85);
+  if ((g?.datos?.modo || 'corte') === 'lineal') return Math.min(1, a1 * fuerza * (1 - Math.max(0, local) / dur));
   const j = Math.floor(local * fps + 1e-4);
-  return Math.min(1, fuerza * (j === 0 ? 0.85 : j === 1 ? 0.35 : 0));
+  return Math.min(1, fuerza * (j === 0 ? a1 : j === 1 ? alfa('alfa2', 0.35) : 0));
 }
 
 /** Velo negro del principio (entra desde negro): alfa 1 − local/dur. */
