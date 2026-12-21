@@ -1180,7 +1180,83 @@ async function exportarSinVentana(rutaTrabajo) {
   }
 }
 
+// Fotos del visor sin enseñar la ventana (pruebas): AIFY_FILM_VISOR=trabajo.json con
+// { proyecto, carpeta, tiempos: [s…], ancho?: px del lienzo }. Abre la interfaz de verdad en una
+// ventana oculta, va a cada segundo, espera a que el visor tenga su fotograma (proxies, siluetas,
+// vídeos colocados) y guarda lo que se ve en el lienzo como carpeta/v<segundo>.png.
+async function capturarVisor(rutaTrabajo) {
+  const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
+  const json = fs.readFileSync(tr.proyecto, 'utf8');
+  fs.mkdirSync(tr.carpeta, { recursive: true });
+  const win = new BrowserWindow({
+    width: tr.anchoVentana || 2300,
+    height: tr.altoVentana || 1500,
+    show: false,
+    paintWhenInitiallyHidden: true,
+    webPreferences: { preload: path.join(AQUI, 'preload.cjs'), contextIsolation: true, sandbox: false, backgroundThrottling: false },
+  });
+  ventana = win; // los avisos de proxies y demás van a esta ventana
+  win.webContents.on('console-message', (e) => {
+    if (process.env.AIFY_FILM_LOG) console.log(`[ui] ${e.message}`);
+  });
+  await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'));
+  const js = (x) => win.webContents.executeJavaScript(x);
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  await js(`window.__film.acciones.cargarProyecto(${JSON.stringify(json)}, ${JSON.stringify(tr.proyecto)}); true`);
+  const listo = (t) =>
+    js(`(() => {
+      const T = ${t};
+      const v = window.__visor;
+      if (!v || !v.listo || Math.abs(v.t - T) > 1e-3) return 'visor';
+      if (window.__siluetasPendientes && window.__siluetasPendientes()) return 'siluetas';
+      const e = window.__film.estado;
+      const p = e.almacen.get().proyecto;
+      const m = e.medios.get();
+      for (const c of p.clips) {
+        const md = p.medios[c.medio];
+        const pista = p.pistas.find((x) => x.id === c.pista);
+        if (!md || md.tipo !== 'video' || pista?.tipo !== 'video' || pista.oculta) continue;
+        if (T < c.start - 0.5 || T >= c.start + c.dur + 0.5) continue;
+        const st = m[c.medio];
+        if (!st?.urlProxy) return 'proxy ' + md.nombre;
+        if (c.look && !st.lookUrl?.[c.look]) return 'look ' + md.nombre;
+      }
+      for (const el of document.querySelectorAll('.lienzo video')) if (el.style.opacity !== '0' && (el.readyState < 2 || el.seeking)) return 'video';
+      return '';
+    })()`);
+  const t0 = Date.now();
+  for (const t of tr.tiempos) {
+    await js(`window.__film.estado.irA(${t}); true`);
+    let falta = 'x';
+    const desde = Date.now();
+    // Dos comprobaciones seguidas en orden (la segunda, después de que React pinte los gráficos).
+    for (let ok = 0; ok < 2 && Date.now() - desde < (tr.espera || 600000); ) {
+      await espera(ok ? 250 : 120);
+      falta = await listo(t);
+      ok = falta ? 0 : ok + 1;
+    }
+    const r = await js(`(() => { const b = document.querySelector('.lienzo').getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()`);
+    const img = await win.webContents.capturePage(r, { stayHidden: true });
+    const nombre = path.join(tr.carpeta, `v${t.toFixed(2).padStart(7, '0')}.png`);
+    fs.writeFileSync(nombre, img.toPNG());
+    console.log(`[visor] ${t.toFixed(2)} s ${falta ? '(sin terminar: ' + falta + ')' : ''} ${r.width}x${r.height} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  }
+  win.destroy();
+}
+
 app.whenReady().then(async () => {
+  if (process.env.AIFY_FILM_VISOR) {
+    app.dock?.hide();
+    servidor = await arrancarServidor();
+    try {
+      await capturarVisor(process.env.AIFY_FILM_VISOR);
+      app.exit(0);
+    } catch (e) {
+      console.error('[visor]', e?.stack || e);
+      app.exit(1);
+    }
+    return;
+  }
   if (process.env.AIFY_FILM_EXPORTAR) {
     app.dock?.hide();
     servidor = await arrancarServidor();
@@ -1205,7 +1281,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.env.AIFY_FILM_EXPORTAR) return; // las ventanas invisibles de la captura se cierran solas
+  if (process.env.AIFY_FILM_EXPORTAR || process.env.AIFY_FILM_VISOR) return; // las ventanas invisibles de la captura se cierran solas
   if (exportActual) exportActual.cancelar();
   app.quit();
 });

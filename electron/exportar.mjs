@@ -1033,7 +1033,8 @@ function pasada(args, total, onProgreso, alHijo) {
   return new Promise((res, rej) => {
     hijo.on('close', (codigo, senal) => {
       if (codigo === 0) res();
-      else if (senal) rej(Object.assign(new Error('Exportación cancelada'), { senal, errores: errores.slice(-2500) }));
+      // ffmpeg atrapa SIGTERM y sale con 255: si lo hemos parado nosotros, es una cancelación.
+      else if (senal || hijo.killed) rej(Object.assign(new Error('Exportación cancelada'), { senal, errores: errores.slice(-2500) }));
       else rej(new Error(`ffmpeg terminó con código ${codigo}.\n${errores.slice(-2500)}`));
     });
   });

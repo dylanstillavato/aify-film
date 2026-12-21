@@ -19,6 +19,9 @@ export function esperarTambien(pr: Promise<unknown>) {
   pendientes.add(q);
 }
 
+// Para las pruebas sin ventana: siluetas que aún no han llegado.
+if (typeof window !== 'undefined') (window as any).__siluetasPendientes = () => pendientes.size;
+
 export async function esperarSiluetas() {
   while (pendientes.size) await Promise.all([...pendientes]);
 }
