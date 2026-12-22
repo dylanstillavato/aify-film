@@ -332,7 +332,7 @@ export type TipoGrafico =
   | 'emoji'
   | 'flash' | 'flashpersona' | 'destello' | 'muro' | 'orbita' | 'tarjeta' | 'sello' // efectos de un clic
   | 'glitch' | 'zoomgolpe' | 'temblor' | 'latido' | 'pelicula' // efectos de cámara y ambiente
-  | 'subarriba' | 'numerogrande' | 'dia' | 'lugar' | 'puntos' | 'featuring' | 'episodio' | 'maquina' | 'oficina' | 'cabeza' // rótulos de vlog documental
+  | 'subarriba' | 'numerogrande' | 'dia' | 'lugar' | 'puntos' | 'featuring' | 'episodio' | 'maquina' | 'oficina' | 'cabeza' | 'terminal' // rótulos de vlog documental
   | 'flashcorte' | 'siluetanegro' | 'siluetaparpadeo' | 'bandas' | 'velonegro' // efectos de vlog documental
   | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
   | 'tarjetaflotante' // tarjeta casi negra con iconos que se llena línea a línea (estilo Mejuto)

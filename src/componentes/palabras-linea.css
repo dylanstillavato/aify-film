@@ -1,0 +1,8 @@
+/* Palabras de «cabeza» / «terminal» sobre su clip en la línea de tiempo (se arrastran). */
+.palabras-linea { position: absolute; left: 0; right: 0; bottom: 2px; height: 16px; z-index: 4; pointer-events: none; }
+.palabra-linea {
+  position: absolute; bottom: 0; transform: translateX(-1px); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0 4px 0 3px; height: 15px; line-height: 15px; font-size: 10px; color: #111; background: #ffd84a;
+  border-left: 2px solid #1a1a1a; border-radius: 0 3px 3px 0; cursor: ew-resize; pointer-events: auto; user-select: none;
+}
+.palabra-linea:hover { background: #fff; }

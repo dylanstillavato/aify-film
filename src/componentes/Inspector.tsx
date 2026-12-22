@@ -11,6 +11,7 @@ import { CasillaDetras } from './CasillaDetras';
 import { EditorFundido } from './EditorFundido';
 import { lookEnDirecto } from '../lutVivo';
 import { EditorEstilo } from './PanelPlantilla';
+import { PasarATerminal } from './AjustesDocumental';
 import { editarEstiloClip, escalarTexto, estiloATodos } from '../acciones';
 import { useEffect, useState } from 'react';
 import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, editarGrafico, borrarSeleccion } from '../acciones';
@@ -209,6 +210,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             + Añadir después
           </button>
         </div>
+        {rol === 'Subtítulo' && <PasarATerminal id={id} />}
         {rol === 'Subtítulo' && (
           <div className="fila-botones">
             <button className="boton-sec" onClick={() => borrarSubtitulos(almacen.get().seleccion.length > 1 ? almacen.get().seleccion : [id])}>

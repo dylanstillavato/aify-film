@@ -5,8 +5,8 @@
 //
 // Con varios gráficos del mismo tipo seleccionados, el cambio va a todos (un paso de deshacer).
 import { useState } from 'react';
-import { AJUSTES_DOCUMENTAL, ajusteDe, ajustePorDefecto, repartirTiempos } from '../../shared/parametros-documental.mjs';
-import { cambiar, useEstado } from '../estado';
+import { AJUSTES_DOCUMENTAL, ajusteDe, ajustePorDefecto, repartirTiempos, subtituloATerminal } from '../../shared/parametros-documental.mjs';
+import { almacen, cambiar, useEstado } from '../estado';
 import type { Clip, Grafico } from '../tipos';
 import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import { SelectorColor } from './SelectorColor';
@@ -38,7 +38,7 @@ export function AjustesDocumental({ c }: { c: Clip }) {
   return (
     <div className="ajustes-documental">
       {otros > 0 && <p className="ayuda">Lo que cambies va también a los otros {otros} seleccionados de este tipo.</p>}
-      {g.tipo === 'cabeza' && <PalabrasCabeza c={c} />}
+      {(g.tipo === 'cabeza' || g.tipo === 'terminal') && <PalabrasCabeza c={c} />}
       {grupos.map((gr) => {
         const items = lista.filter((a) => a.grupo === gr);
         const n = items.filter(cambiado).length;
@@ -64,8 +64,23 @@ export function AjustesDocumental({ c }: { c: Clip }) {
           </div>
         );
       })}
+      <div className="fila-botones">
+        <button className="boton-sec" title="Todos sus ajustes (letra, colores, caja, sitio, animación…) pasan a los demás de este tipo en su pista; el texto de cada uno se queda" onClick={() => estiloAPista(c, lista)}>
+          Aplicar a todos los de la pista
+        </button>
+      </div>
     </div>
   );
+}
+
+/** Copia los ajustes de este gráfico a todos los del mismo tipo en su pista (un paso de deshacer). */
+function estiloAPista(c: Clip, lista: Ajuste[]) {
+  const g = c.grafico!;
+  const estilo = Object.fromEntries(lista.map((a) => [a.k, g.datos[a.k] ?? '']));
+  cambiar((p) => ({
+    ...p,
+    clips: p.clips.map((x) => (x.id !== c.id && x.pista === c.pista && x.grafico?.tipo === g.tipo ? { ...x, grafico: { ...x.grafico, datos: { ...x.grafico.datos, ...estilo } } } : x)),
+  }));
 }
 
 function Control({ a, g, fuentesMac, poner }: { a: Ajuste; g: Grafico; fuentesMac: string[]; poner: (v: string | number | undefined) => void }) {
@@ -134,6 +149,13 @@ function Control({ a, g, fuentesMac, poner }: { a: Ajuste; g: Grafico; fuentesMa
         <input type="checkbox" checked={v !== 'no'} onChange={(e) => poner((e.target.checked ? 'si' : 'no') === d ? undefined : e.target.checked ? 'si' : 'no')} /> {a.n}
       </label>
     );
+  if (a.t === 'texto')
+    return (
+      <label className="campo campo-texto">
+        <span>{a.n}</span>
+        <input value={String(v ?? '')} onChange={(e) => poner(e.target.value === d ? undefined : e.target.value)} />
+      </label>
+    );
   if (a.t === 'sel')
     return (
       <label className="campo campo-texto">
@@ -183,6 +205,30 @@ function PalabrasCabeza({ c }: { c: Clip }) {
           Repartir
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Pasa este subtítulo (o los seleccionados) a «Subtítulos tipo terminal» (el «/subtitulos» naranja
+ * del vlog de Gonzalo), en su sitio y con sus momentos por palabra. Un paso de deshacer.
+ */
+export function PasarATerminal({ id }: { id: string }) {
+  const sel = useEstado((e) => e.seleccion);
+  const ids = new Set(sel.length > 1 && sel.includes(id) ? sel : [id]);
+  return (
+    <div className="fila-botones">
+      <button
+        className="boton-sec"
+        title="Caja oscura con «/subtitulos» en naranja y la frase tecleada al ritmo de sus palabras (Gráficos › Vlog documental). Se edita como un gráfico."
+        onClick={() => {
+          const p0 = almacen.get().proyecto;
+          if (!p0.clips.some((x) => ids.has(x.id) && !x.grafico && x.texto)) return;
+          cambiar((p) => ({ ...p, clips: p.clips.map((x) => (ids.has(x.id) && !x.grafico && x.texto ? (subtituloATerminal(x) as Clip) : x)) }));
+        }}
+      >
+        {ids.size > 1 ? `Pasar los ${ids.size} a tipo terminal` : 'Pasar a tipo terminal'}
+      </button>
     </div>
   );
 }

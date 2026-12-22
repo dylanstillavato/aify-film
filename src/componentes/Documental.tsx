@@ -12,7 +12,7 @@ import type { Clip, Grafico, Proyecto } from '../tipos';
 import { almacen } from '../estado';
 import { FORMATOS } from '../../shared/modelo.mjs';
 import { alfaFlashCorte, alfaVeloNegro, AzarPy, ease, semillaFotograma } from '../../shared/documental.mjs';
-import { ajusteDe, CURVAS, girarPunto } from '../../shared/parametros-documental.mjs';
+import { ajusteDe, CURVAS, fraseTerminal, girarPunto, tecleoTerminal } from '../../shared/parametros-documental.mjs';
 import { anclasCabeza } from './cabeza';
 import { alLlegarSilueta, esperarTambien } from './CapaPersona';
 
@@ -302,13 +302,17 @@ function flecha(L: Lienzo, p0: number[], p1: number[], p2: number[], prog: numbe
   }
 }
 
-function featuring({ g, local, L }: Ctx) {
+function featuring({ g, local, dur, L }: Ctx) {
   const [fk, trK] = letraDe(g, 'k');
   const [f, tr] = letraDe(g, 'l');
   const x0 = N(g, 'x0');
   const y0 = N(g, 'y0');
   const p = local / N(g, 'tEntra');
-  const a = Math.trunc(255 * E(p * 4));
+  // Fundido del texto (por defecto, la cuarta parte de la entrada, como antes) y de salida (sin él, no se va).
+  const tf = N(g, 'tFundido');
+  const ts = N(g, 'tFundidoSale');
+  const sale = ts > 0 ? Math.max(0, Math.min(1, E((dur - local) / ts))) : 1;
+  const a = Math.trunc(255 * (tf > 0 ? E(local / tf) : 1) * sale);
   escribe(L, x0 + 3, y0 - 30, g.datos.kicker ?? 'FEATURING', fk, trK, a);
   escribe(L, x0, y0, g.datos.linea1 || '', f, tr, a);
   escribe(L, x0, y0 + N(g, 'interlineado'), g.datos.linea2 || '', f, tr, a);
@@ -319,7 +323,9 @@ function featuring({ g, local, L }: Ctx) {
     const k = N(g, 'flechaEscala');
     const centro: [number, number] = [810 + dx, 340 + dy];
     const pt = (x: number, y: number) => girarPunto([x + dx, y + dy] as [number, number], centro, N(g, 'flechaGiro'), k, A(g, 'flechaVolteo') === 'si');
+    if (sale < 1) L.g.globalAlpha = sale;
     flecha(L, pt(760, 250), pt(860, 330), pt(800, 430), (p - 0.1) * 2.5, A(g, 'flechaColor'), N(g, 'flechaGrosor') * Math.sqrt(k), 26 * k);
+    L.g.globalAlpha = 1;
   }
   return sombraDe(g, L);
 }
@@ -353,7 +359,23 @@ function maquina({ g, local, dur, L }: Ctx) {
   const op = N(g, 'opacidad');
   const a = Math.trunc(op * sal);
   const W = anchoRef(L);
-  escribe(L, (W - anchoTexto(txt, f, tr)) / 2, N(g, 'y0'), letras.slice(0, n).join(''), f, tr, a);
+  const x = (W - anchoTexto(txt, f, tr)) / 2;
+  const escrito = letras.slice(0, n).join('');
+  escribe(L, x, N(g, 'y0'), escrito, f, tr, a);
+  // Cursor detrás de la última letra (Inspector › Cursor): parpadea cada tantos segundos y, si
+  // no sigue al acabar, se va con la última letra.
+  const periodo = N(g, 'cursorParpadeo');
+  const escribiendo = n < letras.length || local < letras.length * N(g, 'intervalo');
+  if (A(g, 'cursor') === 'si' && (escribiendo || A(g, 'cursorSigue') !== 'no') && (!periodo || escribiendo || Math.floor(local / periodo) % 2 === 0)) {
+    const xc = x + (escrito ? anchoTexto(escrito, f, tr) + tr : 0) + f.px * 0.04;
+    const base = N(g, 'y0') + ascenso(f);
+    const anchoM = avance(f, 'M');
+    const forma = A(g, 'cursorForma');
+    const [cx, cy, cw, ch] =
+      forma === 'bloque' ? [xc, base - f.px * 0.72, anchoM * 0.62, f.px * 0.72] : forma === 'guion' ? [xc, base + f.px * 0.05, anchoM * 0.62, Math.max(2, f.px * 0.07)] : [xc, base - f.px * 0.74, Math.max(2, f.px * 0.07), f.px * 0.86];
+    L.g.fillStyle = colorConAlfa(A(g, 'cursorColor'), a);
+    L.g.fillRect(cx * L.s, cy * L.s, cw * L.s, ch * L.s);
+  }
   const tf = N(g, 'tFecha');
   if (local >= tf) {
     const fe = g.datos.fecha || '';
@@ -466,6 +488,73 @@ function cabeza({ c, g, local, fps, L }: Ctx, capa?: 'detras' | 'delante') {
   return L;
 }
 
+/**
+ * Subtítulos tipo terminal (build_vlog2.py de Gonzalo): caja oscura semitransparente que entra
+ * desde la izquierda con «/subtitulos» en naranja y la frase tecleada letra a letra al ritmo de
+ * sus palabras, con cursor de bloque que parpadea. Las palabras y sus momentos, como en «cabeza»
+ * (se arrastran en la línea de tiempo); `frases` = índices de la primera palabra de cada frase.
+ */
+function terminal({ c, g, local, dur, L }: Ctx) {
+  const [f, tr] = letraDe(g, 'l');
+  const [fk, trK] = letraDe(g, 'k');
+  const W = anchoRef(L);
+  const H = L.H / L.s;
+  const pw = N(g, 'cajaAncho');
+  const ph = N(g, 'cajaAlto');
+  let x = N(g, 'x0');
+  let y = N(g, 'y0');
+  const te = N(g, 'tEntra');
+  const tsal = N(g, 'tSale');
+  const ent = te > 0 ? E(local / te) : 1;
+  const sal = tsal > 0 && local > dur - tsal ? E((local - (dur - tsal)) / tsal) : 0;
+  const k = Math.min(1, 1 - ent + sal);
+  let alfa = 1;
+  const entrada = A(g, 'entrada');
+  if (entrada === 'izquierda') x -= (pw + x + 40) * k;
+  else if (entrada === 'derecha') x += (W - x + 40) * k;
+  else if (entrada === 'abajo') y += (H - y + 40) * k;
+  else if (entrada === 'arriba') y -= (ph + y + 40) * k;
+  else if (entrada === 'fundido') alfa = 1 - k;
+  if (alfa <= 0) return L;
+  const gg = L.g;
+  gg.fillStyle = colorConAlfa(A(g, 'cajaColor'), N(g, 'cajaAlfa') * alfa);
+  gg.beginPath();
+  gg.roundRect(x * L.s, y * L.s, pw * L.s, ph * L.s, N(g, 'cajaRadio') * L.s);
+  gg.fill();
+  const esc = f.px / 42; // las medidas del script son para la letra de 42
+  const pad = 30 * esc;
+  escribe(L, x + pad, y + 24 * esc, A(g, 'etiqueta') ?? '/subtitulos', fk, trK, Math.trunc(255 * alfa));
+  const acento = A(g, 'acento');
+  const cw = avance(f, 'm') + tr;
+  const yl = y + 82 * esc;
+  const inter = N(g, 'interlineado');
+  const tx = x + pad + 2 * cw;
+  escribe(L, x + pad, yl, '>', { ...f, color: acento }, tr, Math.trunc(255 * alfa));
+  const ps = String(g.datos.palabras || '').split('|');
+  const ts = String(g.datos.tiempos || '').split('|').map(Number);
+  const frase = fraseTerminal(ps, ts, String(g.datos.frases || ''), local);
+  const parpadeo = N(g, 'cursorParpadeo');
+  const cursorVisible = A(g, 'cursor') !== 'no' && (!parpadeo || Math.floor((c.start + local) * parpadeo) % 2 === 0);
+  let ult = [tx, yl];
+  if (frase) {
+    const { lineas, visibles } = tecleoTerminal(frase.palabras, frase.tiempos, local, N(g, 'tecleo'), N(g, 'columnas'), N(g, 'maxLineas'));
+    let resto = visibles;
+    lineas.forEach((l, i) => {
+      if (resto < 0) return;
+      const cs = [...l];
+      const n = Math.min(cs.length, Math.max(0, resto));
+      resto -= cs.length + 1;
+      escribe(L, tx, yl + i * inter, cs.slice(0, n).join(''), f, tr, Math.trunc(255 * alfa));
+      if (n > 0 || i === 0) ult = [tx + cw * n, yl + i * inter];
+    });
+  }
+  if (cursorVisible) {
+    gg.fillStyle = colorConAlfa(acento, 230 * alfa);
+    gg.fillRect((ult[0] + 3 * esc) * L.s, (ult[1] + 6 * esc) * L.s, cw * 0.8 * L.s, (frase ? 44 : 40) * esc * L.s);
+  }
+  return sombraDe(g, L);
+}
+
 /** Recuadro (px del lienzo) de lo que se ha pintado: se busca en una copia pequeña. */
 const muestra = typeof document !== 'undefined' ? document.createElement('canvas') : null;
 function cajaPintada(L: Lienzo) {
@@ -496,12 +585,37 @@ function velo(color: string, a: number) {
   return a > 0 ? <div className="efecto-lleno" style={{ background: color, opacity: a }} /> : null;
 }
 
+/** Flash de corte: a pantalla entera (el de siempre) o un círculo, óvalo o franja de luz donde se diga. */
+function destello(g: Grafico, a: number, ancho: number) {
+  const color = A(g, 'colorFlash');
+  const forma = A(g, 'forma');
+  if (a <= 0) return null;
+  if (forma === 'pantalla' || !forma) return velo(color, a);
+  const t = N(g, 'tamano');
+  const suave = Math.max(0, Math.min(100, N(g, 'suave'))) / 100;
+  const [fx, fy] = [N(g, 'fx'), N(g, 'fy')];
+  // Hasta (1 − suave) del radio, lleno; de ahí al borde, se apaga.
+  const lleno = `${Math.round((1 - suave) * 1000) / 10}%`;
+  let fondo: string;
+  if (forma === 'franja') {
+    const giro = N(g, 'giroFranja');
+    const medio = t / 2;
+    fondo = `linear-gradient(${180 + giro}deg, transparent ${fy - medio}%, ${color} ${fy - medio * (1 - suave)}%, ${color} ${fy + medio * (1 - suave)}%, transparent ${fy + medio}%)`;
+  } else {
+    // Círculo: el tamaño es el diámetro en % del ancho; óvalo: con la forma de la pantalla.
+    const r = (t / 200) * ancho;
+    const tam = forma === 'circulo' ? `${r}px ${r}px` : `${t / 2}% ${t / 2}%`;
+    fondo = `radial-gradient(${tam} at ${fx}% ${fy}%, ${color} ${lleno}, transparent 100%)`;
+  }
+  return <div className="efecto-lleno" style={{ background: fondo, opacity: a }} />;
+}
+
 /** Rótulos de «Vlog documental» que se pintan con letra (se transforman con ⌘T como un texto). */
 export const esRotuloDocumental = (g: Grafico | undefined) => !!g && g.tipo in PINTORES_TIPOS;
-const PINTORES_TIPOS = { subarriba: 1, numerogrande: 1, dia: 1, lugar: 1, puntos: 1, featuring: 1, episodio: 1, maquina: 1, oficina: 1, cabeza: 1 } as Record<string, 1>;
+const PINTORES_TIPOS = { subarriba: 1, numerogrande: 1, dia: 1, lugar: 1, puntos: 1, featuring: 1, episodio: 1, maquina: 1, oficina: 1, cabeza: 1, terminal: 1 } as Record<string, 1>;
 
-export const TIPOS_DOCUMENTAL = ['subarriba', 'numerogrande', 'dia', 'lugar', 'puntos', 'featuring', 'episodio', 'maquina', 'oficina', 'cabeza', 'flashcorte', 'siluetanegro', 'siluetaparpadeo', 'bandas', 'velonegro'] as const;
-const PINTORES: Partial<Record<string, (x: Ctx, capa?: 'detras' | 'delante') => Lienzo | null>> = { subarriba: subArriba, numerogrande: numeroGrande, dia, lugar, puntos, featuring, episodio, maquina, oficina, cabeza };
+export const TIPOS_DOCUMENTAL = ['subarriba', 'numerogrande', 'dia', 'lugar', 'puntos', 'featuring', 'episodio', 'maquina', 'oficina', 'cabeza', 'terminal', 'flashcorte', 'siluetanegro', 'siluetaparpadeo', 'bandas', 'velonegro'] as const;
+const PINTORES: Partial<Record<string, (x: Ctx, capa?: 'detras' | 'delante') => Lienzo | null>> = { subarriba: subArriba, numerogrande: numeroGrande, dia, lugar, puntos, featuring, episodio, maquina, oficina, cabeza, terminal };
 
 /** El rótulo o efecto a pantalla completa (dentro de .efecto-lleno, como el resto de efectos). */
 export function Documental({ c, local: local0, ancho, capa }: { c: Clip; local: number; ancho: number; capa?: 'detras' | 'delante' }) {
@@ -544,7 +658,7 @@ export function Documental({ c, local: local0, ancho, capa }: { c: Clip; local: 
     // Curva y velocidad de la animación (los subtítulos de la cabeza van al ritmo de lo que se dice).
     E = CURVAS[A(g, 'curva') as keyof typeof CURVAS] || ease;
     cajaFija = null;
-    const ritmo = g.tipo === 'cabeza' ? 1 : Number(A(g, 'ritmo')) || 1;
+    const ritmo = g.tipo === 'cabeza' || g.tipo === 'terminal' ? 1 : Number(A(g, 'ritmo')) || 1;
     const r = pintor({ c, g, local: local * ritmo, dur: c.dur * ritmo, fps, L }, capa);
     E = ease;
     const caja = marca.current;
@@ -588,7 +702,7 @@ export function Documental({ c, local: local0, ancho, capa }: { c: Clip; local: 
       </>
     );
   if (capa === 'detras') return null;
-  if (g.tipo === 'flashcorte') return velo(g.acento || '#FFFFFF', alfaFlashCorte(g, local, c.dur, fps));
+  if (g.tipo === 'flashcorte') return destello(g, alfaFlashCorte(g, local, c.dur, fps), ancho);
   if (g.tipo === 'velonegro') {
     const curva = CURVAS[A(g, 'curva') as keyof typeof CURVAS] || CURVAS.lineal;
     const a = alfaVeloNegro(local, c.dur);

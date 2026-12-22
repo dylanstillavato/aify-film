@@ -9,6 +9,24 @@
 // Tipos de ajuste: num (deslizador), color, fuente, peso (grosor), si (casilla), sel (opciones), texto.
 
 const HN = 'Helvetica Neue';
+const MONO = 'SF Mono';
+const NARANJA = '#FF7A1A';
+
+/**
+ * Silueta en negro y parpadeo: color, opacidad, borde (crecer o encoger), suavizado,
+ * desplazamiento, la persona por delante y el color del fondo. Por defecto, la de siempre:
+ * blanco 242 opaco, el borde de la silueta tal cual, sin mover, la persona tapada, fondo negro.
+ */
+const silueta = () => [
+  { k: 'silColor', n: 'Color', t: 'color', d: '#F2F2F2', grupo: 'Silueta' },
+  { k: 'silOpacidad', n: 'Opacidad', t: 'num', d: 1, min: 0, max: 1, paso: 0.01, grupo: 'Silueta', ver: (v) => `${Math.round(v * 100)} %` },
+  { k: 'silBorde', n: 'Grosor del borde', t: 'num', d: 0, min: -40, max: 120, paso: 1, u: 'px', grupo: 'Silueta' },
+  { k: 'silSuave', n: 'Suavizado', t: 'num', d: 0, min: 0, max: 60, paso: 0.5, u: 'px', grupo: 'Silueta' },
+  { k: 'silX', n: 'Desplazamiento horizontal', t: 'num', d: 0, min: -600, max: 600, paso: 1, u: 'px', grupo: 'Silueta' },
+  { k: 'silY', n: 'Desplazamiento vertical', t: 'num', d: 0, min: -600, max: 600, paso: 1, u: 'px', grupo: 'Silueta' },
+  { k: 'silDetras', n: 'Detrás de la persona (la persona se ve encima)', t: 'si', d: 'no', grupo: 'Silueta' },
+  { k: 'fondoColor', n: 'Color del fondo', t: 'color', d: '#000000', grupo: 'Fondo' },
+];
 
 /** Ajustes de una letra: fuente, grosor, tamaño, espaciado y color (prefijo `p`). */
 function letra(p, nombre, d) {
@@ -72,7 +90,12 @@ export const AJUSTES_DOCUMENTAL = {
     { k: 'flechaColor', n: 'Flecha: color', t: 'color', d: '#FFFFFF', grupo: 'Flecha' },
     { k: 'flechaVolteo', n: 'Flecha: al revés', t: 'si', d: 'no', grupo: 'Flecha' },
     ...sombra(10, 110),
-    ...animacion([{ k: 'tEntra', n: 'Entrada', t: 'num', d: 1, min: 0.1, max: 4, paso: 0.05, u: 's', grupo: 'Animación' }]),
+    ...animacion([
+      { k: 'tEntra', n: 'Entrada (flecha)', t: 'num', d: 1, min: 0.1, max: 4, paso: 0.05, u: 's', grupo: 'Animación' },
+      // Fundido del texto: antes, la cuarta parte de la entrada (0,25 s); el original de Gonzalo, ~0,4 s.
+      { k: 'tFundido', n: 'Fundido de entrada', t: 'num', d: (g) => Number(ajusteDe(g, 'tEntra')) / 4, min: 0, max: 3, paso: 0.01, u: 's', grupo: 'Animación' },
+      { k: 'tFundidoSale', n: 'Fundido de salida', t: 'num', d: 0, min: 0, max: 3, paso: 0.01, u: 's', grupo: 'Animación' },
+    ]),
   ],
   episodio: [
     ...letra('k', 'Rótulo de encima', { familia: HN, peso: 300, px: 21, tr: 17 }),
@@ -95,6 +118,12 @@ export const AJUSTES_DOCUMENTAL = {
       { k: 'sale', n: 'Sale antes del final', t: 'num', d: 0.485, min: 0, max: 3, paso: 0.01, u: 's', grupo: 'Animación' },
       { k: 'tSale', n: 'Salida', t: 'num', d: 0.4, min: 0.05, max: 3, paso: 0.05, u: 's', grupo: 'Animación' },
     ]),
+    // Cursor de máquina de escribir detrás de la última letra (antes no había: sale apagado).
+    { k: 'cursor', n: 'Cursor', t: 'si', d: 'no', grupo: 'Cursor' },
+    { k: 'cursorForma', n: 'Forma', t: 'sel', d: 'barra', ops: [['barra', 'Barra |'], ['bloque', 'Bloque'], ['guion', 'Guion bajo _']], grupo: 'Cursor' },
+    { k: 'cursorColor', n: 'Color', t: 'color', d: (g) => ajusteDe(g, 'lColor'), grupo: 'Cursor' },
+    { k: 'cursorParpadeo', n: 'Parpadeo (cada)', t: 'num', d: 0.5, min: 0, max: 2, paso: 0.05, u: 's', grupo: 'Cursor', ver: (v) => (v ? `${v.toFixed(2)} s` : 'fijo') },
+    { k: 'cursorSigue', n: 'Sigue al acabar de escribir', t: 'si', d: 'si', grupo: 'Cursor' },
   ],
   oficina: [
     ...letra('k', 'Etiqueta', { familia: HN, peso: 700, px: 26, tr: 1.5 }),
@@ -126,8 +155,43 @@ export const AJUSTES_DOCUMENTAL = {
     ]),
   ],
   flashcorte: [
+    { k: 'colorFlash', n: 'Color', t: 'color', d: (g) => g.acento || '#FFFFFF', grupo: 'Destello' },
+    { k: 'fuerza', n: 'Intensidad', t: 'num', d: 1, min: 0, max: 3, paso: 0.05, grupo: 'Destello', ver: (v) => `×${v.toFixed(2)}` },
     { k: 'alfa1', n: 'Primer fotograma', t: 'num', d: 0.85, min: 0, max: 1, paso: 0.01, grupo: 'Destello', ver: (v) => `${Math.round(v * 100)} %` },
     { k: 'alfa2', n: 'Segundo fotograma', t: 'num', d: 0.35, min: 0, max: 1, paso: 0.01, grupo: 'Destello', ver: (v) => `${Math.round(v * 100)} %` },
+    { k: 'pasos', n: 'Duración de cada paso', t: 'num', d: 1, min: 1, max: 12, paso: 1, grupo: 'Destello', ver: (v) => `${v} fotograma${v === 1 ? '' : 's'}` },
+    { k: 'forma', n: 'Forma', t: 'sel', d: 'pantalla', ops: [['pantalla', 'Pantalla entera'], ['circulo', 'Círculo de luz'], ['elipse', 'Óvalo de luz'], ['franja', 'Franja de luz']], grupo: 'Forma y sitio' },
+    { k: 'tamano', n: 'Tamaño', t: 'num', d: 60, min: 5, max: 200, paso: 1, u: '%', grupo: 'Forma y sitio' },
+    { k: 'suave', n: 'Borde suave', t: 'num', d: 60, min: 0, max: 100, paso: 1, u: '%', grupo: 'Forma y sitio' },
+    { k: 'fx', n: 'Horizontal', t: 'num', d: 50, min: -50, max: 150, paso: 1, u: '%', grupo: 'Forma y sitio' },
+    { k: 'fy', n: 'Vertical', t: 'num', d: 50, min: -50, max: 150, paso: 1, u: '%', grupo: 'Forma y sitio' },
+    { k: 'giroFranja', n: 'Giro de la franja', t: 'num', d: 0, min: -90, max: 90, paso: 1, u: '°', grupo: 'Forma y sitio' },
+  ],
+  siluetanegro: silueta(),
+  siluetaparpadeo: silueta(),
+  terminal: [
+    { k: 'etiqueta', n: 'Etiqueta', t: 'texto', d: '/subtitulos', grupo: 'Texto' },
+    ...letra('l', 'Texto', { familia: MONO, peso: 600, px: 42, tr: 0 }),
+    ...letra('k', 'Etiqueta', { familia: MONO, peso: 600, px: 26, tr: 0 }).map((a) => (a.k === 'kColor' ? { ...a, d: NARANJA } : a)),
+    { k: 'acento', n: 'Acento (> y cursor)', t: 'color', d: NARANJA, grupo: 'Texto' },
+    { k: 'columnas', n: 'Letras por línea', t: 'num', d: 20, min: 5, max: 80, paso: 1, grupo: 'Texto' },
+    { k: 'maxLineas', n: 'Líneas como mucho', t: 'num', d: 3, min: 1, max: 10, paso: 1, grupo: 'Texto' },
+    { k: 'interlineado', n: 'Interlineado', t: 'num', d: 60, min: 20, max: 200, paso: 1, u: 'px', grupo: 'Texto' },
+    { k: 'cajaColor', n: 'Color', t: 'color', d: '#0C0C0E', grupo: 'Caja' },
+    { k: 'cajaAlfa', n: 'Opacidad', t: 'num', d: 150, min: 0, max: 255, paso: 1, grupo: 'Caja', ver: (v) => `${Math.round((v / 255) * 100)} %` },
+    { k: 'cajaAncho', n: 'Ancho', t: 'num', d: 600, min: 100, max: 1920, paso: 1, u: 'px', grupo: 'Caja' },
+    { k: 'cajaAlto', n: 'Alto', t: 'num', d: 280, min: 60, max: 1080, paso: 1, u: 'px', grupo: 'Caja' },
+    { k: 'cajaRadio', n: 'Esquinas', t: 'num', d: 14, min: 0, max: 140, paso: 1, u: 'px', grupo: 'Caja' },
+    ...posicion(64, 736),
+    ...sombra(18, 90),
+    ...animacion([
+      { k: 'entrada', n: 'Entra', t: 'sel', d: 'izquierda', ops: [['izquierda', 'Desde la izquierda'], ['derecha', 'Desde la derecha'], ['abajo', 'Desde abajo'], ['arriba', 'Desde arriba'], ['fundido', 'Fundido'], ['ninguna', 'De golpe']], grupo: 'Animación' },
+      { k: 'tEntra', n: 'Entrada', t: 'num', d: 0.35, min: 0, max: 3, paso: 0.01, u: 's', grupo: 'Animación' },
+      { k: 'tSale', n: 'Salida', t: 'num', d: 0.35, min: 0, max: 3, paso: 0.01, u: 's', grupo: 'Animación' },
+      { k: 'tecleo', n: 'Tiempo por letra', t: 'num', d: 0.035, min: 0, max: 0.3, paso: 0.005, u: 's', grupo: 'Animación' },
+      { k: 'cursor', n: 'Cursor', t: 'si', d: 'si', grupo: 'Animación' },
+      { k: 'cursorParpadeo', n: 'Parpadeo del cursor', t: 'num', d: 2.2, min: 0, max: 8, paso: 0.1, u: '/s', grupo: 'Animación', ver: (v) => (v ? `${v.toFixed(1)} por s` : 'fijo') },
+    ]).filter((a) => a.k !== 'ritmo'), // va al ritmo de lo que se dice
   ],
   velonegro: [
     { k: 'colorVelo', n: 'Color', t: 'color', d: '#000000', grupo: 'Velo' },
@@ -195,4 +259,84 @@ export function moverTiemposGrafico(g, d, dur) {
   if (!g || g.tipo !== 'cabeza' || !g.datos?.tiempos || Math.abs(d) < 1e-6) return g;
   const ts = String(g.datos.tiempos).split('|').map((x) => Math.max(0, Math.min(Math.max(0, dur - 0.05), Number(x) + d)));
   return { ...g, datos: { ...g.datos, tiempos: ts.map((x) => x.toFixed(4)).join('|') } };
+}
+
+/**
+ * Mueve la palabra `i` de un «cabeza» o «terminal» (arrastrada en la línea de tiempo) al segundo
+ * `t` del clip, sin pasar a la anterior ni a la siguiente (el orden se queda) ni salir del clip.
+ * Devuelve la lista nueva de momentos (texto con `|`, como se guarda).
+ */
+export function moverPalabra(tiempos, i, t, dur) {
+  const ts = String(tiempos || '').split('|').map(Number);
+  if (i < 0 || i >= ts.length) return String(tiempos || '');
+  const min = i > 0 ? ts[i - 1] + 0.01 : 0;
+  const max = i + 1 < ts.length ? ts[i + 1] - 0.01 : Math.max(0, dur - 0.05);
+  ts[i] = Math.round(Math.max(min, Math.min(max, t)) * 10000) / 10000;
+  return ts.map((x) => x.toFixed(4)).join('|');
+}
+
+/**
+ * Frase del «terminal» que toca en `local`: la última cuya primera palabra ya ha empezado
+ * (0,05 s antes, como el script). `frases` = índices de la primera palabra de cada frase ('0|5|9');
+ * sin ellos, todas las palabras son una frase. null antes de la primera.
+ */
+export function fraseTerminal(palabras, tiempos, frases, local) {
+  const cortes = String(frases || '')
+    .split('|')
+    .map(Number)
+    .filter((x) => Number.isInteger(x) && x > 0 && x < palabras.length);
+  const inicios = [0, ...new Set(cortes)].sort((a, b) => a - b);
+  for (let k = inicios.length - 1; k >= 0; k--) {
+    const a = inicios[k];
+    const b = k + 1 < inicios.length ? inicios[k + 1] : palabras.length;
+    if ((tiempos[a] ?? 0) - 0.05 <= local) return { palabras: palabras.slice(a, b), tiempos: tiempos.slice(a, b) };
+  }
+  return null;
+}
+
+/**
+ * Tecleo del «terminal» (capa_subs del script): cada palabra se teclea desde que se dice, a
+ * `porLetra` s por carácter; las líneas, de `columnas` letras como mucho y `maxLineas` líneas.
+ * Devuelve las líneas de la frase entera y cuántos caracteres (contando espacios) se ven ya.
+ */
+export function tecleoTerminal(palabras, tiempos, local, porLetra = 0.035, columnas = 20, maxLineas = 3) {
+  const pares = palabras.map((w, i) => [String(w).trim(), Number(tiempos[i]) || 0]).filter(([w]) => w);
+  const ws = pares.map(([w]) => w);
+  let visibles = 0;
+  let pos = 0;
+  pares.forEach(([w, Tw]) => {
+    const len = [...w].length;
+    const n = porLetra > 0 ? Math.min(len, Math.max(0, Math.trunc((local - Tw + 0.02) / porLetra))) : len;
+    if (local >= Tw - 0.02) visibles = pos + n;
+    pos += len + 1;
+  });
+  const lineas = [];
+  let cur = '';
+  for (const w of ws) {
+    if (cur && [...cur].length + 1 + [...w].length > columnas) {
+      lineas.push(cur);
+      cur = w;
+    } else cur = (cur + ' ' + w).trim();
+  }
+  if (cur) lineas.push(cur);
+  return { lineas: lineas.slice(0, Math.max(1, maxLineas)), visibles };
+}
+
+/**
+ * Un subtítulo normal (texto con sus momentos por palabra) pasado a «Subtítulos tipo terminal»:
+ * mismo sitio en la línea de tiempo y misma pista, las palabras sin los asteriscos del destacado
+ * y cada una con su momento (o repartidas si no los tiene).
+ */
+export function subtituloATerminal(c) {
+  const palabras = String(c.texto || '')
+    .replace(/\*/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!palabras.length) return c;
+  const ts = Array.isArray(c.tiempos) && c.tiempos.length >= palabras.length ? c.tiempos.slice(0, palabras.length) : repartirTiempos(palabras.length, 0, Math.min(0.3, c.dur / (palabras.length + 1)));
+  const { texto, tiempos, diseno, estilo, cajaTexto, desplazaPalabras, efecto, delante, ...resto } = c;
+  return {
+    ...resto,
+    grafico: { tipo: 'terminal', y: 0.5, escala: 1, datos: { palabras: palabras.join('|'), tiempos: ts.map((x) => Math.max(0, Number(x) || 0).toFixed(4)).join('|') } },
+  };
 }

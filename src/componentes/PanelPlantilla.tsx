@@ -91,6 +91,20 @@ export function EditorEstilo({ rol, e, editar }: { rol: 'subtitulo' | 'titulo'; 
           <input type="checkbox" checked={e.brillo} onChange={(x) => ed({ brillo: x.target.checked })} /> Brillo
         </label>
       </div>
+      {e.caja && (
+        <>
+          <div className="fila-colores">
+            <label>
+              Color de la caja <SelectorColor value={e.caja.color} onChange={(hex) => ed({ caja: { ...e.caja!, color: hex } })} />
+            </label>
+          </div>
+          <label className="campo" title="Doble clic: 55 %">
+            <span>Opacidad de la caja</span>
+            <input type="range" min={0} max={1} step={0.01} value={e.caja.opacidad} onChange={(x) => ed({ caja: { ...e.caja!, opacidad: Number(x.target.value) } })} onDoubleClick={() => ed({ caja: { ...e.caja!, opacidad: 0.55 } })} />
+            <span className="valor">{Math.round(e.caja.opacidad * 100)}%</span>
+          </label>
+        </>
+      )}
       {e.contorno && (
         <>
           <label className="campo">

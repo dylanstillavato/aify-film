@@ -16,7 +16,7 @@ import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { construirAss, prepararFuentes } from './subtitulos.mjs';
 import { filtrosCamara } from '../shared/efectos.mjs';
-import { BLANCO_SILUETA, FOTOGRAMAS_SILUETA, comandosPasoBajo, expresionCurva, expresionesSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO } from '../shared/documental.mjs';
+import { FOTOGRAMAS_SILUETA, blendSilueta, claveMascaraSilueta, comandosPasoBajo, estiloSilueta, expresionCurva, expresionesSilueta, filtrosMascaraSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO, siluetaFotograma } from '../shared/documental.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
 import { anclasLocales, libre, matrizLibre, parametrosMedio, puntosPerspectiva, rectVisible, zonaVisible } from '../shared/transformar.mjs';
 import { piezasPista } from '../shared/transiciones.mjs';
@@ -799,26 +799,76 @@ export function construirGrafo(proyecto, op = {}) {
   }
   // Silueta en negro y parpadeo (vlog documental): en cada fotograma, el fondo por su factor,
   // la silueta en blanco 242 encima y el rebote de exposición (shared/documental.mjs).
+  // Cada efecto con sus ajustes (Inspector › Silueta): color, opacidad y fondo van en la expresión;
+  // los que cambian la forma (borde, suavizado, desplazamiento, la persona delante) van en una
+  // pasada aparte con su máscara retocada. Sin tocar nada, una sola pasada como siempre.
   if (extras?.silueta?.efectos?.length) {
-    const ex = expresionesSilueta(extras.silueta.efectos, fps, A);
-    if (ex.hay) {
+    const grupos = new Map();
+    for (const c of extras.silueta.efectos) {
+      const e = estiloSilueta(c.grafico);
+      const clave = claveMascaraSilueta(e);
+      if (!grupos.has(clave)) grupos.set(clave, { e, efectos: [] });
+      grupos.get(clave).efectos.push(c);
+    }
+    const pasadas = [...grupos.values()].map((gr) => ({ ...gr, ex: expresionesSilueta(gr.efectos, fps, A) })).filter((gr) => gr.ex.hay);
+    if (pasadas.length) {
       const sil = extras.silueta.tramos?.length ? enVentana(extras.silueta) : null;
       let masc = sil?.tramos?.length ? moverMascara(mascaraPersona(proyecto, sil, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A })) : null;
       if (!masc) {
         masc = `sn${k++}`;
         filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(total)},format=gray,setsar=1[${masc}]`);
       }
-      const zonas = extras.silueta.efectos
-        .map((c) => `between(n,${Math.round(c.start * fps) - Math.round(A * fps)},${Math.round(c.start * fps) - Math.round(A * fps) + (FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0)})`)
-        .join('+');
-      const [a, b, et] = [`sa${k++}`, `sb${k++}`, `sl${k++}`];
-      // Las dos entradas numeradas igual (un fotograma de cada una por fotograma del trozo): si no,
-      // blend empareja mal la silueta (a 15 fps, interpolada) y N se adelanta.
-      filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
-      filtros.push(`[${masc}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
-      const S = `${ex.S}*B/255`;
-      filtros.push(`[${a}][${b}]blend=all_expr='min(255,(A*${ex.F}*(1-${S})+${BLANCO_SILUETA}*${S})*${ex.K})':enable='${zonas}'[${et}]`);
-      vfinal = et;
+      // La máscara, una copia por uso (con la persona delante, otra más sin retocar).
+      const usos = pasadas.reduce((x, gr) => x + (gr.e.detras ? 2 : 1), 0);
+      const mascaras = [masc];
+      if (usos > 1) {
+        mascaras.length = 0;
+        for (let i = 0; i < usos; i++) mascaras.push(`sm${k++}`);
+        filtros.push(`[${masc}]split=${usos}${mascaras.map((x) => `[${x}]`).join('')}`);
+      }
+      const f0 = Math.round(A * fps);
+      for (const gr of pasadas) {
+        const { e, ex } = gr;
+        const zonas = gr.efectos
+          .map((c) => `between(n,${Math.round(c.start * fps) - f0},${Math.round(c.start * fps) - f0 + (FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0)})`)
+          .join('+');
+        let m = mascaras.shift();
+        const fm = filtrosMascaraSilueta(e, W, H);
+        if (fm.length) {
+          const et = `sr${k++}`;
+          filtros.push(`[${m}]format=gray,${fm.join(',')}[${et}]`);
+          m = et;
+        }
+        let original = null;
+        if (e.detras) {
+          const [v1, v2] = [`sv${k++}`, `sv${k++}`];
+          filtros.push(`[${vfinal}]split[${v1}][${v2}]`);
+          vfinal = v1;
+          original = v2;
+        }
+        const [a, b, et] = [`sa${k++}`, `sb${k++}`, `sl${k++}`];
+        // Las dos entradas numeradas igual (un fotograma de cada una por fotograma del trozo): si no,
+        // blend empareja mal la silueta (a 15 fps, interpolada) y N se adelanta.
+        filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
+        filtros.push(`[${m}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
+        const S = `${ex.S}*B/255`;
+        const expr = ex.porPlano ? [0, 1, 2].map((i) => `c${i}_expr='${blendSilueta(ex, S, i)}'`).join(':') : `all_expr='${blendSilueta(ex, S)}'`;
+        filtros.push(`[${a}][${b}]blend=${expr}:enable='${zonas}'[${et}]`);
+        vfinal = et;
+        if (original) {
+          // La persona (sin retocar) encima de la silueta en los fotogramas en que hay silueta.
+          const conSil = gr.efectos
+            .flatMap((c) => Array.from({ length: FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0 }, (_, j) => (siluetaFotograma(c.grafico.tipo, j)?.silueta ? `eq(n,${Math.round(c.start * fps) - f0 + j})` : null)))
+            .filter(Boolean)
+            .join('+');
+          const [o1, o2, pa, et2] = [`so${k++}`, `so${k++}`, `sp${k++}`, `sd${k++}`];
+          filtros.push(`[${original}]format=gbrap,settb=1/${fps},setpts=N[${o1}]`);
+          filtros.push(`[${mascaras.shift()}]format=gray,lut=y='if(lte(val\\,16)\\,0\\,val)',settb=1/${fps},setpts=N[${o2}]`);
+          filtros.push(`[${o1}][${o2}]alphamerge[${pa}]`);
+          filtros.push(`[${vfinal}][${pa}]overlay=0:0:format=auto:enable='${conSil || 0}'[${et2}]`);
+          vfinal = et2;
+        }
+      }
     }
   }
   // Copia del vídeo montado (sin textos) de la que sale la persona que va por delante.
