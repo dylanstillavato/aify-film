@@ -10,7 +10,7 @@
 // girar, recortar y la perspectiva se hacen a todos a la vez, desde el centro del grupo, y cada uno
 // guarda su sitio respecto a los demás. Un paso de deshacer para todo el grupo.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave } from '../../shared/modelo.mjs';
+import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave, quitarClave, valorEn } from '../../shared/modelo.mjs';
 import {
   aContenido,
   anguloDesde,
@@ -128,8 +128,9 @@ function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | 
   return null;
 }
 
-/** Cambia una propiedad del encuadre: con keyframes de esa propiedad, en el cabezal. */
-function poner(c: Clip, prop: 'escala' | 'x' | 'y' | 'giro', v: number, t: number): Clip {
+type Libre = 'recorte' | 'esquinas';
+/** Cambia una propiedad del encuadre (o el recorte o la perspectiva): con keyframes de esa propiedad, en el cabezal. */
+function poner<K extends 'escala' | 'x' | 'y' | 'giro' | Libre>(c: Clip, prop: K, v: NonNullable<Clip[K]>, t: number): Clip {
   if (c.claves?.[prop]?.length) return ponerClave(c, prop, fuenteEn(c, Math.min(c.dur, Math.max(0, t - c.start))), v) as Clip;
   return { ...c, [prop]: v };
 }
@@ -411,8 +412,9 @@ export function CajaTransformar() {
       if (i > 3) return;
       // Perspectiva: la esquina sola.
       return gesto(ev, (c0, P) => {
-        const esquinas = esquinasConPunto(c0, geo.p, i, P);
-        return esquinas ? { ...c0, esquinas } : null;
+        // Desde las esquinas del cabezal (con keyframes de perspectiva, las de ese momento).
+        const esquinas = esquinasConPunto(v0, geo.p, i, P);
+        return esquinas ? poner(c0, 'esquinas', esquinas, tc) : null;
       });
     }
     gesto(ev, (c0, P, m) => {
@@ -451,7 +453,7 @@ export function CajaTransformar() {
       if (arriba) r.arriba = lim(u[1], r.abajo);
       if (abajo) r.abajo = lim(1 - u[1], r.arriba);
       const redondo = (x: number) => Math.round(x * 1e4) / 1e4;
-      return { ...c0, recorte: { izq: redondo(r.izq), der: redondo(r.der), arriba: redondo(r.arriba), abajo: redondo(r.abajo) } };
+      return poner(c0, 'recorte', { izq: redondo(r.izq), der: redondo(r.der), arriba: redondo(r.arriba), abajo: redondo(r.abajo) }, tc);
     });
 
   const puntos = [...q, ...q.map((p, i) => [(p[0] + q[(i + 1) % 4][0]) / 2, (p[1] + q[(i + 1) % 4][1]) / 2])];
@@ -520,7 +522,7 @@ export function CajaTransformar() {
 export function valoresTransformar(p: Proyecto, c: Clip) {
   const t = reloj.get().t;
   const v = tipoTransformable(p, c) === 'medio' ? (encuadreEn(c, Math.min(c.dur, Math.max(0, t - c.start))) as Clip) : c;
-  return { escala: v.escala ?? 1, x: v.x ?? 0, y: v.y ?? 0, giro: v.giro ?? 0, escalaX: v.escalaX ?? 1, escalaY: v.escalaY ?? 1, recorte: recorteDe(v), perspectiva: !!c.esquinas && libre({ esquinas: c.esquinas }) };
+  return { escala: v.escala ?? 1, x: v.x ?? 0, y: v.y ?? 0, giro: v.giro ?? 0, escalaX: v.escalaX ?? 1, escalaY: v.escalaY ?? 1, recorte: recorteDe(v), esquinas: (v.esquinas ?? []).length ? v.esquinas! : null, perspectiva: (!!v.esquinas && libre({ esquinas: v.esquinas })) || !!c.claves?.esquinas?.length };
 }
 
 /** Cambia la transformación de un clip desde el inspector (un paso de deshacer). */
@@ -534,6 +536,12 @@ export function editarTransformacion(id: string, cambios: Partial<Pick<Clip, 'es
       if (tipoTransformable(almacen.get().proyecto, c) === 'texto' && !c.cajaTexto && Object.keys(cambios).some((k) => k !== 'x' && k !== 'y')) return c0;
       for (const [k, v] of Object.entries(cambios)) {
         if (k === 'escala' || k === 'x' || k === 'y' || k === 'giro') c = poner(c, k, v as number, t);
+        else if ((k === 'recorte' || k === 'esquinas') && v !== undefined) c = poner(c, k, v as never, t);
+        else if (k === 'esquinas' && c.claves?.esquinas) {
+          // «Quitar perspectiva» con keyframes: fuera también sus keyframes.
+          const { esquinas: _e, ...resto } = c.claves;
+          c = { ...c, esquinas: undefined, claves: Object.keys(resto).length ? resto : undefined };
+        }
         else c = { ...c, [k]: v };
       }
       return c;
@@ -560,11 +568,88 @@ export function restablecerTransformacion(id: string | string[]) {
 }
 function sinTransformar(c: Clip, medio: boolean): Clip {
   const claves = { ...(c.claves || {}) };
-  for (const k of ['escala', 'x', 'y', 'giro'] as const) if (medio || k !== 'escala') delete claves[k];
+  for (const k of ['escala', 'x', 'y', 'giro', 'recorte', 'esquinas'] as const) if (medio || k !== 'escala') delete claves[k];
   const r: Clip = { ...c, x: undefined, y: undefined, giro: undefined, escalaX: undefined, escalaY: undefined, recorte: undefined, esquinas: undefined, cajaTexto: undefined, claves: Object.keys(claves).length ? claves : undefined };
   // En los textos, la escala es su tamaño (se cambia en su panel): se queda.
   if (medio) r.escala = undefined;
   return r;
+}
+
+/** Segundo del bruto bajo el cabezal para el clip (si el cabezal está fuera, el borde más cercano). */
+const fuenteCabezal = (c: Clip) => fuenteEn(c, Math.min(c.dur, Math.max(0, reloj.get().t - c.start)));
+
+/** Rombo del recorte o de la perspectiva: pone un keyframe en el cabezal con lo que se ve, o lo quita si ya hay uno ahí. */
+export function alternarClaveLibre(id: string, prop: Libre) {
+  editarClip(
+    id,
+    (c) => {
+      const f = fuenteCabezal(c);
+      const hay = c.claves?.[prop]?.some((k) => Math.abs(k.t - f) <= 1 / 120);
+      return (hay ? quitarClave(c, prop, f) : ponerClave(c, prop, f, valorEn(c, prop, f))) as Clip;
+    },
+    true,
+  );
+}
+/** Quita los keyframes del recorte o de la perspectiva y deja lo que se ve en el cabezal. */
+export function quitarClavesLibre(id: string, prop: Libre) {
+  editarClip(
+    id,
+    (c) => {
+      const v = valorEn(c, prop, fuenteCabezal(c));
+      const { [prop]: _q, ...resto } = c.claves || {};
+      return { ...c, [prop]: v, claves: Object.keys(resto).length ? resto : undefined } as Clip;
+    },
+    true,
+  );
+}
+
+const ESQUINAS = ['Arriba izq.', 'Arriba dcha.', 'Abajo dcha.', 'Abajo izq.'];
+/** Keyframes del recorte y de la perspectiva, y las 4 esquinas en números (% del ancho y del alto del contenido). */
+function ClavesLibres({ clip, v, ed }: { clip: Clip; v: ReturnType<typeof valoresTransformar>; ed: (c: Parameters<typeof editarTransformacion>[1]) => void }) {
+  const f = fuenteCabezal(clip);
+  const dentroClip = reloj.get().t >= clip.start - 1e-3 && reloj.get().t <= fin(clip) + 1e-3;
+  const fila = (prop: Libre, etiqueta: string) => {
+    const ks = clip.claves?.[prop] || [];
+    const en = ks.some((k) => Math.abs(k.t - f) <= 1 / 120);
+    return (
+      <div className="fila-animable" key={prop}>
+        <span className="mini" style={{ flex: 1 }}>
+          {etiqueta}
+          {ks.length ? ` · ${ks.length} keyframe${ks.length > 1 ? 's' : ''}` : ''}
+        </span>
+        {ks.length > 0 && (
+          <button className="boton-sec mini" title={`Quita los keyframes de ${etiqueta.toLowerCase()} y deja lo que se ve ahora`} onClick={() => quitarClavesLibre(clip.id, prop)}>
+            Quitar keyframes
+          </button>
+        )}
+        <button
+          className={`rombo-boton${en ? ' en' : ks.length ? ' animado' : ''}`}
+          disabled={!dentroClip}
+          title={en ? 'Quitar este keyframe' : `Poner un keyframe de ${etiqueta.toLowerCase()} en el cabezal`}
+          onClick={() => alternarClaveLibre(clip.id, prop)}
+        />
+      </div>
+    );
+  };
+  const esq = v.esquinas ?? [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
+  const ponerEsquina = (i: number, eje: 'x' | 'y', pct: number) => ed({ esquinas: esq.map((e, j) => (j === i ? { ...e, [eje]: Math.round(pct * 1000) / 100000 } : { ...e })) });
+  return (
+    <>
+      {fila('recorte', 'Recorte')}
+      {fila('esquinas', 'Perspectiva')}
+      <details className="esquinas-numeros">
+        <summary className="mini">Esquinas de la perspectiva en números</summary>
+        <div className="campos-transformar">
+          {ESQUINAS.map((et, i) => (
+            <div key={i} style={{ display: 'contents' }}>
+              <Numero etiqueta={`${et} X`} valor={esq[i].x * 100} dec={1} sufijo="%" min={-200} max={200} onAplicar={(x) => ponerEsquina(i, 'x', x)} titulo="Cuánto se mueve la esquina en horizontal (% del ancho del clip)" />
+              <Numero etiqueta={`${et} Y`} valor={esq[i].y * 100} dec={1} sufijo="%" min={-200} max={200} onAplicar={(x) => ponerEsquina(i, 'y', x)} titulo="Cuánto se mueve la esquina en vertical (% del alto del clip)" />
+            </div>
+          ))}
+        </div>
+      </details>
+    </>
+  );
 }
 
 /** Número con coma que se aplica al pulsar Intro o al salir (admite negativos). */
@@ -662,9 +747,10 @@ export function PanelTransformar({ clip, ids }: { clip: Clip; ids?: string[] }) 
           Restablecer transformación
         </button>
       </div>
+      {tipo === 'medio' && !varios && <ClavesLibres clip={clip} v={v} ed={ed} />}
       <p className="ayuda">
         En el visor: arrastra dentro para mover, las asas para escalar (esquinas proporcionales, ⇧ libre; lados en un eje, ⇧ proporcional; ⌥ desde el centro), justo fuera de una esquina para girar (⇧ de 15 en 15°) y ⌘ o Ctrl + esquina para la perspectiva. Con la caja abierta: C recorta, las flechas mueven 1 px (⇧ 10 px), Intro acepta y Esc lo deja como estaba.
-        {tipo === 'medio' && clip.claves && Object.values(clip.claves).some((x) => x?.length) ? ' Con keyframes, la escala, la posición y la rotación se guardan en el cabezal.' : ''}
+        {tipo === 'medio' && clip.claves && Object.values(clip.claves).some((x) => x?.length) ? ' Con keyframes, la escala, la posición, la rotación, el recorte y la perspectiva que los tengan se guardan en el cabezal.' : ''}
         {tipo === 'texto' && !clip.cajaTexto ? ' Pon el cabezal donde se ve el texto para girarlo, estirarlo o recortarlo.' : ''}
       </p>
     </>
@@ -830,8 +916,8 @@ function CajaGrupo({ t }: { t: number }) {
         const nuevos = new Map<string, Clip>();
         for (const m of miembros) {
           const c0 = base.get(m.c.id)!;
-          const esquinas = esquinasConPunto(c0, m.geo.p, i, [m.q[i][0] + v[0], m.q[i][1] + v[1]]);
-          if (esquinas) nuevos.set(m.c.id, { ...c0, esquinas });
+          const esquinas = esquinasConPunto(m.geo.c, m.geo.p, i, [m.q[i][0] + v[0], m.q[i][1] + v[1]]);
+          if (esquinas) nuevos.set(m.c.id, poner(c0, 'esquinas', esquinas, reloj.get().t));
         }
         return nuevos;
       });
@@ -876,7 +962,7 @@ function CajaGrupo({ t }: { t: number }) {
         if (der) r.der = lim(r.der + d.der / anchoPx, r.izq);
         if (arriba) r.arriba = lim(r.arriba + d.arriba / altoPx, r.abajo);
         if (abajo) r.abajo = lim(r.abajo + d.abajo / altoPx, r.arriba);
-        nuevos.set(m.c.id, { ...c0, recorte: { izq: redondo(r.izq), der: redondo(r.der), arriba: redondo(r.arriba), abajo: redondo(r.abajo) } });
+        nuevos.set(m.c.id, poner(c0, 'recorte', { izq: redondo(r.izq), der: redondo(r.der), arriba: redondo(r.arriba), abajo: redondo(r.abajo) }, reloj.get().t));
       }
       return nuevos;
     });
@@ -969,7 +1055,7 @@ export function editarTransformacionVarios(ids: string[], cambios: Partial<Pick<
         const r = val as ReturnType<typeof recorteDe>;
         const lim = (x: number) => Math.max(0, Math.min(0.98, x));
         const n = { izq: lim(w.recorte.izq + r.izq - v.recorte.izq), der: lim(w.recorte.der + r.der - v.recorte.der), arriba: lim(w.recorte.arriba + r.arriba - v.recorte.arriba), abajo: lim(w.recorte.abajo + r.abajo - v.recorte.abajo) };
-        c = { ...c, recorte: recorteDe({ recorte: n }) };
+        c = poner(c, 'recorte', recorteDe({ recorte: n }), t);
       } else c = { ...c, [k]: val };
     }
     nuevos.set(id, c);

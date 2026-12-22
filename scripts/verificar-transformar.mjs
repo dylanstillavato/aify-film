@@ -136,6 +136,55 @@ const CASOS = [
     t: 0.7,
     ventana: { a: 0.5, b: 1 },
   },
+  {
+    nombre: 'keyframes de perspectiva y de escala (vídeo), fotograma a mitad',
+    marcas: [[0.1, 0.1, 'rojo'], [0.9, 0.12, 'verde'], [0.88, 0.9, 'azul'], [0.12, 0.88, 'amarillo']],
+    medio: (marcas) => bruto('g', 1920, 1080, marcas, true),
+    clip: {
+      escala: 0.3,
+      giro: 6,
+      claves: {
+        escala: [{ t: 0, v: 0.25 }, { t: 1, v: 0.35 }],
+        esquinas: [
+          { t: 0, v: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }] },
+          { t: 1, v: [{ x: 0.1, y: 0.06 }, { x: -0.08, y: 0 }, { x: 0, y: -0.05 }, { x: 0.02, y: 0 }] },
+        ],
+      },
+    },
+    t: 0.53,
+  },
+  {
+    nombre: 'keyframes de recorte + perspectiva fija (imagen), fotograma a mitad',
+    marcas: [[0.3, 0.3, 'rojo'], [0.7, 0.3, 'verde'], [0.7, 0.75, 'azul'], [0.3, 0.75, 'amarillo']],
+    medio: (marcas) => bruto('h', 1920, 1080, marcas, false),
+    clip: {
+      escala: 0.3,
+      giro: -10,
+      esquinas: [{ x: 0.04, y: 0.03 }, { x: -0.03, y: 0 }, { x: 0, y: 0 }, { x: 0, y: -0.02 }],
+      claves: {
+        recorte: [
+          { t: 0, v: { izq: 0, der: 0, arriba: 0, abajo: 0 } },
+          { t: 1, v: { izq: 0.25, der: 0.22, arriba: 0.2, abajo: 0.18 }, curva: 'lineal' },
+        ],
+      },
+    },
+    t: 0.6,
+  },
+  {
+    nombre: 'keyframes de recorte y perspectiva con velocidad, por trozos (trozo desde 0,4 s)',
+    marcas: [[0.3, 0.3, 'rojo'], [0.7, 0.3, 'verde'], [0.7, 0.75, 'azul'], [0.3, 0.75, 'amarillo']],
+    medio: (marcas) => bruto('i', 1280, 720, marcas, true),
+    clip: {
+      escala: 0.4,
+      claves: {
+        velocidad: [{ t: 0, v: 0.8 }, { t: 0.8, v: 1.3 }],
+        recorte: [{ t: 0, v: { izq: 0.05, der: 0, arriba: 0, abajo: 0.1 } }, { t: 0.8, v: { izq: 0.2, der: 0.2, arriba: 0.15, abajo: 0.15 } }],
+        esquinas: [{ t: 0.1, v: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }] }, { t: 0.8, v: [{ x: 0, y: 0.08 }, { x: 0, y: -0.04 }, { x: 0, y: 0.05 }, { x: 0, y: -0.06 }] }],
+      },
+    },
+    t: 0.7,
+    ventana: { a: 0.4, b: 1 },
+  },
 ];
 
 let mal = 0;

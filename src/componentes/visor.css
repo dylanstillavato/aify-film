@@ -121,3 +121,8 @@
   font-size: 12px;
   text-align: right;
 }
+.esquinas-numeros summary {
+  cursor: pointer;
+  margin: 6px 0 4px;
+  color: #a8a8b0;
+}

@@ -605,35 +605,67 @@ export function planValido(plan, n) {
 // «Velocidad con keyframes» más abajo.
 
 export const PROPS_ANIMABLES = ['escala', 'x', 'y', 'giro']; // encuadre (vídeo e imagen); giro = rotación libre en grados
-/** Todo lo que puede llevar keyframes: el encuadre, el volumen (audio) y la velocidad. */
-export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'volumen', 'velocidad'];
+/**
+ * Transformación libre con keyframes de varias partes (vídeo e imagen): el recorte
+ * ({ izq, der, arriba, abajo }) y la perspectiva (las 4 esquinas [{ x, y }]). Cada parte se
+ * interpola por su lado, con la misma curva que el resto.
+ */
+export const PROPS_LIBRES_ANIMABLES = ['recorte', 'esquinas'];
+/** Todo lo que puede llevar keyframes: el encuadre, el recorte y la perspectiva, el volumen (audio) y la velocidad. */
+export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'recorte', 'esquinas', 'volumen', 'velocidad'];
 const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, volumen: 1 };
 const suave = (u) => u * u * (3 - 2 * u);
+
+/** Valor de una propiedad sin nada puesto (el recorte y las esquinas, a cero). */
+export function valorBase(prop) {
+  if (prop === 'recorte') return { izq: 0, der: 0, arriba: 0, abajo: 0 };
+  if (prop === 'esquinas') return [0, 1, 2, 3].map(() => ({ x: 0, y: 0 }));
+  return BASE_PROP[prop];
+}
+/** El valor completo (con todas sus partes) de un recorte o unas esquinas. */
+function completo(prop, v) {
+  if (prop === 'recorte') return { ...valorBase('recorte'), ...(v || {}) };
+  if (prop === 'esquinas') return [0, 1, 2, 3].map((i) => ({ x: Number(v?.[i]?.x) || 0, y: Number(v?.[i]?.y) || 0 }));
+  return v;
+}
+function mezclar(a, b, w) {
+  if (typeof a === 'number') return a + ((b ?? a) - a) * w;
+  if (Array.isArray(a)) return a.map((x, i) => mezclar(x, b?.[i], w));
+  const o = {};
+  for (const k of Object.keys(a)) o[k] = mezclar(a[k], b?.[k], w);
+  return o;
+}
 
 /** Valor de una propiedad en el segundo `fuente` del bruto. */
 export function valorEn(c, prop, fuente) {
   if (prop === 'velocidad') return velocidadEnFuente(c, fuente);
   const ks = c.claves?.[prop];
-  if (!ks?.length) return c[prop] ?? BASE_PROP[prop];
-  if (fuente <= ks[0].t) return ks[0].v;
+  const obj = PROPS_LIBRES_ANIMABLES.includes(prop);
+  if (!ks?.length) return obj ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop];
+  const v = (k) => (obj ? completo(prop, k.v) : k.v);
+  if (fuente <= ks[0].t) return v(ks[0]);
   for (let i = 0; i < ks.length - 1; i++) {
     const a = ks[i];
     const b = ks[i + 1];
     if (fuente <= b.t) {
       const u = (fuente - a.t) / Math.max(1e-6, b.t - a.t);
-      return a.v + (b.v - a.v) * (b.curva === 'lineal' ? u : suave(u));
+      return mezclar(v(a), v(b), b.curva === 'lineal' ? u : suave(u));
     }
   }
-  return ks[ks.length - 1].v;
+  return v(ks[ks.length - 1]);
 }
 
-export const tieneClaves = (c) => PROPS_ANIMABLES.some((k) => c.claves?.[k]?.length);
+/** ¿Tiene keyframes de recorte o de perspectiva? */
+export const tieneClavesLibres = (c) => PROPS_LIBRES_ANIMABLES.some((k) => c.claves?.[k]?.length);
+export const tieneClaves = (c) => PROPS_ANIMABLES.some((k) => c.claves?.[k]?.length) || tieneClavesLibres(c);
 
-/** El clip con su encuadre (zoom, posición) en el segundo `local` desde que empieza. */
+/** El clip con su encuadre (zoom, posición, giro, recorte y perspectiva) en el segundo `local` desde que empieza. */
 export function encuadreEn(c, local) {
   if (!tieneClaves(c)) return c;
   const f = fuenteEn(c, local);
-  return { ...c, escala: valorEn(c, 'escala', f), x: valorEn(c, 'x', f), y: valorEn(c, 'y', f), giro: valorEn(c, 'giro', f) };
+  const out = { ...c, escala: valorEn(c, 'escala', f), x: valorEn(c, 'x', f), y: valorEn(c, 'y', f), giro: valorEn(c, 'giro', f) };
+  for (const k of PROPS_LIBRES_ANIMABLES) if (c.claves?.[k]?.length) out[k] = valorEn(c, k, f);
+  return out;
 }
 
 /** Pone (o cambia) un keyframe de `prop` con valor `v` en el segundo `fuente` del bruto. */
@@ -641,7 +673,7 @@ export function ponerClave(c, prop, fuente, v) {
   const ks = [...(c.claves?.[prop] || [])].filter((k) => Math.abs(k.t - fuente) > 1 / 120);
   // El primer keyframe de una propiedad guarda también el valor de antes al principio del clip,
   // para que haya movimiento desde ya (si el cabezal no está en el principio).
-  if (!ks.length && fuente - c.in > 1 / 30) ks.push({ t: c.in, v: c[prop] ?? BASE_PROP[prop] });
+  if (!ks.length && fuente - c.in > 1 / 30) ks.push({ t: c.in, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
   ks.push({ t: fuente, v });
   ks.sort((a, b) => a.t - b.t);
   return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: ks } };

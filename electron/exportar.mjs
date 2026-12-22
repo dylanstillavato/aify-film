@@ -18,9 +18,9 @@ import { construirAss, prepararFuentes } from './subtitulos.mjs';
 import { filtrosCamara } from '../shared/efectos.mjs';
 import { BLANCO_SILUETA, FOTOGRAMAS_SILUETA, comandosPasoBajo, expresionCurva, expresionesSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO } from '../shared/documental.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
-import { anclasLocales, libre, matrizLibre, parametrosMedio, puntosPerspectiva, rectVisible, zonaVisible } from '../shared/transformar.mjs';
+import { anclasLocales, libre, matrizLibre, matrizMedio, parametrosMedio, puntosPerspectiva, rectVisible, zonaVisible } from '../shared/transformar.mjs';
 import { piezasPista } from '../shared/transiciones.mjs';
-import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, esConstante, esRampa, factorConstante, largoFuente, valorEn } from '../shared/modelo.mjs';
+import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, encuadreEn, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, tieneClavesLibres, esConstante, esRampa, factorConstante, largoFuente, valorEn } from '../shared/modelo.mjs';
 
 import { finFuente, mapaVelocidad, normalizarVelocidad, tiempoDeMapa, velocidadEnFuente, velocidadVariable } from '../shared/modelo.mjs';
 
@@ -52,6 +52,41 @@ export function remapeoVelocidad(c, desde = c.in) {
 const f9 = (x) => Number(x).toFixed(9);
 /** «x − a» sin dos signos seguidos («t--0,2»). */
 const menos = (x, a) => (a < 0 ? `(${x}+${f9(-a)})` : `(${x}-${f9(a)})`);
+
+/** Lo que la vista previa parada busca de más en el bruto (src/motor.ts, fuenteQuieta). */
+export const MARGEN_PREVIA = 0.001;
+
+/**
+ * Del bruto al tiempo del clip, con la misma regla que la vista previa: en el fotograma k del clip
+ * se ve el último fotograma del bruto que empieza como mucho en fuenteEn(c, k/fps) + 1 ms.
+ * `inicio` = segundo del bruto del primer fotograma que llega (con PTS ya desde 0). Cada fotograma
+ * va a P = localDeFuente(c, inicio + T − 1 ms) (sin bajar de 0) y `fps` con round=up se queda en
+ * k con el último que tenga P ≤ k/fps.
+ *
+ * Antes se suponía que el primer fotograma leído estaba justo en el `in` (y no en el principio del
+ * fotograma que lo contiene) y `fps` redondeaba al más cercano: con velocidad, o con un bruto de
+ * otros fps (25 en un montaje de 30), la exportación iba muchas veces un fotograma por delante.
+ */
+export function tiempoVideo(c, inicio, fps) {
+  const d = inicio - MARGEN_PREVIA;
+  let e;
+  const m = esConstante(c) ? null : mapaVelocidad(c);
+  if (!m) {
+    const k = esConstante(c) ? factorConstante(c) : 1;
+    const desfase = localDeFuente(c, d);
+    e = Math.abs(k - 1) < 1e-9 ? menos('T', -desfase) : `${menos(`T/${f9(k)}`, -desfase)}`;
+  } else {
+    e = expresionTiempo((T) => localDeFuente(c, d + T), {
+      hasta: Math.max(1 / 30, finFuente(c) - d + 0.5),
+      cortes: m.s.map((s) => s - d),
+      pendienteFinal: 1 / velocidadEnFuente(c, finFuente(c) + 0.5),
+      variable: 'T',
+      // Por debajo del margen de la vista previa también con la velocidad más alta (×8 → 0,125 ms).
+      tol: 2e-5,
+    });
+  }
+  return `settb=AVTB,setpts='max(0,${e})/TB',fps=${fps}:round=up`;
+}
 
 /**
  * Expresión de ffmpeg de una función del tiempo f(x) (x ≥ 0) suave a trozos: parábolas por tramos
@@ -213,7 +248,8 @@ function expresionClaveBruto(c, prop) {
  * (shared/transformar.mjs). Con keyframes, las esquinas son expresiones del tiempo (`tiempo` =
  * segundos desde el principio del clip; por defecto in/fps). null = no se ve nada en el lienzo.
  */
-export function geometriaLibre(c, m, { W, H, fps, gris = false, tiempo = null }) {
+export function geometriaLibre(c, m, { W, H, fps, gris = false, tiempo = null, desde = 0 }) {
+  if (tieneClavesLibres(c)) return geometriaMuestreada(c, m, { W, H, fps, gris, desde });
   const g = dimsGiradas(m, c);
   const animado = tieneClaves(c);
   const pad = 2;
@@ -261,6 +297,89 @@ export function geometriaLibre(c, m, { W, H, fps, gris = false, tiempo = null })
   return f;
 }
 
+/**
+ * Serie de valores por fotograma (0, 1, 2…) como expresión de ffmpeg de la variable `i`: tramos
+ * rectos que se separan de los valores menos de `tol`, en un árbol de if (se evalúa una vez por
+ * fotograma, no por píxel). En los fotogramas, el valor exacto.
+ */
+export function expresionSerie(vals, i, tol = 0.02) {
+  const tramos = [];
+  let a = 0;
+  while (a < vals.length) {
+    let b = a + 1;
+    // Se alarga el tramo mientras la recta de a a b pase cerca de todos los de en medio.
+    while (b < vals.length) {
+      const k = (vals[b] - vals[a]) / (b - a);
+      let ok = true;
+      for (let j = a + 1; j < b && ok; j++) ok = Math.abs(vals[a] + k * (j - a) - vals[j]) <= tol;
+      if (!ok) break;
+      b++;
+    }
+    const fin = Math.max(a, b - 1);
+    tramos.push({ a, va: vals[a], k: fin > a ? (vals[fin] - vals[a]) / (fin - a) : 0 });
+    a = fin + 1 > a ? fin + 1 : a + 1;
+  }
+  const hoja = (t) => (Math.abs(t.k) < 1e-9 ? n(t.va) : `${n(t.va)}+${menos(i, t.a)}*${f9(t.k)}`);
+  const arbol = (lo, hi) => {
+    if (lo === hi) return hoja(tramos[lo]);
+    const mid = (lo + hi) >> 1;
+    return `if(lt(${i},${tramos[mid + 1].a - 0.5}),${arbol(lo, mid)},${arbol(mid + 1, hi)})`;
+  };
+  return arbol(0, tramos.length - 1);
+}
+
+/**
+ * Transformación libre con keyframes de recorte o de perspectiva. Se calcula en cada fotograma del
+ * clip lo mismo que la vista previa (encuadreEn + matrizMedio de shared/transformar.mjs) y se pasa
+ * a ffmpeg como series por fotograma: con el recorte animado, un primer `perspective` (en sentido
+ * fuente) estira lo visible del bruto a todo el fotograma; después, como geometriaLibre, borde
+ * transparente y `perspective` en sentido destino a las esquinas de cada fotograma. `desde` =
+ * segundo del clip del primer fotograma que llega (en la máscara de la persona, el del tramo).
+ */
+export function geometriaMuestreada(c, m, { W, H, fps, gris = false, desde = 0 }) {
+  const g = dimsGiradas(m, c);
+  const pad = 2;
+  const nF = Math.max(1, Math.ceil(c.dur * fps - desde * fps - 1e-6) + 1);
+  const recorteAnimado = !!c.claves?.recorte?.length;
+  // Sin recorte animado, el recorte (fijo) se hace con crop como siempre.
+  const fijo = recorteAnimado ? { u0: 0, u1: 1, v0: 0, v1: 1 } : rectVisible(c);
+  const x0 = Math.max(0, Math.min(g.ancho - 2, Math.floor(fijo.u0 * g.ancho)));
+  const x1 = Math.max(x0 + 2, Math.min(g.ancho, Math.ceil(fijo.u1 * g.ancho)));
+  const y0 = Math.max(0, Math.min(g.alto - 2, Math.floor(fijo.v0 * g.alto)));
+  const y1 = Math.max(y0 + 2, Math.min(g.alto, Math.ceil(fijo.v1 * g.alto)));
+  const rFijo = { u0: x0 / g.ancho, u1: x1 / g.ancho, v0: y0 / g.alto, v1: y1 / g.alto };
+  const fuente = Array.from({ length: 8 }, () => []); // recorte: esquinas en px del bruto (orden de ffmpeg)
+  const destino = Array.from({ length: 8 }, () => []);
+  let algo = false;
+  for (let k = 0; k < nF; k++) {
+    const e = encuadreEn(c, desde + k / fps);
+    const r = recorteAnimado ? rectVisible(e) : rFijo;
+    if (recorteAnimado) {
+      [[r.u0, r.v0], [r.u1, r.v0], [r.u0, r.v1], [r.u1, r.v1]].forEach(([u, v], j) => {
+        fuente[2 * j].push(u * g.ancho);
+        fuente[2 * j + 1].push(v * g.alto);
+      });
+    }
+    const pts = puntosPerspectiva(matrizMedio(m, e, W, H), r, W, H, pad);
+    if (pts) algo = true;
+    // Detrás del horizonte en este fotograma: fuera del lienzo (no se ve).
+    (pts || [[-4 * W, -4 * H], [-4 * W + 2, -4 * H], [-4 * W, -4 * H + 2], [-4 * W + 2, -4 * H + 2]]).forEach(([x, y], j) => {
+      destino[2 * j].push(x);
+      destino[2 * j + 1].push(y);
+    });
+  }
+  if (!algo) return null;
+  const i = '(in-1)';
+  const f = [`crop=${x1 - x0}:${y1 - y0}:${x0}:${y0}`];
+  if (recorteAnimado) {
+    f.pop();
+    f.push(`perspective=${fuente.map((v, j) => `${j % 2 ? 'y' : 'x'}${j >> 1}='${expresionSerie(v, i)}'`).join(':')}:sense=source:interpolation=cubic:eval=frame`);
+  }
+  f.push(`scale=${W - 2 * pad}:${H - 2 * pad}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`, `pad=${W}:${H}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
+  f.push(`perspective=${destino.map((v, j) => `${j % 2 ? 'y' : 'x'}${j >> 1}='${expresionSerie(v, i)}'`).join(':')}:sense=destination:interpolation=cubic:eval=frame`);
+  return f;
+}
+
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
 export function leerLook(ruta) {
   if (!ruta) return null;
@@ -300,10 +419,13 @@ export function inicioFotograma(desde, fpsFuente) {
 export function entradaVideo(ruta, desde, d, fpsFuente = 0) {
   const ini = inicioFotograma(desde, fpsFuente);
   const dd = d + (desde - ini);
-  if (!esTS(ruta)) return { args: ['-ss', n(ini), '-t', n(dd), '-i', ruta], pre: 'setpts=PTS-STARTPTS' };
+  // Segundo del bruto del primer fotograma que llega: el que contiene `desde`.
+  const inicio = fpsFuente > 0 ? Math.floor(desde * fpsFuente + 1e-6) / fpsFuente : desde;
+  if (!esTS(ruta)) return { args: ['-ss', n(ini), '-t', n(dd), '-i', ruta], pre: 'setpts=PTS-STARTPTS', inicio };
   return {
     args: ['-t', n(ini + dd + 0.5), '-i', ruta],
     pre: `setpts=PTS-STARTPTS,trim=start=${n(ini)}:duration=${n(dd + 0.1)},setpts=PTS-STARTPTS`,
+    inicio,
   };
 }
 
@@ -359,7 +481,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
     ].filter(Boolean).join(',');
     if (libre(c)) {
       // Transformación libre: la silueta pasa por la misma geometría que el vídeo.
-      const geo = geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})` });
+      const geo = geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})`, desde: local0 });
       if (!geo) {
         entradas.pop();
         hueco(d);
@@ -489,12 +611,12 @@ export function construirGrafo(proyecto, op = {}) {
       const s0 = Math.max(0, Math.floor(c.in * fps + 1e-6) / fps);
       const s1 = Math.max(s0 + 1 / fps, Math.ceil((c.in + largoFuente(c)) * fps - 1e-6) / fps + 1 / fps);
       const sub = montarCompuesto(m, { ventana: { a: s0, b: s1 }, soloVideo: true });
-      // settb: el montaje de dentro sale en 1/fps y el remapeo de velocidad necesita más resolución
-      // (con 1/fps los tiempos se truncaban al fotograma de antes y se veía uno adelantado).
-      return { ref: sub, pre: `trim=start=${n(c.in - s0)},settb=AVTB,setpts=PTS-STARTPTS` };
+      // El montaje de dentro empieza en s0 (el fotograma que contiene el `in`); tiempoVideo lo lleva
+      // a su sitio (settb: el montaje de dentro sale en 1/fps y el remapeo necesita más resolución).
+      return { ref: sub, pre: 'settb=AVTB,setpts=PTS-STARTPTS', inicio: s0 };
     }
     const ent = entrada(c, true);
-    return typeof ent === 'number' ? { ref: `${ent}:v`, pre: 'setpts=PTS-STARTPTS' } : { ref: `${ent.i}:v`, pre: ent.pre };
+    return typeof ent === 'number' ? { ref: `${ent}:v`, pre: 'setpts=PTS-STARTPTS', inicio: c.in } : { ref: `${ent.i}:v`, pre: ent.pre, inicio: ent.inicio };
   };
   /** Sonido de un clip: lo que va entre corchetes. */
   const entradaA = (c) => {
@@ -512,7 +634,7 @@ export function construirGrafo(proyecto, op = {}) {
     if (deVideo && m.tipo !== 'imagen') {
       const ev = entradaVideo(m.ruta, c.in, largoFuente(c), m.fps);
       entradas.push(ev.args);
-      return { i: idx, pre: ev.pre };
+      return { i: idx, pre: ev.pre, inicio: ev.inicio };
     }
     if (m.tipo === 'imagen') {
       entradas.push(['-loop', '1', '-framerate', String(fps), '-t', n(c.dur), '-i', m.ruta]);
@@ -601,11 +723,11 @@ export function construirGrafo(proyecto, op = {}) {
         if (!geo) {
           return null;
         }
-        const { ref: i, pre } = entradaV(c);
+        const { ref: i, pre, inicio } = entradaV(c);
         const [sc, bg] = [`lc${k++}`, `lb${k++}`];
         filtros.push(
           `[${i}]` +
-            [pre, remapeoVelocidad(c), `fps=${fps}`, congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, 'format=yuva420p']
+            [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, 'format=yuva420p']
               .filter(Boolean)
               .join(',') +
             `[${sc}]`,
@@ -627,8 +749,8 @@ export function construirGrafo(proyecto, op = {}) {
         // Clip fuera del lienzo: no se ve nada.
         return null;
       }
-      const { ref: i, pre } = entradaV(c);
-      const remapeo = remapeoVelocidad(c);
+      const { ref: i, pre, inicio } = entradaV(c);
+      const remapeo = tiempoVideo(c, inicio, fps);
       if (tieneClaves(c)) {
         // Zoom y posición con keyframes: se escala cada fotograma a su tamaño y se coloca encima
         // de un fondo del lienzo (overlay recorta lo que sale).
@@ -641,10 +763,11 @@ export function construirGrafo(proyecto, op = {}) {
           // Zoom animado: overlay no admite que el tamaño cambie a mitad (se quedaba con el del
           // primer fotograma y la posición se iba). Se recorta en cada fotograma la parte del bruto
           // que se ve (perspective, mismo tamaño siempre) y se lleva al lienzo: mismo encuadre que
-          // escalar y colocar. `t` = in / fps (tras fps, los fotogramas van seguidos desde 0).
+          // escalar y colocar. `t` = (in − 1) / fps: en perspective, `in` ya vale 1 en el primer
+          // fotograma (con in / fps el zoom iba un fotograma por delante de la vista previa).
           const Sw = par(g.ancho * cubrir0);
           const Sh = par(g.alto * cubrir0);
-          const T = (e) => e.replace(/\bt\b/g, `(in/${fps})`);
+          const T = (e) => e.replace(/\bt\b/g, `((in-1)/${fps})`);
           const [e, X, Y] = [T(esc), T(ex), T(ey)];
           const L = `((${Sw}*(${e})-${W})/2-(${X})*${W})/(${e})`;
           const A = `((${Sh}*(${e})-${H})/2-(${Y})*${H})/(${e})`;
@@ -652,7 +775,7 @@ export function construirGrafo(proyecto, op = {}) {
           const B = `(${A}+${H}/(${e}))`;
           filtros.push(
             `[${i}]` +
-              [pre, remapeo, `fps=${fps}`, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
+              [pre, remapeo, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
                 `scale=${Sw}:${Sh}:flags=bicubic`,
                 `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame`,
                 `scale=${W}:${H}:flags=bicubic`,
@@ -667,7 +790,7 @@ export function construirGrafo(proyecto, op = {}) {
         }
         filtros.push(
           `[${i}]` +
-            [pre, remapeo, `fps=${fps}`, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
+            [pre, remapeo, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
               `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
               `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
         );
@@ -680,7 +803,6 @@ export function construirGrafo(proyecto, op = {}) {
       const cadena = [
         pre,
         remapeo,
-        `fps=${fps}`,
         congela,
         salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null,
         look,

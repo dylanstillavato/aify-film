@@ -22,6 +22,7 @@ import { detrasAMano, detrasEfectivo, hayDetrasAMano } from '../shared/detras.mj
 import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
+import { registrarAlmacenamiento } from './almacenamiento.mjs';
 import { registrarAnalisis } from './analisis.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
 
@@ -128,6 +129,8 @@ function menu() {
           { type: 'separator' },
           { label: 'Importar medios…', accelerator: 'CmdOrCtrl+I', click: accion('importar') },
           { label: 'Exportar…', accelerator: 'CmdOrCtrl+E', click: accion('exportar') },
+          { type: 'separator' },
+          { label: 'Almacenamiento…', click: accion('almacenamiento') },
         ],
       },
       {
@@ -172,6 +175,22 @@ function destinos() {
 
 alPintarCompuesto(pintarCompuesto);
 
+// Lo que la vista previa tiene pedido y cómo rehacerlo si desaparece (limpiado o movido en
+// Almacenamiento): el servidor avisa al pedirlo y no estar, y se rehace solo.
+const rehacer = new Map();
+const rehaciendo = new Set();
+const siFalta = (ruta, fn) => rehacer.set(ruta, fn);
+function faltaArchivo(ruta) {
+  const fn = rehacer.get(ruta);
+  if (!fn || rehaciendo.has(ruta)) return;
+  rehaciendo.add(ruta);
+  if (process.env.AIFY_FILM_LOG) console.log(`[almacen] falta ${ruta}: se rehace`);
+  Promise.resolve()
+    .then(fn)
+    .catch(() => {})
+    .finally(() => rehaciendo.delete(ruta));
+}
+
 async function prepararMedio(id, medio) {
   const avisar = (cambios) => enviar('medio:progreso', { id, ...cambios });
   if (medio.vozLimpia && fs.existsSync(medio.vozLimpia)) avisar({ urlVoz: servidor.url(medio.vozLimpia) });
@@ -179,14 +198,19 @@ async function prepararMedio(id, medio) {
     if (medio.compuesto) {
       // Clip unido: su montaje de dentro, pintado al tamaño de un proxy (y de ahí la tira y la onda).
       const p = await proxy(medio, (pct) => avisar({ proxyPct: pct }));
+      siFalta(p, () => prepararMedio(id, medio));
       avisar({ proxyPct: 1, urlProxy: servidor.url(p) });
       const conArchivo = { ...medio, ruta: p };
       tira(conArchivo).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } })).catch(() => {});
       if (medio.audio) onda(conArchivo).then((picos) => avisar({ picos })).catch(() => {});
     } else if (medio.tipo === 'video') {
-      const t = tira(medio).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } }));
+      const t = tira(medio).then((info) => {
+        siFalta(info.ruta, () => prepararMedio(id, medio));
+        avisar({ tira: { ...info, url: servidor.url(info.ruta) } });
+      });
       const o = medio.audio ? onda(medio).then((picos) => avisar({ picos })).catch(() => {}) : null;
       const p = await proxy(medio, (pct) => avisar({ proxyPct: pct }));
+      siFalta(p, () => prepararMedio(id, medio));
       avisar({ proxyPct: 1, urlProxy: servidor.url(p) });
       await Promise.all([t, o]);
     } else if (medio.tipo === 'audio') {
@@ -276,6 +300,34 @@ function motorTrozos() {
 ipcMain.handle('trozos:pausar', async (_e, si) => motorTrozos().pausar(si));
 ipcMain.handle('trozos:activar', async (_e, si) => motorTrozos().activar(si));
 ipcMain.handle('trozos:estado', async () => motorTrozos().estado());
+
+// Almacenamiento (Archivo → Almacenamiento…): cachés, espacio libre y limpiar o mover lo que sobra.
+// Cuentan como en uso los medios del proyecto abierto (autoguardado), los recientes y los que
+// salen en el inicio tocados en los últimos 30 días.
+registrarAlmacenamiento({
+  ipcMain,
+  dialog,
+  ventana: () => ventana,
+  enviar,
+  cache: CACHE,
+  dirTrozos: path.join(app.getPath('userData'), 'trozos'),
+  trozos: () => motorTrozos(),
+  proyectos: () => {
+    let recientes = [];
+    try {
+      recientes = JSON.parse(fs.readFileSync(RECIENTES(), 'utf8'));
+    } catch {}
+    const hace30 = Date.now() - 30 * 24 * 3600 * 1000;
+    const tocados = buscarProyectos().filter((r) => {
+      try {
+        return fs.statSync(r).mtimeMs > hace30;
+      } catch {
+        return false;
+      }
+    });
+    return [...new Set([AUTOGUARDADO(), ...recientes, ...tocados])].filter((r) => fs.existsSync(r));
+  },
+});
 
 ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
   try {
@@ -646,6 +698,10 @@ ipcMain.handle('looks:elegir', async () => {
 ipcMain.handle('medios:proxyLook', async (_e, id, medio, look) => {
   try {
     const ruta = await proxyConLook(medio, leerLook(look), (pct) => enviar('medio:progreso', { id, lookPct: { [look]: pct } }));
+    siFalta(ruta, async () => {
+      const r = await proxyConLook(medio, leerLook(look), () => {});
+      enviar('medio:progreso', { id, lookUrl: { [look]: servidor.url(r) } });
+    });
     enviar('medio:progreso', { id, lookUrl: { [look]: servidor.url(ruta) } });
   } catch (e) {
     enviar('medio:progreso', { id, error: `Color: ${String(e.message).slice(0, 200)}` });
@@ -1087,7 +1143,7 @@ function buscarProyectos() {
   andar(path.join(os.homedir(), 'Movies'), 0);
   return out;
 }
-const MINIS = path.join(os.homedir(), 'Library/Caches/aify-film/minis');
+const MINIS = path.join(CACHE, 'minis');
 ipcMain.handle('inicio:proyectos', async () => {
   fs.mkdirSync(MINIS, { recursive: true });
   const lista = [];
@@ -1266,7 +1322,14 @@ async function capturarVisor(rutaTrabajo) {
       falta = await listo(t);
       ok = falta ? 0 : ok + 1;
     }
-    const r = await js(`(() => { const b = document.querySelector('.lienzo').getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()`);
+    // Para comprobar la interfaz: `js` (se ejecuta antes de la foto), `menu` (una opción del menú) y
+    // `ventanaEntera` (la ventana entera, no solo el lienzo).
+    if (tr.js) await js(`(async () => { ${tr.js} })().then(() => true)`);
+    if (tr.menu) enviar('menu', tr.menu);
+    if (tr.js || tr.menu) await espera(tr.esperaInterfaz || 1500);
+    const r = tr.ventanaEntera
+      ? { x: 0, y: 0, ...(await js('({ width: window.innerWidth, height: window.innerHeight })')) }
+      : await js(`(() => { const b = document.querySelector('.lienzo').getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()`);
     if (tr.diagnostico)
       console.log(
         '[visor:clips]',
@@ -1311,7 +1374,7 @@ async function capturarVisor(rutaTrabajo) {
 app.whenReady().then(async () => {
   if (process.env.AIFY_FILM_VISOR) {
     app.dock?.hide();
-    servidor = await arrancarServidor();
+    servidor = await arrancarServidor({ alFaltar: faltaArchivo });
     try {
       await capturarVisor(process.env.AIFY_FILM_VISOR);
       pararCodificaciones();
@@ -1325,7 +1388,7 @@ app.whenReady().then(async () => {
   }
   if (process.env.AIFY_FILM_EXPORTAR) {
     app.dock?.hide();
-    servidor = await arrancarServidor();
+    servidor = await arrancarServidor({ alFaltar: faltaArchivo });
     try {
       await exportarSinVentana(process.env.AIFY_FILM_EXPORTAR);
       pararCodificaciones();
@@ -1339,7 +1402,7 @@ app.whenReady().then(async () => {
   }
   // Sin empaquetar (npm start), el Dock enseñaría el icono de Electron: se pone el de @Film.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(path.join(AQUI, '..', 'build', 'icon.png'));
-  servidor = await arrancarServidor();
+  servidor = await arrancarServidor({ alFaltar: faltaArchivo });
   menu();
   crearVentana();
   vigilarVolumenes();

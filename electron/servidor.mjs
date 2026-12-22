@@ -1,6 +1,8 @@
 // Servidor local de archivos para los <video>/<audio> de la vista previa, con Range
 // (para poder saltar a cualquier punto). Solo en 127.0.0.1, con token y solo las
-// rutas que el proceso principal ha autorizado.
+// rutas que el proceso principal ha autorizado. Si una ruta autorizada ya no está (un proxy que se
+// ha limpiado o movido en Almacenamiento), se avisa con `alFaltar(ruta)` para que se rehaga; la URL
+// lleva la fecha del archivo, así la nueva es otra y la vista previa la vuelve a cargar.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -14,13 +16,18 @@ const TIPOS = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif',
 };
 
-export function arrancarServidor() {
+export function arrancarServidor({ alFaltar = null } = {}) {
   const token = crypto.randomBytes(16).toString('hex');
   const permitidas = new Set();
   const servidor = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const ruta = u.searchParams.get('p');
     if (u.searchParams.get('t') !== token || !ruta || !permitidas.has(ruta) || !fs.existsSync(ruta)) {
+      if (alFaltar && ruta && permitidas.has(ruta) && u.searchParams.get('t') === token) {
+        try {
+          alFaltar(ruta);
+        } catch {}
+      }
       res.writeHead(404).end();
       return;
     }
@@ -54,9 +61,17 @@ export function arrancarServidor() {
       res({
         url(ruta) {
           permitidas.add(ruta);
-          return `http://127.0.0.1:${puerto}/f?t=${token}&p=${encodeURIComponent(ruta)}`;
+          let v = 0;
+          try {
+            v = Math.round(fs.statSync(ruta).mtimeMs);
+          } catch {}
+          return `http://127.0.0.1:${puerto}/f?t=${token}&p=${encodeURIComponent(ruta)}&v=${v}`;
         },
         origen: `http://127.0.0.1:${puerto}`,
+        cerrar() {
+          servidor.closeAllConnections?.();
+          servidor.close();
+        },
       });
     });
   });

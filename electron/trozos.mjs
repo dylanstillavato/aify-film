@@ -124,6 +124,8 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
     const ls = lista(ultimo.proyecto, ultimo.rapido);
     const e = {
       activo,
+      // Con el disco casi lleno no se adelantan trozos: la interfaz lo dice.
+      sinEspacio: libres(dirCache) < MINIMO_LIBRE,
       total: Math.max(duracionProyecto(ultimo.proyecto), 1 / ultimo.proyecto.fps),
       trozos: ls.map(({ v, h }) => ({ a: v.a, b: v.b, listo: hay(h), haciendo: actual?.h === h })),
     };
@@ -240,6 +242,18 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
       estado();
     },
     estado,
+    /** Huellas de los trozos del montaje abierto tal y como está (no se limpian). */
+    vigentes() {
+      const out = new Set();
+      if (ultimo) for (const { h } of lista(ultimo.proyecto, ultimo.rapido)) out.add(h);
+      if (actual) out.add(actual.h);
+      return out;
+    },
+    /** Algo ha cambiado en la carpeta (limpieza): se repinta la línea y se rehace lo que falte. */
+    revisar() {
+      estado();
+      if (!parado && !actual) programar(1500);
+    },
     /**
      * Exportación final: hace los trozos que falten, mezcla el audio y lo pega todo.
      * Devuelve { promesa, cancelar }. onProgreso(0..1, paso).
@@ -268,6 +282,17 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
             tarea = null;
             hechos++;
             estado();
+          }
+          // Si mientras tanto se ha borrado o movido algún trozo (Almacenamiento), se vuelve a hacer.
+          for (let vuelta = 0; vuelta < 2; vuelta++) {
+            const perdidos = ls.filter(({ h }) => !hay(h));
+            for (const { v, h, banderas } of perdidos) {
+              if (cancelado) throw new Error('Exportación cancelada');
+              onProgreso?.(pesoTrozos, `Rehaciendo un trozo que faltaba (${v.a.toFixed(0)}-${v.b.toFixed(0)} s)`);
+              tarea = hacer(proyecto, v, h, { rapido, banderas });
+              await tarea.promesa;
+              tarea = null;
+            }
           }
           if (cancelado) throw new Error('Exportación cancelada');
           onProgreso?.(pesoTrozos, 'Mezclando el audio');

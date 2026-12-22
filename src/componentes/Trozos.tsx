@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { reloj } from '../estado';
 import './trozos.css';
 
-type Estado = { activo: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] };
+type Estado = { activo: boolean; sinEspacio?: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] };
 
 export function useTrozos() {
   const [e, setE] = useState<Estado | null>(null);
@@ -37,7 +37,7 @@ export function LineaTrozos({ zoom }: { zoom: number }) {
   if (!e || !e.trozos.length) return null;
   const listos = e.trozos.filter((t) => t.listo).length;
   const titulo = e.activo
-    ? `Exportación por trozos: ${listos} de ${e.trozos.length} listos. Al exportar solo se hacen los que faltan. Clic para apagarla.`
+    ? `Exportación por trozos: ${listos} de ${e.trozos.length} listos.${e.sinEspacio ? ' Parada: queda muy poco disco (libera espacio en Archivo → Almacenamiento).' : ''} Al exportar solo se hacen los que faltan. Clic para apagarla.`
     : 'Exportación por trozos apagada. Clic para encenderla.';
   return (
     <div

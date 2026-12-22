@@ -1,0 +1,88 @@
+/* Almacenamiento (Archivo → Almacenamiento…) */
+.modal.almacen {
+  width: 620px;
+  max-height: 88vh;
+  overflow: auto;
+}
+.almacen-disco {
+  font-size: 13px;
+}
+.almacen-disco.poco b {
+  color: #ff8a65;
+}
+.almacen-barra {
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.almacen-barra > div {
+  height: 100%;
+  background: #8a8a90;
+}
+.almacen-disco.poco .almacen-barra > div {
+  background: #ff8a65;
+}
+.almacen-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.almacen-tabla td {
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.almacen-tabla .num {
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.almacen-tabla tr.total td {
+  font-weight: 600;
+  border-bottom: 0;
+}
+.almacen-acciones {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.almacen-confirmar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.almacen-lista {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.almacen-lista > div {
+  display: grid;
+  grid-template-columns: 150px 1fr auto;
+  gap: 8px;
+  padding: 2px 0;
+}
+.almacen-lista .nombre {
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.almacen-lista .num {
+  font-variant-numeric: tabular-nums;
+}
+.boton.peligro {
+  background: #e5484d;
+  color: #fff;
+}
+.aviso-espacio {
+  bottom: 96px;
+  border-color: #ff8a65;
+}

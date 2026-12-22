@@ -118,7 +118,9 @@ export function libre(c) {
     Math.abs((c.escalaX ?? 1) - 1) > 1e-6 ||
     Math.abs((c.escalaY ?? 1) - 1) > 1e-6 ||
     hayRecorte(c) ||
-    hayEsquinas(c)
+    hayEsquinas(c) ||
+    !!c.claves?.recorte?.length ||
+    !!c.claves?.esquinas?.length
   );
 }
 
