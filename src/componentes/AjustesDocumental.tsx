@@ -6,7 +6,7 @@
 // Con varios gráficos del mismo tipo seleccionados, el cambio va a todos (un paso de deshacer).
 import { useState } from 'react';
 import { AJUSTES_DOCUMENTAL, ajusteDe, ajustePorDefecto, repartirTiempos, subtituloATerminal } from '../../shared/parametros-documental.mjs';
-import { almacen, cambiar, useEstado } from '../estado';
+import { almacen, cambiar, cambiarSinPaso, useEstado } from '../estado';
 import type { Clip, Grafico } from '../tipos';
 import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import { SelectorColor } from './SelectorColor';
@@ -33,7 +33,11 @@ export function AjustesDocumental({ c }: { c: Clip }) {
   if (!lista) return null;
   const grupos = [...new Set(lista.map((a) => a.grupo))];
   const otros = seleccion.filter((id) => id !== c.id).length;
-  const poner = (k: string, v: string | number | undefined) => editarDatos(c, seleccion, { [k]: v === undefined ? '' : String(v) });
+  const poner = (k: string, v: string | number | undefined) => {
+    editarDatos(c, seleccion, { [k]: v === undefined ? '' : String(v) });
+    // Flash de corte: con más fotogramas por paso, el clip se alarga para que quepan los dos pasos.
+    if (g.tipo === 'flashcorte' && k === 'pasos' && (g.datos.modo || 'corte') !== 'lineal') alargarFlash(c, seleccion, Number(v ?? 1) || 1);
+  };
   const cambiado = (a: Ajuste) => g.datos[a.k] !== undefined && g.datos[a.k] !== '';
   return (
     <div className="ajustes-documental">
@@ -71,6 +75,13 @@ export function AjustesDocumental({ c }: { c: Clip }) {
       </div>
     </div>
   );
+}
+
+/** Los flashes de corte seleccionados duran sus dos pasos (`pasos` fotogramas cada uno), en el mismo paso de deshacer. */
+function alargarFlash(c: Clip, ids: string[], pasos: number) {
+  const todos = new Set([c.id, ...ids]);
+  const fps = almacen.get().proyecto.fps;
+  cambiarSinPaso((p) => ({ ...p, clips: p.clips.map((x) => (todos.has(x.id) && x.grafico?.tipo === 'flashcorte' && (x.grafico.datos.modo || 'corte') !== 'lineal' ? { ...x, dur: (2 * pasos) / fps } : x)) }));
 }
 
 /** Copia los ajustes de este gráfico a todos los del mismo tipo en su pista (un paso de deshacer). */

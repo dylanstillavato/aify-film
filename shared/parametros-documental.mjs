@@ -9,7 +9,8 @@
 // Tipos de ajuste: num (deslizador), color, fuente, peso (grosor), si (casilla), sel (opciones), texto.
 
 const HN = 'Helvetica Neue';
-const MONO = 'SF Mono';
+// La SF Mono del script no la ve Chromium (es de sistema): Menlo, la monoespaciada del Mac que más se le parece.
+const MONO = 'Menlo';
 const NARANJA = '#FF7A1A';
 
 /**
@@ -159,7 +160,7 @@ export const AJUSTES_DOCUMENTAL = {
     { k: 'fuerza', n: 'Intensidad', t: 'num', d: 1, min: 0, max: 3, paso: 0.05, grupo: 'Destello', ver: (v) => `×${v.toFixed(2)}` },
     { k: 'alfa1', n: 'Primer fotograma', t: 'num', d: 0.85, min: 0, max: 1, paso: 0.01, grupo: 'Destello', ver: (v) => `${Math.round(v * 100)} %` },
     { k: 'alfa2', n: 'Segundo fotograma', t: 'num', d: 0.35, min: 0, max: 1, paso: 0.01, grupo: 'Destello', ver: (v) => `${Math.round(v * 100)} %` },
-    { k: 'pasos', n: 'Duración de cada paso', t: 'num', d: 1, min: 1, max: 12, paso: 1, grupo: 'Destello', ver: (v) => `${v} fotograma${v === 1 ? '' : 's'}` },
+    { k: 'pasos', n: 'Duración de cada paso (alarga el clip)', t: 'num', d: 1, min: 1, max: 12, paso: 1, grupo: 'Destello', ver: (v) => `${v} fotograma${v === 1 ? '' : 's'}` },
     { k: 'forma', n: 'Forma', t: 'sel', d: 'pantalla', ops: [['pantalla', 'Pantalla entera'], ['circulo', 'Círculo de luz'], ['elipse', 'Óvalo de luz'], ['franja', 'Franja de luz']], grupo: 'Forma y sitio' },
     { k: 'tamano', n: 'Tamaño', t: 'num', d: 60, min: 5, max: 200, paso: 1, u: '%', grupo: 'Forma y sitio' },
     { k: 'suave', n: 'Borde suave', t: 'num', d: 60, min: 0, max: 100, paso: 1, u: '%', grupo: 'Forma y sitio' },
