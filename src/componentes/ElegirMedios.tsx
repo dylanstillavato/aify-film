@@ -58,6 +58,7 @@ const GRUPOS: { nombre: string; ayuda: string; efectos: DefEfecto[] }[] = [
       { tipo: 'subarriba', nombre: 'Frase arriba', ayuda: 'Subtítulo pequeño en minúscula arriba', quieto: 1 },
       { tipo: 'puntos', nombre: 'Lista de puntos', ayuda: 'Una línea más en cada punto', quieto: 1 },
       { tipo: 'cabeza', nombre: 'Detrás de la cabeza', ayuda: 'Palabras que salen de detrás de la cabeza', quieto: 1.5 },
+      { tipo: 'terminal', nombre: 'Subtítulos terminal', ayuda: '«/subtitulos» en naranja y la frase tecleada', quieto: 1.5 },
       { tipo: 'bandas', nombre: 'Bandas de cine', ayuda: 'Franjas negras arriba y abajo', quieto: 1 },
       { tipo: 'velonegro', nombre: 'Entrar desde negro', ayuda: 'Abre desde negro en 3 fotogramas', quieto: 0.04 },
     ],

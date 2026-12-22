@@ -98,6 +98,7 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
   maquina: { nombre: 'Día a máquina', dur: 3, y: 0.45, datos: { texto: 'LUNES', fecha: 'LUN 14.12.2026', sale: '0.485' }, campos: [['texto', 'Texto'], ['fecha', 'Fecha']], efecto: true },
   oficina: { nombre: 'Lugar con barra', dur: 3.84, y: 0.8, datos: { etiqueta: 'OFICINA  ·  23:45', frase: 'UNA SEMANA AJETREADA', sale: '0.422' }, campos: [['etiqueta', 'Lugar y hora'], ['frase', 'Frase grande']], efecto: true },
   cabeza: { nombre: 'Subtítulo detrás de la cabeza', dur: 2, y: 0.4, datos: { palabras: 'hasta|nos|echaron|broncas', tiempos: '0|0.37|0.59|1.1' }, campos: [['palabras', 'Palabras (separadas con |)'], ['tiempos', 'Segundo en que entra cada una (|)']], efecto: true },
+  terminal: { nombre: 'Subtítulos tipo terminal', dur: 2.6, y: 0.8, datos: { palabras: 'esto|se|escribe|solo', tiempos: '0.45|0.75|0.95|1.4' }, campos: [['palabras', 'Palabras (separadas con |)'], ['tiempos', 'Segundo en que entra cada una (|)'], ['frases', 'Frases: n.º de la primera palabra de cada una (|), opcional']], efecto: true },
   flashcorte: { nombre: 'Flash de corte', dur: 0.08, y: 0.5, datos: { modo: 'corte', fuerza: '1' }, campos: [['modo', 'Modo (corte o lineal)']], efecto: true },
   siluetanegro: { nombre: 'Silueta en negro', dur: 0.4, y: 0.5, datos: {}, campos: [], efecto: true },
   siluetaparpadeo: { nombre: 'Silueta que parpadea', dur: 0.12, y: 0.5, datos: {}, campos: [], efecto: true },

@@ -10,6 +10,8 @@
 // - Siluetas en negro / parpadeo y flash de corte: qué pasa en cada fotograma.
 // - Filtros de audio por clip (paso bajo con barrido, paso alto, medio/lados, canales, al revés).
 
+import { ajusteDe } from './parametros-documental.mjs';
+
 const lim = (x) => Math.max(0, Math.min(1, x));
 const n6 = (x) => Number(x).toFixed(6);
 
@@ -272,15 +274,77 @@ export const FOTOGRAMAS_SILUETA = { siluetanegro: 10, siluetaparpadeo: 3 };
 /** Fotograma local del clip en el segundo `t` del montaje (exacto en los bordes). */
 export const fotogramaLocal = (c, t, fps) => Math.floor((t - c.start) * fps + 1e-4);
 
-/** Silueta en `t`: lo que toca (el primero que pinte algo) o null. */
-export function siluetaEn(clips, t, fps) {
+/** Silueta en `t`: lo que toca (el primero que pinte algo) y su clip, o null. */
+export function siluetaClipEn(clips, t, fps) {
   for (const c of clips) {
     if (t < c.start - 1e-4 || t >= c.start + c.dur - 1e-4) continue;
     const r = siluetaFotograma(c.grafico.tipo, fotogramaLocal(c, t, fps));
-    if (r) return r;
+    if (r) return { r, c };
   }
   return null;
 }
+
+/** Silueta en `t`: lo que toca (el primero que pinte algo) o null. */
+export const siluetaEn = (clips, t, fps) => siluetaClipEn(clips, t, fps)?.r ?? null;
+
+/** #RRGGBB → [r, g, b]. */
+export function rgbDe(hex, d = [0, 0, 0]) {
+  const h = String(hex || '').replace('#', '');
+  const v = h.length === 3 ? h.split('').map((x) => x + x).join('') : h;
+  if (!/^[0-9a-fA-F]{6}$/.test(v)) return d;
+  const n = parseInt(v, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Ajustes de la silueta de un gráfico (Inspector › Silueta y Fondo; shared/parametros-documental.mjs).
+ * borde, suave, dx y dy en px de un lienzo de 1920 de ancho.
+ */
+export function estiloSilueta(g) {
+  const N = (k) => Number(ajusteDe(g, k)) || 0;
+  return {
+    color: rgbDe(ajusteDe(g, 'silColor'), [BLANCO_SILUETA, BLANCO_SILUETA, BLANCO_SILUETA]),
+    opacidad: lim(Number(ajusteDe(g, 'silOpacidad') ?? 1)),
+    borde: N('silBorde'),
+    suave: Math.max(0, N('silSuave')),
+    dx: N('silX'),
+    dy: N('silY'),
+    detras: ajusteDe(g, 'silDetras') === 'si',
+    fondoColor: rgbDe(ajusteDe(g, 'fondoColor'), [0, 0, 0]),
+  };
+}
+
+/** ¿La forma de la silueta es la de la persona tal cual (sin borde, suavizado, desplazamiento ni la persona delante)? */
+export const mascaraSiluetaPorDefecto = (e) => !e.borde && !e.suave && !e.dx && !e.dy && !e.detras;
+
+/**
+ * Crecer (borde > 0) o encoger (< 0) la silueta `|borde|` px: desenfoque y umbral en el 12 %
+ * (o el 88 %) del blanco, que en un borde recto queda a 1,19 sigmas (sigma = 0,84·|borde|), con
+ * una rampa de ~10 niveles para que siga suave. El 12 % deja fuera el negro de 16 de ffmpeg. Lo
+ * mismo en la vista previa y en ffmpeg.
+ */
+export function umbralBordeSilueta(borde) {
+  return { sigma: Math.abs(borde) * 0.84, umbral: borde > 0 ? 30 : 225, ganancia: 25.5 };
+}
+
+/** Filtros de ffmpeg (sobre la máscara gris de W × H) con la forma de la silueta. [] si es la de siempre. */
+export function filtrosMascaraSilueta(e, W, H) {
+  const k = W / 1920;
+  const f = [];
+  if (e.borde) {
+    const u = umbralBordeSilueta(e.borde);
+    f.push(`gblur=sigma=${n6(u.sigma * k)}`, `lut=y='clip((val-${u.umbral})*${u.ganancia}+127.5\\,0\\,255)'`);
+  }
+  if (e.suave) f.push(`gblur=sigma=${n6(e.suave * k)}`);
+  const dx = Math.round(e.dx * k);
+  const dy = Math.round(e.dy * k);
+  // Lo que entra por el borde, a 0 (el negro de pad en gris es 16).
+  if (dx || dy) f.push(`pad=${W + Math.abs(dx)}:${H + Math.abs(dy)}:${Math.max(dx, 0)}:${Math.max(dy, 0)}:black`, `crop=${W}:${H}:${dx < 0 ? -dx : 0}:${dy < 0 ? -dy : 0}`, `lut=y='if(lte(val\\,16)\\,0\\,val)'`);
+  return f;
+}
+
+/** Clave de la forma de la silueta (los efectos con la misma forma comparten máscara al exportar). */
+export const claveMascaraSilueta = (e) => (mascaraSiluetaPorDefecto(e) ? '' : [e.borde, e.suave, e.dx, e.dy, e.detras ? 1 : 0].join(':'));
 
 /**
  * Expresiones de ffmpeg del factor del fondo F, de la silueta S (0/1) y del brillo K, fotograma a
@@ -291,20 +355,49 @@ export function expresionesSilueta(clips, fps, A = 0) {
   const F = [];
   const S = [];
   const K = [];
+  // Por plano de gbrp (0 = verde, 1 = azul, 2 = rojo): color de la silueta y del fondo, si no son los de siempre.
+  const C = [[], [], []];
+  const FC = [[], [], []];
   const fA = Math.round(A * fps);
+  const plano = [2, 0, 1]; // [r, g, b] → plano de gbrp
   for (const c of clips) {
     const nf = FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0;
+    const e = estiloSilueta(c.grafico);
     for (let j = 0; j < nf; j++) {
       const r = siluetaFotograma(c.grafico.tipo, j);
       if (!r) continue;
       // En blend, N empieza en 1 (comprobado con ffmpeg 6.1).
       const en = `eq(N,${Math.round(c.start * fps + j) - fA + 1})`;
-      if (r.fondo !== 1) F.push(`${en}*${n6(r.fondo - 1)}`);
-      if (r.silueta) S.push(en);
+      if (r.fondo !== 1) {
+        F.push(`${en}*${n6(r.fondo - 1)}`);
+        e.fondoColor.forEach((v, i) => v && FC[plano[i]].push(`${en}*${v}`));
+      }
+      if (r.silueta) {
+        S.push(e.opacidad === 1 ? en : `${en}*${n6(e.opacidad)}`);
+        e.color.forEach((v, i) => v !== BLANCO_SILUETA && C[plano[i]].push(`${en}*${v - BLANCO_SILUETA}`));
+      }
       if (r.brillo !== 1) K.push(`${en}*${n6(r.brillo - 1)}`);
     }
   }
-  return { F: `(1${F.map((x) => `+${x}`).join('')})`, S: S.length ? `min(1,${S.join('+')})` : '0', K: `(1${K.map((x) => `+${x}`).join('')})`, hay: !!(F.length || S.length || K.length) };
+  const Fx = `(1${F.map((x) => `+${x}`).join('')})`;
+  const Sx = S.length ? `min(1,${S.join('+')})` : '0';
+  const Kx = `(1${K.map((x) => `+${x}`).join('')})`;
+  const color = C.map((l) => (l.length ? `(${BLANCO_SILUETA}+${l.join('+')})` : String(BLANCO_SILUETA)));
+  const fondo = FC.map((l) => (l.length ? `(${l.join('+')})` : null));
+  const porPlano = C.some((l) => l.length) || FC.some((l) => l.length);
+  return { F: Fx, S: Sx, K: Kx, color, fondo, porPlano, hay: !!(F.length || S.length || K.length) };
+}
+
+/**
+ * Expresión de blend de la silueta para el plano `i` de gbrp (o la de todos con `i` = null):
+ * fondo por su factor (hacia su color), la silueta encima con su color y el rebote de brillo.
+ * `Sm` = expresión de la silueta en el píxel (0-1). Con todo por defecto, la de siempre.
+ */
+export function blendSilueta(ex, Sm, i = null) {
+  const col = i === null ? String(BLANCO_SILUETA) : ex.color[i];
+  const fc = i === null ? null : ex.fondo[i];
+  const fondo = fc ? `(A*${ex.F}+${fc}*(1-${ex.F}))` : `A*${ex.F}`;
+  return `min(255,(${fondo}*(1-${Sm})+${col}*${Sm})*${ex.K})`;
 }
 
 // ── Flash de corte y velos ─────────────────────────────────────────────────────────────
@@ -314,7 +407,8 @@ export function expresionesSilueta(clips, fps, A = 0) {
  * - 'lineal': 85 % que baja en recta hasta 0 en la duración (destello del rótulo de día).
  */
 export function alfaFlashCorte(g, local, dur, fps) {
-  const fuerza = Number(String(g?.datos?.fuerza ?? '1').replace(',', '.')) || 1;
+  const fz = Number(String(g?.datos?.fuerza ?? '1').replace(',', '.'));
+  const fuerza = g?.datos?.fuerza === '' || !Number.isFinite(fz) ? 1 : Math.max(0, fz);
   if (local < -1e-4 || local >= dur - 1e-4) return 0;
   // Intensidad del primer y del segundo fotograma (Gráficos › Destello; por defecto 85 % y 35 %).
   const alfa = (k, d) => {
@@ -323,7 +417,9 @@ export function alfaFlashCorte(g, local, dur, fps) {
   };
   const a1 = alfa('alfa1', 0.85);
   if ((g?.datos?.modo || 'corte') === 'lineal') return Math.min(1, a1 * fuerza * (1 - Math.max(0, local) / dur));
-  const j = Math.floor(local * fps + 1e-4);
+  // Cada paso (85 %, 35 %) dura `pasos` fotogramas (Gráficos › Destello; por defecto, uno).
+  const pasos = Math.max(1, Math.round(Number(String(g?.datos?.pasos ?? '1').replace(',', '.')) || 1));
+  const j = Math.floor(Math.floor(local * fps + 1e-4) / pasos);
   return Math.min(1, fuerza * (j === 0 ? a1 : j === 1 ? alfa('alfa2', 0.35) : 0));
 }
 

@@ -4,7 +4,8 @@ import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
 import { conTextos, ponerFundido } from '../acciones';
-import { moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
+import { moverPalabra, moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
+import './palabras-linea.css';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
@@ -666,6 +667,69 @@ function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
   );
 }
 
+/**
+ * Palabras de los subtítulos de la cabeza (o del terminal) en su momento dentro del clip
+ * seleccionado: se arrastran para cambiar cuándo entra cada una (sin pasar a sus vecinas; con
+ * ⇧, se mueven también las que van detrás). Un solo ⌘Z por arrastre.
+ */
+function PalabrasEnClip({ c, zoom }: { c: Clip; zoom: number }) {
+  const ps = String(c.grafico!.datos.palabras || '').split('|');
+  const ts = String(c.grafico!.datos.tiempos || '').split('|').map(Number);
+  const arrastrar = (e: React.PointerEvent, i: number) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const x0 = e.clientX;
+    const base = String(c.grafico!.datos.tiempos || '');
+    const t0 = ts.slice();
+    const juntas = e.shiftKey;
+    let paso = false;
+    const mover = (ev: PointerEvent) => {
+      const d = (ev.clientX - x0) / zoom;
+      if (!paso) {
+        if (Math.abs(ev.clientX - x0) < 2) return;
+        marcarPaso();
+        paso = true;
+      }
+      let nuevos: string;
+      if (juntas) {
+        // Esta y las de detrás, juntas, sin pasar a la anterior ni salir del clip.
+        const min = i > 0 ? t0[i - 1] + 0.01 - t0[i] : -t0[i];
+        const max = Math.max(0, c.dur - 0.05) - t0[t0.length - 1];
+        const dd = Math.max(min, Math.min(max, d));
+        nuevos = t0.map((x, j) => (j >= i ? Math.round((x + dd) * 10000) / 10000 : x).toFixed(4)).join('|');
+      } else nuevos = moverPalabra(base, i, t0[i] + d, c.dur);
+      cambiarSinPaso((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id && x.grafico ? { ...x, grafico: { ...x.grafico, datos: { ...x.grafico.datos, tiempos: nuevos } } } : x)) }));
+    };
+    const soltar = () => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar);
+  };
+  return (
+    <div className="palabras-linea">
+      {ps.map((w, i) =>
+        Number.isFinite(ts[i]) && ts[i] >= 0 && ts[i] <= c.dur ? (
+          <div
+            key={i}
+            className="palabra-linea"
+            style={{ left: ts[i] * zoom }}
+            title={`«${w}» a ${ts[i].toFixed(2)} s. Arrastra para cambiar cuándo entra (⇧: con las de detrás)`}
+            onPointerDown={(e) => arrastrar(e, i)}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              irA(c.start + ts[i]);
+            }}
+          >
+            {w}
+          </div>
+        ) : null,
+      )}
+    </div>
+  );
+}
+
 /** Curva de la velocidad sobre el clip (escala logarítmica de ×0,1 a ×8; la raya, ×1). */
 function LineaVelocidad({ c, zoom, alto, ancho }: { c: Clip; zoom: number; alto: number; ancho: number }) {
   const n = Math.max(2, Math.min(240, Math.round(ancho / 3)));
@@ -759,6 +823,7 @@ const ClipVista = memo(function ClipVista(props: {
       </div>
       {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       {c.claves && <RombosClaves c={c} zoom={zoom} />}
+      {(c.grafico?.tipo === 'cabeza' || c.grafico?.tipo === 'terminal') && props.seleccionado && <PalabrasEnClip c={c} zoom={zoom} />}
       {tipo === 'video' && c.transicion?.entra && <MarcaFundido c={c} lado="entra" />}
       {tipo === 'video' && c.transicion?.sale && <MarcaFundido c={c} lado="sale" />}
       <div className="asa asa-izq" />

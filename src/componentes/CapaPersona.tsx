@@ -4,7 +4,7 @@ import { detrasAMano } from '../../shared/detras.mjs';
 import { efectoPersona, intensidadFlash } from './Efectos';
 import { useEffect, useRef } from 'react';
 import { fin, encuadreEn, colorNeutro } from '../../shared/modelo.mjs';
-import { BLANCO_SILUETA, EFECTOS_SILUETA, siluetaEn } from '../../shared/documental.mjs';
+import { EFECTOS_SILUETA, estiloSilueta, mascaraSiluetaPorDefecto, siluetaClipEn, umbralBordeSilueta } from '../../shared/documental.mjs';
 import { almacen, reloj } from '../estado';
 import { fuenteVisible } from '../lutVivo';
 import type { Clip, Proyecto } from '../tipos';
@@ -264,6 +264,53 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
   );
 }
 
+const auxiliares: CanvasRenderingContext2D[] = [];
+/** Lienzo de trabajo `i` de W × H (se reutiliza). */
+function lienzoAux(i: number, W: number, H: number) {
+  let g = auxiliares[i];
+  if (!g) {
+    const cv = document.createElement('canvas');
+    g = auxiliares[i] = cv.getContext('2d', { willReadFrequently: true })!;
+  }
+  if (g.canvas.width !== W || g.canvas.height !== H) {
+    g.canvas.width = W;
+    g.canvas.height = H;
+  }
+  return g;
+}
+
+/**
+ * Forma de la silueta a partir de la persona recortada (su alfa): el borde crece o encoge
+ * (desenfoque + umbral, la misma receta que la exportación), se suaviza y se desplaza. Las
+ * medidas van en px de un lienzo de 1920 de ancho.
+ */
+function formaSilueta(persona: HTMLCanvasElement, W: number, H: number, est: ReturnType<typeof estiloSilueta>) {
+  const k = W / 1920;
+  let cur: HTMLCanvasElement = persona;
+  if (est.borde) {
+    const u = umbralBordeSilueta(est.borde);
+    const A = lienzoAux(1, W, H);
+    A.clearRect(0, 0, W, H);
+    A.filter = `blur(${u.sigma * k}px)`;
+    A.drawImage(cur, 0, 0);
+    A.filter = 'none';
+    const im = A.getImageData(0, 0, W, H);
+    const d = im.data;
+    for (let q = 0; q < d.length; q += 4) {
+      d[q] = d[q + 1] = d[q + 2] = 255;
+      d[q + 3] = Math.max(0, Math.min(255, (d[q + 3] - u.umbral) * u.ganancia + 127.5));
+    }
+    A.putImageData(im, 0, 0);
+    cur = A.canvas;
+  }
+  const B = lienzoAux(2, W, H);
+  B.clearRect(0, 0, W, H);
+  B.filter = est.suave ? `blur(${est.suave * k}px)` : 'none';
+  B.drawImage(cur, Math.round(est.dx * k), Math.round(est.dy * k));
+  B.filter = 'none';
+  return B.canvas;
+}
+
 /** Flash en la persona: la silueta de quien sale, en blanco, con la intensidad del fogonazo. */
 export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; z: number }) {
   const lienzo = useRef<HTMLCanvasElement>(null);
@@ -281,7 +328,8 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
       let a = 0;
       for (const x of p.clips) if (x.grafico?.tipo === 'flashpersona' && !ocultas.has(x.pista)) a = Math.max(a, intensidadFlash(t - x.start, x.dur));
       // Silueta en negro / parpadeo (vlog documental): fondo a negro por su factor y silueta en blanco 242.
-      const sil = siluetaEn(p.clips.filter((x) => x.grafico && EFECTOS_SILUETA.includes(x.grafico.tipo) && !ocultas.has(x.pista)), t, p.fps);
+      const enSil = siluetaClipEn(p.clips.filter((x) => x.grafico && EFECTOS_SILUETA.includes(x.grafico.tipo) && !ocultas.has(x.pista)), t, p.fps);
+      const sil = enSil?.r ?? null;
       const conSil = !!sil && (sil.silueta || sil.fondo < 1);
       const c0 = a > 0.01 || conSil ? clipArriba(p, t) : null;
       const c = c0 ? encuadreEn(c0, t - c0.start) : null;
@@ -301,16 +349,34 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
         cv.height = H;
       }
       g.clearRect(0, 0, W, H);
-      pintarPersona(g, W, H, c, v.el, v.vw, v.vh, s, v.t);
-      g.globalCompositeOperation = 'source-atop';
-      const b = conSil ? BLANCO_SILUETA : 255;
-      g.fillStyle = `rgb(${b},${b},${b})`;
-      g.fillRect(0, 0, W, H);
+      // Silueta (Inspector › Silueta): color, opacidad, borde, suavizado, desplazamiento y la
+      // persona por delante; el fondo, de su color. Sin tocar nada, blanco 242 sobre negro.
+      const est = conSil ? estiloSilueta(enSil!.c.grafico) : null;
+      if (est && !mascaraSiluetaPorDefecto(est)) {
+        const P = lienzoAux(0, W, H);
+        P.clearRect(0, 0, W, H);
+        pintarPersona(P, W, H, c, v.el, v.vw, v.vh, s, v.t);
+        if (sil!.silueta) {
+          g.drawImage(formaSilueta(P.canvas, W, H, est), 0, 0);
+          g.globalCompositeOperation = 'source-in';
+          g.fillStyle = `rgba(${est.color.join(',')},${est.opacidad})`;
+          g.fillRect(0, 0, W, H);
+          g.globalCompositeOperation = 'source-over';
+          if (est.detras) g.drawImage(P.canvas, 0, 0);
+        }
+      } else {
+        pintarPersona(g, W, H, c, v.el, v.vw, v.vh, s, v.t);
+        // source-in: el color con el alfa de la persona × la opacidad (con menos de 100 %, se ve
+        // el fondo oscurecido de debajo, como en la exportación).
+        g.globalCompositeOperation = 'source-in';
+        g.fillStyle = est ? `rgba(${est.color.join(',')},${est.opacidad})` : 'rgb(255,255,255)';
+        g.fillRect(0, 0, W, H);
+      }
       if (conSil) {
         // Sin la silueta (parpadeo apagado / rebote), solo el fondo oscurecido.
         if (!sil!.silueta) g.clearRect(0, 0, W, H);
         g.globalCompositeOperation = 'destination-over';
-        g.fillStyle = `rgba(0,0,0,${(1 - sil!.fondo).toFixed(4)})`;
+        g.fillStyle = `rgba(${est!.fondoColor.join(',')},${(1 - sil!.fondo).toFixed(4)})`;
         g.fillRect(0, 0, W, H);
       }
       g.globalCompositeOperation = 'source-over';
