@@ -10,7 +10,9 @@ import { localDeFuente } from '../shared/modelo.mjs';
 // reproducir al arrancar, el reloj espera.
 
 import { colorNeutro, encuadreEn, esConstante, factorConstante, fin, fuenteEn, valorEn, velocidadEn } from '../shared/modelo.mjs';
-import { cssMedio } from '../shared/transformar.mjs';
+import { cssMedio, matrizElementoMedio } from '../shared/transformar.mjs';
+import { cfgVentana, estadoVentana, k1080 } from '../shared/ventana.mjs';
+import { desenfoqueTodo, zonaEn, zonasDe } from '../shared/desenfoque.mjs';
 import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from '../shared/documental.mjs';
 import { audioDe, despertarAudio } from './audioPrevia';
 import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
@@ -61,6 +63,12 @@ class MotorPista {
   vineta: HTMLDivElement | null = null;
   svg: SVGSVGElement | null = null;
   tratoClave = '';
+  /** Fondo de la ventana flotante (color o el plano desenfocado), detrás de la envoltura. */
+  fondoVentana: HTMLDivElement | null = null;
+  lienzoFondo: HTMLCanvasElement | null = null;
+  /** Zonas desenfocadas del clip activo (encima de los medios, dentro de la envoltura). */
+  capaZonas: HTMLDivElement | null = null;
+  efectosClave = '';
   constructor(
     public pistaId: string,
     public esVideo: boolean,
@@ -119,6 +127,136 @@ class MotorPista {
       this.vineta.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none';
       this.vineta.dataset.vineta = '';
       capa.appendChild(this.vineta);
+      this.capaZonas = document.createElement('div');
+      this.capaZonas.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:3;display:none';
+      capa.appendChild(this.capaZonas);
+    }
+    if (esVideo && capaPista && this.envoltura) {
+      this.fondoVentana = document.createElement('div');
+      this.fondoVentana.style.cssText = 'position:absolute;inset:0;pointer-events:none;display:none;overflow:hidden';
+      this.lienzoFondo = document.createElement('canvas');
+      this.lienzoFondo.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:none';
+      this.fondoVentana.appendChild(this.lienzoFondo);
+      capaPista.insertBefore(this.fondoVentana, this.envoltura);
+    }
+  }
+
+  /**
+   * Ventana flotante y desenfoque del clip activo (shared/ventana.mjs, shared/desenfoque.mjs), en el
+   * segundo de su fotograma (como la exportación): la envoltura se encoge a su sitio con las
+   * esquinas recortadas y encima de su fondo; las zonas, con backdrop-filter sobre los medios.
+   * `el` = lo que se ve del clip (vídeo, lienzo del LUT o imagen), para el fondo desenfocado.
+   */
+  private efectos(c: Clip | null, t: number, p: Proyecto, W: number, H: number, el: CanvasImageSource | null, m: Medio | undefined) {
+    const env = this.envoltura;
+    if (!env) return;
+    const capa = env.parentElement as HTMLElement | null;
+    const k = capa ? anchoDe(capa) / W : 0;
+    const K = k1080(W, H);
+    const local = c ? Math.floor(t * p.fps + 1e-4) / p.fps - c.start : 0;
+    // Desenfoque: el clip entero y las zonas.
+    const zonas = c ? zonasDe(c) : [];
+    const todo = c ? desenfoqueTodo(c) : 0;
+    const cz = this.capaZonas;
+    if (cz) {
+      if (!c || !k || (!zonas.length && !(todo > 0.05))) {
+        if (cz.style.display !== 'none') cz.style.display = 'none';
+      } else {
+        cz.style.display = 'block';
+        const fuente = fuenteEn(c, Math.max(0, local));
+        const lista: { x: number; y: number; w: number; h: number; r: number; f: number }[] = [];
+        if (todo > 0.05) lista.push({ x: 0, y: 0, w: W, h: H, r: 0, f: todo * K });
+        for (const z of zonas) {
+          const r = zonaEn(z, fuente);
+          // Con keyframes, las esquinas crecen con la zona (desde su primer keyframe), como la exportación.
+          const ks = Array.isArray(z.claves) && z.claves.length > 1 ? [...z.claves].sort((a, b) => a.t - b.t) : null;
+          lista.push({ x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H, r: z.radio * K, f: z.fuerza * K, ...(ks ? { ex: r.w / Math.max(1e-6, ks[0].w), ey: r.h / Math.max(1e-6, ks[0].h) } : {}) } as any);
+        }
+        while (cz.children.length < lista.length) {
+          const d = document.createElement('div');
+          d.style.cssText = 'position:absolute;pointer-events:none';
+          cz.appendChild(d);
+        }
+        [...cz.children].forEach((d0, i) => {
+          const d = d0 as HTMLDivElement;
+          const z = lista[i] as any;
+          if (!z) {
+            d.style.display = 'none';
+            return;
+          }
+          d.style.display = 'block';
+          d.style.left = `${z.x * k}px`;
+          d.style.top = `${z.y * k}px`;
+          d.style.width = `${z.w * k}px`;
+          d.style.height = `${z.h * k}px`;
+          d.style.borderRadius = z.ex ? `${z.r * z.ex * k}px / ${z.r * z.ey * k}px` : `${z.r * k}px`;
+          const bf = `blur(${(z.f * k).toFixed(2)}px)`;
+          if (d.style.backdropFilter !== bf) d.style.backdropFilter = bf;
+        });
+      }
+    }
+    // Ventana flotante.
+    const v = c ? cfgVentana(c) : null;
+    const fondo = this.fondoVentana;
+    if (!v || !c || !k) {
+      if (this.efectosClave) {
+        env.style.transform = '';
+        env.style.transformOrigin = '';
+        env.style.clipPath = '';
+        env.style.opacity = '';
+        env.style.background = '';
+        if (fondo) fondo.style.display = 'none';
+        this.efectosClave = '';
+      }
+      return;
+    }
+    const e = estadoVentana(local, c.dur, v, W, H);
+    const g = e.geo;
+    const rl = (g.radio / g.escala) * k; // radio en px de la envoltura sin encoger
+    const clave = `${e.contenido.x}|${e.contenido.y}|${e.escala}|${e.a}|${rl}|${v.barra}`;
+    if (clave !== this.efectosClave) {
+      this.efectosClave = clave;
+      env.style.transformOrigin = '0 0';
+      env.style.transform = `translate(${(e.contenido.x * k).toFixed(3)}px, ${(e.contenido.y * k).toFixed(3)}px) scale(${e.escala.toFixed(6)})`;
+      env.style.clipPath = v.barra ? `inset(0 round 0 0 ${rl.toFixed(3)}px ${rl.toFixed(3)}px)` : `inset(0 round ${rl.toFixed(3)}px)`;
+      env.style.opacity = e.a < 0.999 ? String(e.a) : '';
+      env.style.background = '#000';
+    }
+    if (!fondo || !this.lienzoFondo) return;
+    fondo.style.display = 'block';
+    const lf = this.lienzoFondo;
+    if (v.fondo === 'desenfoque') {
+      fondo.style.background = '#000';
+      lf.style.display = 'block';
+      // A media resolución (el desenfoque no lo nota y cuesta la cuarta parte).
+      const q = 0.5;
+      const cw = Math.max(2, Math.round(W * k * q));
+      const ch = Math.max(2, Math.round(H * k * q));
+      if (lf.width !== cw || lf.height !== ch) {
+        lf.width = cw;
+        lf.height = ch;
+      }
+      const g2 = lf.getContext('2d');
+      if (g2 && el && m?.ancho) {
+        const enc = encuadreEn(c, Math.max(0, local));
+        const { M, ew, eh } = matrizElementoMedio(m, enc, W, H, k * q);
+        g2.setTransform(1, 0, 0, 1, 0, 0);
+        g2.clearRect(0, 0, cw, ch);
+        const filtros = [colorNeutro(c.color) ? '' : `url(#color-${c.id})`, `blur(${(v.desenfoque * K * k * q).toFixed(2)}px)`, v.oscurece > 0 ? `brightness(${(1 - v.oscurece).toFixed(3)})` : ''].filter(Boolean).join(' ');
+        g2.filter = filtros;
+        g2.setTransform(M[0], M[3], M[1], M[4], M[2], M[5]);
+        try {
+          g2.drawImage(el, 0, 0, ew, eh);
+        } catch {
+          /* el vídeo aún no tiene fotograma */
+        }
+        g2.setTransform(1, 0, 0, 1, 0, 0);
+      }
+      // El trato de la pista (B/N, rojo…) también en el fondo, como en la exportación.
+      if (lf.style.filter !== env.style.filter) lf.style.filter = env.style.filter;
+    } else {
+      lf.style.display = 'none';
+      fondo.style.background = v.fondo === 'ninguno' ? 'transparent' : v.fondo === 'color' ? v.color : '#1C1C1F';
     }
   }
 
@@ -198,13 +336,13 @@ class MotorPista {
       v.style.opacity = '0';
       r.lut.canvas.style.opacity = ok ? String(opacidad) : '0';
       r.lut.canvas.style.zIndex = z;
-      colocarMedio(r.lut.canvas, enc, m, W, H, brillo);
+      colocarMedio(r.lut.canvas, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc);
       return ok || opacidad === 0;
     }
     if (r.lut) r.lut.canvas.style.opacity = '0';
     v.style.opacity = String(opacidad);
     v.style.zIndex = z;
-    colocarMedio(v, enc, m, W, H, brillo);
+    colocarMedio(v, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc);
     return true;
   }
 
@@ -269,11 +407,11 @@ class MotorPista {
           if (!ok) listo = false;
           this.img.style.opacity = '0';
           this.lutImg.canvas.style.opacity = ok ? '1' : '0';
-          colocarMedio(this.lutImg.canvas, enc, p.medios[activo.medio], W, H, brillo);
+          colocarMedio(this.lutImg.canvas, enc, p.medios[activo.medio], W, H, brillo, activo.radio ? encuadreEn(activo, 0) : enc);
         } else {
           this.img.style.opacity = '1';
           if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
-          colocarMedio(this.img, enc, p.medios[activo.medio], W, H, brillo);
+          colocarMedio(this.img, enc, p.medios[activo.medio], W, H, brillo, activo.radio ? encuadreEn(activo, 0) : enc);
         }
       } else {
         this.img.style.opacity = '0';
@@ -296,11 +434,13 @@ class MotorPista {
       if (rActivo.clipId !== activo!.id || rActivo.src !== url(activo)) this.cargar(rActivo, activo!, url(activo)!, esperado);
       const el = rActivo.el;
       if (el.readyState < 2 || el.seeking) listo = false;
-      if (Math.abs(el.playbackRate - ritmo) > 0.01) {
+      // Fotograma congelado: el vídeo se queda quieto en su fotograma aunque se esté reproduciendo.
+      const quieto = !!real?.congelado;
+      if (!quieto && Math.abs(el.playbackRate - ritmo) > 0.01) {
         el.preservesPitch = true; // la voz acelerada o lenta, sin cambiar de tono
         el.playbackRate = Math.min(16, Math.max(0.0625, ritmo));
       }
-      if (reproduciendo) {
+      if (reproduciendo && !quieto) {
         const desvio = Math.abs(el.currentTime - esperado);
         if (el.paused) {
           if (desvio > 0.05) this.buscar(rActivo, esperado);
@@ -359,6 +499,13 @@ class MotorPista {
         this.mostrar(rExtra, extra, oculta ? 0 : mezcla, '2', encuadreEn(extra, local), p.medios[extra.medio], W, H, 1);
       }
     }
+    if (this.esVideo) {
+      const vis = oculta ? null : real;
+      let el: CanvasImageSource | null = null;
+      if (vis && tipoActivo === 'imagen') el = this.lutVivo(vis) && this.lutImg ? this.lutImg.canvas : this.img;
+      else if (vis && rActivo) el = this.lutVivo(vis) && rActivo.lut ? rActivo.lut.canvas : (rActivo.el as HTMLVideoElement);
+      this.efectos(vis, t, p, W, H, el, vis ? p.medios[vis.medio] : undefined);
+    }
     for (const r of this.ranuras) {
       if (r === rActivo || r === rExtra) continue;
       if (!r.el.paused) r.el.pause();
@@ -405,12 +552,12 @@ function anchoDe(capa: HTMLElement) {
  * elemento mide lo que el bruto entero a tamaño de cubrir el lienzo y una sola matrix3d lo
  * lleva a su sitio: la misma matriz que usa la exportación (shared/transformar.mjs).
  */
-export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: number, H: number, brillo = 1) {
+export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: number, H: number, brillo = 1, ref: Clip = c) {
   const capa = el.parentElement;
   if (!capa || !m?.ancho || !m?.alto) return;
   const k = anchoDe(capa) / W;
   if (!k) return;
-  const css = cssMedio(m, c, W, H, k);
+  const css = cssMedio(m, c, W, H, k, ref);
   el.style.inset = 'auto';
   el.style.left = '0px';
   el.style.top = '0px';

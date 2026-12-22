@@ -378,7 +378,8 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
   const ids = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel !== 'titulo' && !t.oculta).map((t) => t.id));
   const titulos = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
   // Con algún título transformado (Ctrl+T), los títulos también se fotografían (libass no sabe hacerlo).
-  const subs = proyecto.clips.filter((c) => (ids.has(c.pista) && (c.texto || c.grafico)) || (titulos.has(c.pista) && (c.grafico || (conTitulos && c.texto))));
+  // (y la barra y la sombra de las ventanas flotantes de los clips de vídeo: VentanaFlotante.tsx)
+  const subs = proyecto.clips.filter((c) => (ids.has(c.pista) && (c.texto || c.grafico)) || (titulos.has(c.pista) && (c.grafico || (conTitulos && c.texto))) || conVentana(proyecto, c));
   if (!subs.length) return null;
   // Trozo: solo sus fotogramas (el .mov empieza en el primero del trozo).
   const f0 = ventana ? ventana.fa : 0;
@@ -483,6 +484,13 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
   }
 }
 
+/** Clip de vídeo o imagen con ventana flotante en una pista que se ve (su barra va en la capa fotografiada). */
+function conVentana(proyecto, c) {
+  if (!c.ventana || !proyecto.medios[c.medio]) return false;
+  const pista = proyecto.pistas.find((t) => t.id === c.pista);
+  return !!pista && pista.tipo === 'video' && !pista.oculta;
+}
+
 /** Siluetas de la persona para los tramos con subtítulos (texto detrás del cuerpo). */
 /** Efectos de Gráficos que van (en parte) detrás de la persona. */
 const efectoPersona = (c) => c.grafico && ['muro', 'orbita', 'cabeza'].includes(c.grafico.tipo);
@@ -515,7 +523,7 @@ function banderasCapas(proyecto) {
   const sub = proyecto.estilos?.subtitulo || {};
   // Zoom de golpe, temblor y latido no pintan nada en la capa fotografiada (los hace ffmpeg).
   const pinta = (c) => c.grafico && !['zoomgolpe', 'temblor', 'latido'].includes(c.grafico.tipo);
-  const hayGraficos = proyecto.clips.some(pinta);
+  const hayGraficos = proyecto.clips.some(pinta) || proyecto.clips.some((c) => conVentana(proyecto, c));
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
   const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c)) || hayDetrasAMano(proyecto);
   const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));

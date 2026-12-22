@@ -66,7 +66,7 @@ function limitar(p: Proyecto, a: Arrastre, dx: number) {
   for (const c of p.clips) {
     if (!a.ids.has(c.id)) continue;
     const m = p.medios[c.medio];
-    const fija = !m || m.tipo === 'imagen'; // fotos y textos se estiran sin límite
+    const fija = !m || m.tipo === 'imagen' || !!c.congelado; // fotos, textos y congelados se estiran sin límite
     if (a.tipo === 'mover') dx = Math.max(dx, -c.start);
     else if (a.tipo === 'izq') {
       dx = Math.max(dx, -c.start);

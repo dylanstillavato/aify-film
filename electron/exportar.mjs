@@ -25,6 +25,9 @@ import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, e
 import { finFuente, mapaVelocidad, normalizarVelocidad, tiempoDeMapa, velocidadEnFuente, velocidadVariable } from '../shared/modelo.mjs';
 
 import { proyectoCompuesto } from '../shared/compuestos.mjs';
+import { cfgVentana, coloresPuntos, esquinasVentana, estadoVentana, geqEsquinas, k1080, radiosContenido } from '../shared/ventana.mjs';
+import { desenfoqueTodo, rectSano, zonaAnimada, zonaEn, zonasDe } from '../shared/desenfoque.mjs';
+import { radioDe, radioEnLienzo } from '../shared/transformar.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 // Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
@@ -68,6 +71,8 @@ export const MARGEN_PREVIA = 0.001;
  * otros fps (25 en un montaje de 30), la exportación iba muchas veces un fotograma por delante.
  */
 export function tiempoVideo(c, inicio, fps) {
+  // Congelado: el primer fotograma que llega (el que contiene `in`, como la vista previa), repetido.
+  if (c.congelado) return `trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop=${Math.max(1, Math.round(c.dur * fps) + 4)}:size=1,settb=1/${fps},setpts=N`;
   const d = inicio - MARGEN_PREVIA;
   let e;
   const m = esConstante(c) ? null : mapaVelocidad(c);
@@ -292,9 +297,37 @@ export function geometriaLibre(c, m, { W, H, fps, gris = false, tiempo = null, d
       return [`${n(W / 2)}+(${ex})*${W}+${co}*${A}-${si}*${B}`, `${n(H / 2)}+(${ey})*${H}+${si}*${A}+${co}*${B}`];
     });
   }
-  f.push(`scale=${iw}:${ih}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`, `pad=${W}:${H}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
+  f.push(`scale=${iw}:${ih}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`);
+  const mk = gris ? null : mascaraEsquinas(c, m, r, { W, H, iw, ih });
+  if (mk) f.push(mk);
+  f.push(`pad=${W}:${H}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
   f.push(`perspective=${puntos.map(([x, y], i) => `x${i}='${x}':y${i}='${y}'`).join(':')}:sense=destination:interpolation=cubic${animado ? ':eval=frame' : ''}`);
   return f;
+}
+
+/**
+ * Esquinas redondeadas (radio del clip, ⌘T): máscara de la parte del contenido `r` estirada a
+ * iw×ih, con el radio en px del lienzo pasado a px estirados (elíptico si se estira distinto) y
+ * solo en las esquinas de verdad del contenido (no en los bordes que recorta el lienzo). El tamaño
+ * de referencia es el del primer fotograma del clip, como la vista previa. null = sin esquinas.
+ * Va en la cadena como un objeto { mascara, w, h }: el grafo lo cambia por un alphamerge.
+ */
+export function mascaraEsquinas(c, m, r, { W, H, iw, ih }) {
+  const R = radioEnLienzo(c, W, H);
+  if (!(R > 0.25)) return null;
+  const p = parametrosMedio(m, encuadreEn(c, 0), W, H);
+  const anchoL = Math.max(1, (r.u1 - r.u0) * p.bw * Math.abs(p.sx));
+  const altoL = Math.max(1, (r.v1 - r.v0) * p.bh * Math.abs(p.sy));
+  const rx = Math.min(iw / 2, (R * iw) / anchoL);
+  const ry = Math.min(ih / 2, (R * ih) / altoL);
+  const v = rectVisible(c);
+  const g = dimsGiradas(m, c);
+  const tol = (x) => 1.5 / x;
+  const [izq, der, arr, aba] = [Math.abs(r.u0 - v.u0) < tol(g.ancho), Math.abs(r.u1 - v.u1) < tol(g.ancho), Math.abs(r.v0 - v.v0) < tol(g.alto), Math.abs(r.v1 - v.v1) < tol(g.alto)];
+  const esq = (si) => (si ? { rx, ry } : { rx: 0, ry: 0 });
+  const radios = [esq(izq && arr), esq(der && arr), esq(der && aba), esq(izq && aba)];
+  if (radios.every((x) => !x.rx)) return null;
+  return { mascara: geqEsquinas(iw, ih, radios), w: iw, h: ih };
 }
 
 /**
@@ -375,9 +408,27 @@ export function geometriaMuestreada(c, m, { W, H, fps, gris = false, desde = 0 }
     f.pop();
     f.push(`perspective=${fuente.map((v, j) => `${j % 2 ? 'y' : 'x'}${j >> 1}='${expresionSerie(v, i)}'`).join(':')}:sense=source:interpolation=cubic:eval=frame`);
   }
-  f.push(`scale=${W - 2 * pad}:${H - 2 * pad}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`, `pad=${W}:${H}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
+  f.push(`scale=${W - 2 * pad}:${H - 2 * pad}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`);
+  const mk = gris ? null : mascaraEsquinas(c, m, recorteAnimado ? rectVisible(encuadreEn(c, 0)) : rFijo, { W, H, iw: W - 2 * pad, ih: H - 2 * pad });
+  if (mk) f.push(mk);
+  f.push(`pad=${W}:${H}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
   f.push(`perspective=${destino.map((v, j) => `${j % 2 ? 'y' : 'x'}${j >> 1}='${expresionSerie(v, i)}'`).join(':')}:sense=destination:interpolation=cubic:eval=frame`);
   return f;
+}
+
+/**
+ * Máscara (lum de geq en un fotograma W×H) de una zona de desenfoque fija: el rectángulo `r`
+ * (fracciones del lienzo) con esquinas de radio `R` px, suavizado en 1 px; fuera, negro.
+ */
+export function geqZona(W, H, r, R) {
+  const f = (x) => Number(x).toFixed(3);
+  const [x0, y0, x1, y1] = [r.x * W, r.y * H, (r.x + r.w) * W, (r.y + r.h) * H];
+  const rr = Math.max(0, Math.min(R, (x1 - x0) / 2, (y1 - y0) / 2));
+  // Distancia con signo al rectángulo redondeado (negativa dentro), en px.
+  const qx = `(abs(X+0.5-${f((x0 + x1) / 2)})-${f((x1 - x0) / 2 - rr)})`;
+  const qy = `(abs(Y+0.5-${f((y0 + y1) / 2)})-${f((y1 - y0) / 2 - rr)})`;
+  const d = `(hypot(max(${qx},0),max(${qy},0))+min(max(${qx},${qy}),0)-${f(rr)})`;
+  return `255*clip(0.5-${d},0,1)`;
 }
 
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
@@ -474,6 +525,8 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
     const fuente = [
       `[${im}:v]trim=start=${n(desde)}:duration=${n(fuenteEn(c, local0 + d) - desde + 0.2)}`,
       'setpts=PTS-STARTPTS',
+      // Congelado: la silueta de ese fotograma, quieta todo el tramo.
+      c.congelado ? `trim=end_frame=1,loop=loop=${Math.ceil((nf * s.fps) / fps) + 8}:size=1,setpts=N/(${s.fps}*TB)` : null,
       remapeo,
       `framerate=fps=${fps}:interp_start=0:interp_end=255`,
       `scale=${m.ancho}:${m.alto}:flags=bicubic`,
@@ -632,7 +685,7 @@ export function construirGrafo(proyecto, op = {}) {
     const idx = entradas.length;
     // Con velocidad constante se lee el tramo entero del bruto (dur·factor).
     if (deVideo && m.tipo !== 'imagen') {
-      const ev = entradaVideo(m.ruta, c.in, largoFuente(c), m.fps);
+      const ev = entradaVideo(m.ruta, c.in, c.congelado ? 3 / (m.fps || fps) : largoFuente(c), m.fps);
       entradas.push(ev.args);
       return { i: idx, pre: ev.pre, inicio: ev.inicio };
     }
@@ -644,6 +697,122 @@ export function construirGrafo(proyecto, op = {}) {
       entradas.push(['-ss', n(c.in), '-t', n(largoFuente(c)), '-i', fuente]);
     }
     return idx;
+  };
+
+  /**
+   * Lo que va encima de la imagen de un clip (W×H, `N` fotogramas desde su fotograma `desdeF`):
+   * el desenfoque (entero y por zonas) y la ventana flotante. Devuelve la etiqueta nueva.
+   */
+  const despuesDeClip = (c, et, N, desdeF, base, pix) => {
+    const K = k1080(W, H);
+    const todo = desenfoqueTodo(c);
+    const zonas = zonasDe(c);
+    const v = op.limpia ? null : cfgVentana(c);
+    if (!(todo > 0.05) && !zonas.length && !v) return et;
+    let cur = `pd${k++}`;
+    filtros.push(`[${et}]settb=1/${fps},setpts=N[${cur}]`);
+    const paso = (cadena) => {
+      const sig = `pd${k++}`;
+      filtros.push(`[${cur}]${cadena}[${sig}]`);
+      cur = sig;
+    };
+    if (todo > 0.05) paso(`gblur=sigma=${n(todo * K)}`);
+    const largo = N + 8;
+    const fuenteDe = (j) => fuenteEn(c, (desdeF + j) / fps);
+    for (const z of zonas) {
+      const animada = zonaAnimada(z);
+      const R = z.radio * K;
+      const msk = `zm${k++}`;
+      if (!animada) {
+        const r = zonaEn(z, fuenteDe(0));
+        filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(1 / fps)},format=gray,geq=lum='${geqZona(W, H, r, R)}',loop=loop=${largo}:size=1,settb=1/${fps},setpts=N[${msk}]`);
+      } else {
+        // Zona que se mueve: la máscara del tamaño de su primer keyframe, llevada en cada fotograma a
+        // su rectángulo con perspective (las esquinas crecen con ella, como en la vista previa).
+        const pad = 2;
+        const [iw, ih] = [W - 2 * pad, H - 2 * pad];
+        const r0 = rectSano([...z.claves].sort((a, b) => a.t - b.t)[0]);
+        const rx = Math.min(iw / 2, (R * iw) / Math.max(1, r0.w * W));
+        const ry = Math.min(ih / 2, (R * ih) / Math.max(1, r0.h * H));
+        const esq = Array.from({ length: 8 }, () => []);
+        for (let j = 0; j < N; j++) {
+          const r = zonaEn(z, fuenteDe(j));
+          esquinasVentana({ x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H }, W, H, pad).forEach(([x, y], q) => {
+            esq[2 * q].push(x);
+            esq[2 * q + 1].push(y);
+          });
+        }
+        filtros.push(
+          `color=c=white:s=${iw}x${ih}:r=${fps}:d=${n(1 / fps)},format=gray,geq=lum='${geqEsquinas(iw, ih, [0, 1, 2, 3].map(() => ({ rx, ry })))}',loop=loop=${largo}:size=1,settb=1/${fps},setpts=N,` +
+            `pad=${W}:${H}:${pad}:${pad}:color=black,perspective=${esq.map((vals, q) => `${q % 2 ? 'y' : 'x'}${q >> 1}='${expresionSerie(vals, '(in-1)')}'`).join(':')}:sense=destination:interpolation=linear:eval=frame[${msk}]`,
+        );
+      }
+      const [a, b, bl, blm, sig] = [`za${k++}`, `zb${k++}`, `zl${k++}`, `zk${k++}`, `pd${k++}`];
+      filtros.push(`[${cur}]split[${a}][${b}]`);
+      filtros.push(`[${b}]gblur=sigma=${n(z.fuerza * K)},format=yuva420p[${bl}]`);
+      filtros.push(`[${bl}][${msk}]alphamerge[${blm}]`);
+      filtros.push(`[${a}][${blm}]overlay=0:0:format=auto:eof_action=repeat,format=${pix}[${sig}]`);
+      cur = sig;
+    }
+    if (v) cur = ventanaFlotante(c, v, cur, N, desdeF, base, pix);
+    const fin_ = `pd${k++}`;
+    filtros.push(`[${cur}]trim=end_frame=${N},setpts=PTS-STARTPTS[${fin_}]`);
+    return fin_;
+  };
+
+  /**
+   * Ventana flotante: el fotograma del clip (con todo lo suyo) con las esquinas redondeadas,
+   * llevado en cada fotograma a su sitio (perspective, sentido destino) y encima de su fondo. La
+   * barra y la sombra van en la capa de gráficos (VentanaFlotante.tsx), como en la vista previa.
+   * La opacidad de la entrada y la salida, con colorchannelmixer cambiado en cada fotograma.
+   */
+  const ventanaFlotante = (c, v, cur, N, desdeF, base, pix) => {
+    const pad = 2;
+    const [iw, ih] = [W - 2 * pad, H - 2 * pad];
+    const estados = Array.from({ length: N }, (_, j) => estadoVentana((desdeF + j) / fps, c.dur, v, W, H));
+    const g = estados[0].geo;
+    // Radio fijo en px del contenido sin encoger (en la vista previa, el clip-path de la capa).
+    const Rpre = g.radio / g.escala;
+    const radios = radiosContenido(v, Rpre).map((r) => ({ rx: (r * iw) / W, ry: (r * ih) / H }));
+    const esq = Array.from({ length: 8 }, () => []);
+    for (const e of estados)
+      esquinasVentana(e.contenido, W, H, pad).forEach(([x, y], q) => {
+        esq[2 * q].push(x);
+        esq[2 * q + 1].push(y);
+      });
+    const [a, b, msk, cont, fondo, sig] = [`va${k++}`, `vb${k++}`, `vm${k++}`, `vc${k++}`, `vf${k++}`, `vs${k++}`];
+    const desenf = v.fondo === 'desenfoque';
+    if (desenf) filtros.push(`[${cur}]split[${a}][${b}]`);
+    else filtros.push(`[${cur}]null[${a}]`);
+    filtros.push(`color=c=white:s=${iw}x${ih}:r=${fps}:d=${n(1 / fps)},format=gray,geq=lum='${geqEsquinas(iw, ih, radios)}',loop=loop=${N + 8}:size=1,settb=1/${fps},setpts=N[${msk}]`);
+    // Opacidad de cada fotograma (solo si cambia): un archivo de comandos para colorchannelmixer.
+    const alfas = estados.map((e) => Math.round(e.a * 1000) / 1000);
+    let mezcla = '';
+    if (alfas.some((x) => x < 0.999)) {
+      const id = `colorchannelmixer@vt${++UNICO}`;
+      const lineas = [];
+      alfas.forEach((x, j) => {
+        if (j === 0 || x !== alfas[j - 1]) lineas.push(`${Math.max(0, (j - 0.25) / fps).toFixed(5)} ${id} aa ${x.toFixed(4)};`);
+      });
+      const dir = op.dirTmp || os.tmpdir();
+      const ruta = path.join(dir, `ventana-${UNICO}.cmd`);
+      fs.writeFileSync(ruta, lineas.join('\n') + '\n');
+      mezcla = `,format=gbrap,sendcmd=f='${ruta.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")}',${id}=aa=${alfas[0].toFixed(4)}`;
+    }
+    filtros.push(
+      `[${a}]format=yuva444p,scale=${iw}:${ih}:flags=bicubic[${a}s];[${a}s][${msk}]alphamerge,pad=${W}:${H}:${pad}:${pad}:color=black@0,` +
+        `perspective=${esq.map((vals, q) => `${q % 2 ? 'y' : 'x'}${q >> 1}='${expresionSerie(vals, '(in-1)', 0.01)}'`).join(':')}:sense=destination:interpolation=cubic:eval=frame${mezcla}[${cont}]`,
+    );
+    // Fondo: grafito, un color, el propio plano desenfocado (y oscurecido) o nada (lo de debajo).
+    if (desenf) {
+      const o = 1 - v.oscurece;
+      filtros.push(`[${b}]format=gbrp,gblur=sigma=${n(v.desenfoque * k1080(W, H))},colorchannelmixer=rr=${n(o)}:gg=${n(o)}:bb=${n(o)},format=${pix}[${fondo}]`);
+    } else {
+      const col = v.fondo === 'ninguno' ? (base ? 'black' : 'black@0') : `0x${String(v.fondo === 'color' ? v.color : '#1C1C1F').replace('#', '').slice(0, 6)}`;
+      filtros.push(`color=c=${col}:s=${W}x${H}:r=${fps}:d=${n((N + 2) / fps)},format=${pix},settb=1/${fps},setpts=N[${fondo}]`);
+    }
+    filtros.push(`[${fondo}][${cont}]overlay=0:0:format=auto:eof_action=repeat,format=${pix}[${sig}]`);
+    return sig;
   };
 
   // ── Vídeo ─────────────────────────────────────────────
@@ -680,7 +849,13 @@ export function construirGrafo(proyecto, op = {}) {
     const par = (x) => Math.round(x / 2) * 2;
     // Una pieza de la pista (un clip, o un lado de un fundido encadenado) en los fotogramas
     // [fIni, fFin) del montaje: devuelve su etiqueta, o null si no se ve nada.
+    // Cada pieza con lo que va encima de su imagen: zonas desenfocadas y ventana flotante.
     const pieza = (c0, fIni, fFin) => {
+      const et = piezaBase(c0, fIni, fFin);
+      if (!et) return et;
+      return despuesDeClip(c0, et, fFin - fIni, fIni - fr(c0.start), base, pix);
+    };
+    const piezaBase = (c0, fIni, fFin) => {
       // En un trozo, el clip se corta a lo que cae dentro. Los normales se piden ya cortados al
       // bruto; los de rampa, keyframes o fundidos (dependen del fotograma del clip) se montan
       // enteros y se recortan después (`tras`).
@@ -725,13 +900,17 @@ export function construirGrafo(proyecto, op = {}) {
         }
         const { ref: i, pre, inicio } = entradaV(c);
         const [sc, bg] = [`lc${k++}`, `lb${k++}`];
-        filtros.push(
-          `[${i}]` +
-            [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, 'format=yuva420p']
-              .filter(Boolean)
-              .join(',') +
-            `[${sc}]`,
-        );
+        const cadenaLibre = [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, 'format=yuva420p'].filter(Boolean);
+        const marca = cadenaLibre.findIndex((x) => typeof x === 'object');
+        if (marca < 0) filtros.push(`[${i}]${cadenaLibre.join(',')}[${sc}]`);
+        else {
+          // Esquinas redondeadas: la parte de antes, la máscara (un fotograma repetido) y el resto.
+          const mk = cadenaLibre[marca];
+          const [a, msk] = [`ra${k++}`, `rm${k++}`];
+          filtros.push(`[${i}]${[...cadenaLibre.slice(0, marca), `settb=1/${fps}`, 'setpts=N'].join(',')}[${a}]`);
+          filtros.push(`color=c=white:s=${mk.w}x${mk.h}:r=${fps}:d=${n(1 / fps)},format=gray,geq=lum='${mk.mascara}',loop=loop=${finalF + 8}:size=1,settb=1/${fps},setpts=N[${msk}]`);
+          filtros.push(`[${a}][${msk}]alphamerge,${cadenaLibre.slice(marca + 1).join(',')}[${sc}]`);
+        }
         filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
         filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,${trato(c)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
         return et;

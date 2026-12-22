@@ -1,3 +1,4 @@
+import { CromosVentana } from './VentanaFlotante';
 import { GraficoEnPantalla } from './Graficos';
 import { efectoPersona } from './Efectos';
 import { esRotuloDocumental } from './Documental';
@@ -187,6 +188,9 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   return (
     <div className="capa-textos">
       <FiltrosMovimiento />
+      {/* Barra y sombra de las ventanas flotantes (debajo de los textos; fuera de la capa del
+          negativo y de la de delante de la persona). */}
+      {solo !== 'titulos' && parte !== 'negativo' && capa !== 'delante' && <CromosVentana p={proyecto} t={t} ancho={ancho} />}
       {pistas.map((p) => {
         const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && (x.texto || x.grafico));
         if (!c) return null;

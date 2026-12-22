@@ -11,6 +11,7 @@ import { FORMATOS } from '../../shared/modelo.mjs';
 import {
   COLORES_TARJETA,
   abiertaLinea,
+  cuentaTarjeta,
   desenfoqueMovimiento,
   estadoIcono,
   estadoPalabra,
@@ -23,6 +24,7 @@ import {
   tiemposDeLinea,
   tiemposIconos,
 } from '../../shared/tarjeta.mjs';
+import { textoContando } from '../../shared/contador.mjs';
 import { useUrl } from './Efectos';
 import { proyectoPintado } from './Documental';
 
@@ -79,7 +81,8 @@ function rgba(hex: string, a: number) {
 }
 
 /** Palabras de una línea, cada una con su entrada. */
-function Palabras({ texto, tiempos, local, k, color }: { texto: string; tiempos: number[]; local: number; k: number; color: string }) {
+type Cuenta = { desde: number; dur: number; curva: string } | null;
+function Palabras({ texto, tiempos, local, k, color, cuenta }: { texto: string; tiempos: number[]; local: number; k: number; color: string; cuenta?: Cuenta }) {
   const ps = palabras(texto);
   return (
     <span style={{ whiteSpace: 'nowrap' }}>
@@ -95,10 +98,11 @@ function Palabras({ texto, tiempos, local, k, color }: { texto: string; tiempos:
                 opacity: e.a * e.gris,
                 transform: e.dy > 0.01 || e.escala < 0.999 ? `translateY(${e.dy * k}px) scale(${e.escala})` : undefined,
                 transformOrigin: '0% 80%',
+                fontVariantNumeric: cuenta ? 'tabular-nums' : undefined,
                 filter: e.blur > 0.15 ? `blur(${e.blur * k}px)` : undefined,
               }}
             >
-              {w}
+              {cuenta ? textoContando(w, local, { t0: tiempos[i] ?? 0, ...cuenta }) : w}
             </span>
           </span>
         );
@@ -140,6 +144,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
   const fuente = g.fuente ? `"${g.fuente}", ${SF}` : SF;
   const lineas = leerLineas(d);
   const titulo = lineaTitulo(d);
+  const cuenta = cuentaTarjeta(d);
   const hayTitulo = !!(titulo.texto.trim() || d.logo);
   const tIconos = tiemposIconos(lineas, fps);
   const relleno = n('relleno', 30);
@@ -176,7 +181,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
         <div style={{ flex: 'none', width: lado * k, height: lado * k, opacity: ic.a, transform: `scale(${ic.escala})`, display: 'grid', placeItems: 'center' }}>
           {l.icono && <IconoTarjeta icono={l.icono} color={acento} lado={lado * k} />}
         </div>
-        <Palabras texto={l.texto} tiempos={ts} local={local} k={k} color={colorTexto} />
+        <Palabras texto={l.texto} tiempos={ts} local={local} k={k} color={colorTexto} cuenta={cuenta} />
       </div>
     );
   };
@@ -237,7 +242,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
                         <ImagenTarjeta id={d.logo} alto={tamT * 1.1 * k} />
                       </div>
                     )}
-                    {titulo.texto.trim() && <Palabras texto={titulo.texto} tiempos={tsT} local={local} k={k} color={colorTexto} />}
+                    {titulo.texto.trim() && <Palabras texto={titulo.texto} tiempos={tsT} local={local} k={k} color={colorTexto} cuenta={cuenta} />}
                   </div>
                 )}
                 <div style={{ fontSize: tam * k, fontWeight: 640, letterSpacing: '-0.005em' }}>{lineas.map(filaLinea)}</div>

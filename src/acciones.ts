@@ -1,3 +1,4 @@
+import { leerClavesMarcador } from '../shared/marcador.mjs';
 import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
@@ -8,7 +9,7 @@ import { moverTiemposGrafico } from '../shared/parametros-documental.mjs';
 import { detrasEfectivo, ponerDetras } from '../shared/detras.mjs';
 import { lookEnDirecto } from './lutVivo';
 import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
-import { COLOR_NEUTRO } from '../shared/modelo.mjs';
+import { COLOR_NEUTRO, congelarEn } from '../shared/modelo.mjs';
 import { separarCompuesto, unirClips } from '../shared/compuestos.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
@@ -1186,7 +1187,7 @@ export function seleccionarMismoBruto() {
 }
 
 /** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
-const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'color', 'trato', 'volumen', 'fundidoEntra', 'fundidoSale'] as const;
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'color', 'trato', 'volumen', 'fundidoEntra', 'fundidoSale', 'radio', 'ventana'] as const;
 let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
 export function copiarAjustes() {
   const p = proy();
@@ -1736,6 +1737,10 @@ export async function sfxDelVideo() {
       else if (g.tipo === 'zoomgolpe' || g.tipo === 'temblor' || g.tipo === 'latido') ev.push({ t: c.start, cat: 'golpe', que: `efecto ${g.tipo}`, mom: 'graficos' });
       else if (g.tipo === 'flash' || g.tipo === 'flashpersona') ev.push({ t: c.start, cat: 'flash', que: `efecto ${g.tipo}`, mom: 'graficos' });
       else if (g.tipo === 'tarjetaflotante') ev.push({ t: c.start, cat: 'woosh', que: 'tarjeta flotante', mom: 'graficos' });
+      // Marcador: un «contador» en cada subida; globo de llamada: notificación al entrar.
+      else if (g.tipo === 'marcador') {
+        for (const k of leerClavesMarcador(g.datos)) if (k.t < c.dur) ev.push({ t: c.start + k.t, cat: 'contador', que: 'marcador sube', mom: 'graficos' });
+      } else if (g.tipo === 'llamada') ev.push({ t: c.start, cat: 'notificacion', que: 'globo de llamada', mom: 'graficos' });
       else if (g.tipo !== 'pelicula') ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}`, mom: 'graficos' });
     } else if (pista.tipo === 'texto' && pista.papel !== 'titulo' && c.diseno && c.texto) {
       const clave = c.diseno.lineas.some((l) => l.tipo === 'clave' || l.tam === 'mega' || l.tam === 'enorme');
@@ -2370,4 +2375,54 @@ export function ponerFundidoAqui(tipo: Fundido['tipo']): boolean {
   if (!mejor) return false;
   ponerFundido(mejor.id, 'entra', f);
   return true;
+}
+
+// ── Clip de vídeo «de aquí»: ventana flotante, desenfoque y congelar ─────────
+/** El clip de vídeo o imagen elegido o, si no hay, el que se ve bajo el cabezal (el de más arriba). */
+export function clipVideoAqui(): Clip | null {
+  const p = proy();
+  const elegido = p.clips.find((c) => est().seleccion.includes(c.id) && tipoPista(p, c) === 'video' && p.medios[c.medio]);
+  if (elegido) return elegido;
+  const t = reloj.get().t;
+  const orden = p.pistas.filter((x) => x.tipo === 'video' && !x.oculta).map((x) => x.id); // de arriba abajo
+  for (const id of orden) {
+    const c = p.clips.find((x) => x.pista === id && p.medios[x.medio] && t >= x.start - 1e-6 && t < fin(x) - 1e-6);
+    if (c) return c;
+  }
+  return null;
+}
+
+/**
+ * Congela el fotograma del cabezal del clip elegido (o del de debajo): lo parte y mete `dur` s de
+ * ese fotograma quieto; lo de después se retrasa (shared/modelo.mjs, congelarEn).
+ */
+export function congelarAqui(dur = duracionCongelado()): boolean {
+  const c = clipVideoAqui();
+  if (!c || c.congelado) return false;
+  const p = proy();
+  if (p.pistas.find((x) => x.id === c.pista)?.bloqueada) return false;
+  const t = reloj.get().t;
+  // Fuera del clip (elegido pero con el cabezal en otro sitio): no hace nada.
+  const r = congelarEn(p, c.id, t, dur);
+  if (!r) return false;
+  cambiar(() => r.proyecto, { seleccion: [r.id] });
+  return true;
+}
+
+/** ¿Se puede congelar en el cabezal (clip de vídeo elegido o debajo, con el cabezal dentro)? */
+export function puedeCongelar(): boolean {
+  const c = clipVideoAqui();
+  if (!c || c.congelado) return false;
+  const p = proy();
+  const t = aFotograma(reloj.get().t, p.fps);
+  return t >= c.start - 1e-6 && t < fin(c) - 0.5 / p.fps && !p.pistas.find((x) => x.id === c.pista)?.bloqueada;
+}
+
+const CLAVE_CONGELADO = 'film.congelar.dur';
+export function duracionCongelado(): number {
+  const v = Number(typeof localStorage === 'undefined' ? NaN : localStorage.getItem(CLAVE_CONGELADO));
+  return Number.isFinite(v) && v > 0 ? v : 2;
+}
+export function ponerDuracionCongelado(v: number) {
+  if (Number.isFinite(v) && v > 0) localStorage.setItem(CLAVE_CONGELADO, String(v));
 }

@@ -1,7 +1,7 @@
 import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { ponerDetrasSeleccion, abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion } from './acciones';
+import { ponerDetrasSeleccion, abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion, congelarAqui } from './acciones';
 import { ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { deslizarSeleccion } from './reemplazo';
 import { Biblioteca } from './componentes/Biblioteca';
@@ -156,6 +156,7 @@ export function App() {
       else if (k === 'y') ajustar({ herramienta: 'deslizar' });
       else if (k === 'a') ajustar({ herramienta: 'seleccion' });
       else if (k === 'n') ajustar({ iman: !almacen.get().iman });
+      else if (k === 'f' && e.shiftKey && !e.altKey) hecho = congelarAqui();
       else if (k === 't' && !cmd) anadirSubtitulo();
       else if (k === 'backspace' || k === 'delete') borrarSeleccion(e.shiftKey);
       else if (k === 'arrowleft') pasoFotograma(e.shiftKey ? -fps : -1);

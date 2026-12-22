@@ -59,7 +59,19 @@ export const DATOS_TARJETA = {
   x: '5', // % del ancho: borde izquierdo de la tarjeta
   medios: '', // imágenes que usa (logo e iconos), para que la exportación las sirva
   tipos: '',
+  // Cifras que cuentan (de `cuentaDesde` a la del texto) cuando entra su palabra. Sin `cuenta`
+  // (tarjetas de antes) no cuentan.
+  cuenta: 'si',
+  cuentaDesde: '0',
+  cuentaDur: '0.8',
+  cuentaCurva: 'suave',
 };
+
+/** Cómo cuentan las cifras de la tarjeta (null = no cuentan). */
+export function cuentaTarjeta(datos) {
+  if (datos?.cuenta !== 'si') return null;
+  return { desde: numTarjeta(datos, 'cuentaDesde', 0), dur: Math.max(0, numTarjeta(datos, 'cuentaDur', 0.8)), curva: datos.cuentaCurva || 'suave' };
+}
 
 /** Colores de la referencia (si el gráfico no lleva los suyos). */
 export const COLORES_TARJETA = { fondo: '#141416', texto: '#FFFFFF', acento: '#E8473C' };

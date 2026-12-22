@@ -72,6 +72,49 @@ export interface Clip {
   trato?: Trato; // tratamiento después del encuadre: viñeta, B/N, rojo, oscuro, aberración cromática (shared/documental.mjs)
   audio?: AudioFx; // filtros de audio del clip: paso bajo con barrido, paso alto, medio/lados, canales, al revés
   transicion?: { entra?: Fundido; sale?: Fundido }; // vídeo: fundido en el corte con el clip de antes (o desde negro) y a negro al final (shared/transiciones.mjs)
+  congelado?: boolean; // fotograma congelado: enseña todo el rato el fotograma del bruto en `in` («Congelar aquí», ⇧F)
+  radio?: number; // vídeo o imagen: esquinas redondeadas (px del lienzo a 1080 en el lado corto), con la transformación (⌘T)
+  ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
+  desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
+}
+
+/** Ventana flotante: el clip encogido dentro de una ventana de navegador (todo opcional). */
+export interface Ventana {
+  tam?: number; // ancho del contenido, en fracción del ancho del lienzo (0,74)
+  x?: number; // centro de la ventana: desplazamiento en fracción del ancho
+  y?: number; // ... y del alto
+  radio?: number; // esquinas, px a 1080 (lado corto del lienzo)
+  sombra?: number; // 0 sin sombra … 2 muy marcada
+  barra?: boolean; // la barra con los tres puntos y la URL (sí por defecto)
+  url?: string;
+  puntos?: 'gris' | 'acento' | 'mac';
+  colorBarra?: string;
+  colorTexto?: string;
+  acento?: string;
+  fondo?: 'grafito' | 'desenfoque' | 'color' | 'ninguno';
+  color?: string; // con fondo «color» (y el grafito, si se cambia)
+  desenfoque?: number; // fondo «desenfoque»: px a 1080
+  oscurece?: number; // fondo «desenfoque»: 0 igual … 1 negro
+  entra?: { tipo: 'escala' | 'desliza' | 'fundido' | 'lleno' | 'ninguno'; dur?: number; desde?: 'abajo' | 'arriba' | 'izquierda' | 'derecha' };
+  sale?: { tipo: 'escala' | 'desliza' | 'fundido' | 'lleno' | 'ninguno'; dur?: number; desde?: 'abajo' | 'arriba' | 'izquierda' | 'derecha' };
+}
+
+/** Desenfoque de un clip: zonas (rectángulos con radio, con keyframes) y/o el clip entero. */
+export interface Desenfoque {
+  todo?: number; // desenfoque del clip entero, px a 1080 (0 = no)
+  zonas?: ZonaDesenfoque[];
+}
+export interface RectZona {
+  x: number; // arriba izq., fracción del ancho del lienzo
+  y: number; // fracción del alto
+  w: number;
+  h: number;
+}
+export interface ZonaDesenfoque extends RectZona {
+  id: string;
+  radio?: number; // px a 1080
+  fuerza?: number; // px a 1080 (sigma del desenfoque)
+  claves?: (RectZona & { t: number; curva?: 'suave' | 'lineal' })[]; // t = segundo del bruto, como los keyframes del encuadre
 }
 
 /** Fundido de vídeo: encadenado (A se disuelve en B) o a negro; `dur` en s (0,2-2). */
@@ -345,6 +388,8 @@ export type TipoGrafico =
   | 'flashcorte' | 'siluetanegro' | 'siluetaparpadeo' | 'bandas' | 'velonegro' // efectos de vlog documental
   | 'pildora' // etiqueta con icono: un punto que se abre en píldora (hospital, escuelas…)
   | 'tarjetaflotante' // tarjeta casi negra con iconos que se llena línea a línea (estilo Mejuto)
+  | 'marcador' // marcador de la semana: etiqueta, valor que sube en sus claves, objetivo y barra
+  | 'llamada' // globo de llamada estilo notificación de iOS: llamando…, tiempo y estado final
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
 export interface Grafico {

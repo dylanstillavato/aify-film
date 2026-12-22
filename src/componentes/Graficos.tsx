@@ -7,6 +7,12 @@ import { Objeto, OBJETOS } from './Objetos';
 import { Efecto, esEfecto } from './Efectos';
 import { TarjetaFlotante } from './TarjetaFlotante';
 import { DATOS_TARJETA } from '../../shared/tarjeta.mjs';
+import { conCuenta, fundidoFinal } from '../../shared/parametros-documental.mjs';
+import { textoContando } from '../../shared/contador.mjs';
+import { DATOS_MARCADOR } from '../../shared/marcador.mjs';
+import { DATOS_LLAMADA } from '../../shared/llamada.mjs';
+import { Marcador } from './Marcador';
+import { GloboLlamada } from './GloboLlamada';
 
 const SERIF = '"Hoefler Text", "Baskerville", Georgia, serif';
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -77,7 +83,7 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
   },
   flash: { nombre: 'Flash', dur: 0.35, y: 0.5, datos: {}, campos: [], efecto: true },
   flashpersona: { nombre: 'Flash en la persona', dur: 0.4, y: 0.5, datos: {}, campos: [], efecto: true },
-  destello: { nombre: 'Fuga de luz', dur: 1.2, y: 0.5, datos: {}, campos: [], efecto: true },
+  destello: { nombre: 'Fuga de luz', dur: 1.2, y: 0.5, datos: { direccion: 'derecha' }, campos: [['direccion', 'Hacia (derecha / izquierda)']], efecto: true },
   glitch: { nombre: 'Glitch', dur: 0.35, y: 0.5, datos: { fuerza: '1' }, campos: [['fuerza', 'Fuerza (0,5 suave … 2 fuerte)']], efecto: true },
   zoomgolpe: { nombre: 'Zoom de golpe', dur: 1.5, y: 0.5, datos: { fuerza: '1' }, campos: [['fuerza', 'Fuerza (0,5 suave … 2 fuerte)']], efecto: true },
   temblor: { nombre: 'Temblor', dur: 0.5, y: 0.5, datos: { fuerza: '1' }, campos: [['fuerza', 'Fuerza (0,5 suave … 2 fuerte)']], efecto: true },
@@ -117,6 +123,9 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
   },
   // Datos de fábrica = la referencia; se edita en su propio editor (EditorTarjeta).
   tarjetaflotante: { nombre: 'Tarjeta flotante', dur: 6, y: 0.1, datos: { ...DATOS_TARJETA }, campos: [] },
+  // Estilo Mejuto (vlog de Gonzalo): se editan en su propio editor (Marcador.tsx, GloboLlamada.tsx).
+  marcador: { nombre: 'Marcador de la semana', dur: 8, y: 0.06, datos: { ...DATOS_MARCADOR }, campos: [] },
+  llamada: { nombre: 'Globo de llamada', dur: 4.2, y: 0.06, datos: { ...DATOS_LLAMADA }, campos: [] },
   etiqueta: { nombre: 'Etiqueta con destellos', dur: 2, y: 0.28, datos: { texto: 'ordenando' }, campos: [['texto', 'Texto']], antiguo: true },
   titular: { nombre: 'Titular serif', dur: 3, y: 0.2, datos: { texto: 'Cómo *piensa* el sistema' }, campos: [['texto', 'Texto (*destacada*)']], antiguo: true },
 };
@@ -374,10 +383,27 @@ function Pildora({ g, local, dur, k }: { g: Grafico; local: number; dur: number;
 }
 
 /** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px. */
-export function GraficoEnPantalla({ c, local, ancho, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
+export function GraficoEnPantalla(props: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
+  // Rótulos con «Fundido al salir»: todo el rótulo se apaga en sus últimos segundos.
+  const a = fundidoFinal(props.c.grafico, props.local, props.c.dur);
+  // Número grande que cuenta: el mismo rótulo con el número de ese fotograma.
+  const g2 = conCuenta(props.c.grafico, props.local, textoContando);
+  if (g2 !== props.c.grafico) props = { ...props, c: { ...props.c, grafico: g2 } };
+  if (a >= 1) return <GraficoSinFundido {...props} />;
+  if (a <= 0) return null;
+  return (
+    <div style={{ position: 'absolute', inset: 0, opacity: a }}>
+      <GraficoSinFundido {...props} />
+    </div>
+  );
+}
+
+function GraficoSinFundido({ c, local, ancho, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
   const g = c.grafico!;
   if (esEfecto(g)) return <Efecto c={c} local={local} ancho={ancho} capa={capa} fijo={fijo} />;
   if (g.tipo === 'tarjetaflotante') return <TarjetaFlotante c={c} local={local} ancho={ancho} />;
+  if (g.tipo === 'marcador') return <Marcador c={c} local={local} ancho={ancho} />;
+  if (g.tipo === 'llamada') return <GloboLlamada c={c} local={local} ancho={ancho} />;
   const k = (ancho / 1080) * (g.escala ?? 1);
   const y = g.y ?? TIPOS_GRAFICO[g.tipo]?.y ?? 0.5;
   const props = { g, local, dur: c.dur, k };

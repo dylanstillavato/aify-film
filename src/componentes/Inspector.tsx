@@ -21,6 +21,9 @@ import { localDeFuente, velocidadEn } from '../../shared/modelo.mjs';
 import { alternarClaveVelocidad, cambiarVelocidadCabezal, curvaClaveVelocidad, quitarClavesVelocidad } from '../acciones';
 import { irA } from '../estado';
 import { OrigenClip } from './Reemplazar';
+import { EditorVentana } from './VentanaFlotante';
+import { EditorDesenfoque } from './EditorDesenfoque';
+import { congelarAqui, duracionCongelado, ponerDuracionCongelado } from '../acciones';
 
 const db = (v: number) => (v <= 0.0001 ? '-∞' : (20 * Math.log10(v)).toFixed(1));
 
@@ -80,7 +83,7 @@ export function Inspector() {
             <br />
             <b>Atajos</b>
             <br />
-            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · Alt al arrastrar un borde = solo ese clip, sin su enlazado · Y deslizar · ⌥ + arrastrar dentro de un clip = deslizar (qué parte del bruto se ve) · ⌥, / ⌥. deslizar un fotograma · ⌥ + soltar un medio encima de un clip = reemplazarlo
+            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · ⇧F congelar el fotograma del cabezal · Alt al arrastrar un borde = solo ese clip, sin su enlazado · Y deslizar · ⌥ + arrastrar dentro de un clip = deslizar (qué parte del bruto se ve) · ⌥, / ⌥. deslizar un fotograma · ⌥ + soltar un medio encima de un clip = reemplazarlo
           </p>
         </div>
       </div>
@@ -123,8 +126,11 @@ export function Inspector() {
             <Encuadre clip={clip} />
             <PanelTransformar clip={clip} ids={seleccion} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
-            {medio.tipo === 'video' && <Velocidad clip={clip} video />}
+            {medio.tipo === 'video' && !clip.congelado && <Velocidad clip={clip} video />}
             <EditorFundido clip={clip} />
+            <Congelar clip={clip} fps={proyecto.fps} />
+            <EditorVentana clip={clip} />
+            <EditorDesenfoque clip={clip} fps={proyecto.fps} />
             <p className="ayuda">El color (look, a mano y trato de cine) está en la pestaña Color, a la izquierda.</p>
           </>
         )}
@@ -626,6 +632,44 @@ function VolumenAnimable({ clip }: { clip: Clip }) {
           ? 'Mueve el cabezal y cambia el volumen: se guarda un keyframe ahí. La línea amarilla del clip enseña cómo sube y baja.'
           : 'Para subir o bajar el volumen dentro del clip: pon el cabezal, pulsa ◆, muévete y cambia el volumen.'}
       </p>
+    </>
+  );
+}
+
+/** Congelar fotograma: parte el clip en el cabezal y mete N s de ese fotograma (⇧F). */
+function Congelar({ clip, fps }: { clip: Clip; fps: number }) {
+  const [dur, setDur] = useState(duracionCongelado());
+  const { t } = useReloj();
+  const dentro = t >= clip.start - 1e-6 && t < clip.start + clip.dur - 0.5 / fps;
+  if (clip.congelado)
+    return (
+      <>
+        <h4 className="seccion-editor">Fotograma congelado</h4>
+        <p className="ayuda">Este clip es un fotograma quieto ({clip.dur.toFixed(2)} s): alárgalo o acórtalo con sus bordes. Va con «Detrás de la persona» y con los gráficos encima como cualquier clip.</p>
+      </>
+    );
+  return (
+    <>
+      <h4 className="seccion-editor">Congelar fotograma</h4>
+      <div className="fila-botones">
+        <label className="campo campo-texto" style={{ flex: 1 }}>
+          <span>Dura</span>
+          <input
+            type="number"
+            min={1 / fps}
+            step={0.1}
+            value={dur}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setDur(v);
+              ponerDuracionCongelado(v);
+            }}
+          />
+        </label>
+        <button className="boton-sec" disabled={!dentro || !(dur > 0)} onClick={() => congelarAqui(dur)} title="Parte el clip en el cabezal y mete ese fotograma quieto; lo de después se retrasa (⇧F)">
+          Congelar aquí
+        </button>
+      </div>
     </>
   );
 }

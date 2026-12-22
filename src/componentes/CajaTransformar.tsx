@@ -720,6 +720,21 @@ export function PanelTransformar({ clip, ids }: { clip: Clip; ids?: string[] }) 
         <Numero etiqueta="Recorte dcha." valor={v.recorte.der * 100} dec={1} sufijo="%" min={0} max={98} onAplicar={(x) => rec('der', x)} />
         <Numero etiqueta="Recorte arriba" valor={v.recorte.arriba * 100} dec={1} sufijo="%" min={0} max={98} onAplicar={(x) => rec('arriba', x)} />
         <Numero etiqueta="Recorte abajo" valor={v.recorte.abajo * 100} dec={1} sufijo="%" min={0} max={98} onAplicar={(x) => rec('abajo', x)} />
+        {tipo === 'medio' && (
+          <Numero
+            etiqueta="Esquinas"
+            valor={clip.radio ?? 0}
+            sufijo="px"
+            min={0}
+            max={540}
+            titulo="Radio de las esquinas (px a 1080, en el lado corto): el clip encogido con ⌘T, con las esquinas redondeadas"
+            onAplicar={(x) => {
+              const cuales = new Set(varios ? ids : [clip.id]);
+              const r = Math.max(0, Math.round(x * 10) / 10);
+              cambiar((p) => ({ ...p, clips: p.clips.map((c) => (cuales.has(c.id) ? (r > 0 ? { ...c, radio: r } : (({ radio: _r, ...o }) => o)(c)) : c)) }));
+            }}
+          />
+        )}
       </div>
       <div className="fila-botones">
         <button
