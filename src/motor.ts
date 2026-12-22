@@ -292,7 +292,8 @@ class MotorPista {
       const esperado = this.esVideo ? fuenteQuieta(activo!, t - activo!.start, p.fps, reproduciendo) : fuenteEn(activo!, t - activo!.start);
       const ritmo = esConstante(real) ? factorConstante(real) : velocidadEn(real!, t - real!.start);
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
-      if (rActivo.clipId !== activo!.id) this.cargar(rActivo, activo!, url(activo)!, esperado);
+      // También si cambia la URL del mismo clip (proxy rehecho tras limpiarlo, o el de color ya listo).
+      if (rActivo.clipId !== activo!.id || rActivo.src !== url(activo)) this.cargar(rActivo, activo!, url(activo)!, esperado);
       const el = rActivo.el;
       if (el.readyState < 2 || el.seeking) listo = false;
       if (Math.abs(el.playbackRate - ritmo) > 0.01) {
@@ -340,7 +341,7 @@ class MotorPista {
         const esperadoB = fuenteQuieta(extra, local, p.fps, reproduciendo);
         // Sin tirador, el primer fotograma de B se queda quieto hasta que le toca.
         const quieto = !!(extra as any)._congela && local < (extra as any)._congela / p.fps;
-        if (rExtra.clipId !== extra.id) this.cargar(rExtra, extra, url(extra)!, esperadoB);
+        if (rExtra.clipId !== extra.id || rExtra.src !== url(extra)) this.cargar(rExtra, extra, url(extra)!, esperadoB);
         const el = rExtra.el;
         // B con su velocidad (constante o con claves), como el clip activo.
         const ritmoB = velocidadEn(extra, Math.max(0, local - ((extra as any)._congela || 0) / p.fps));

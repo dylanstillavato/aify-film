@@ -21,6 +21,7 @@ import { Visor } from './componentes/Visor';
 import { usePausaTrozos } from './componentes/Trozos';
 import type { Formato } from './tipos';
 import { EditaConIA } from './componentes/EditaConIA';
+import { Almacenamiento, AvisoEspacio } from './componentes/Almacenamiento';
 
 export function App() {
   const proyecto = useEstado((e) => e.proyecto);
@@ -28,6 +29,7 @@ export function App() {
   const ruta = useEstado((e) => e.ruta);
   const pantalla = useEstado((e) => e.pantalla);
   const [exportar, setExportar] = useState(false);
+  const [almacenamiento, setAlmacenamiento] = useState(false);
   const [altoLinea, setAltoLinea] = useState(360);
   const exportarRef = useRef(setExportar);
   const [derecha, setDerecha] = useState<'clip' | 'texto' | 'ia' | 'plantilla' | 'chat'>('clip');
@@ -97,6 +99,7 @@ export function App() {
         else if (id === 'guardarComo') guardar(true);
         else if (id === 'importar') window.film.elegirMedios().then(importar);
         else if (id === 'exportar') exportarRef.current(true);
+        else if (id === 'almacenamiento') setAlmacenamiento(true);
         else if (id === 'seleccionarTodo') {
           // En un campo de texto, su texto; en el editor, todos los clips.
           const el = document.activeElement as HTMLElement | null;
@@ -203,12 +206,19 @@ export function App() {
       </button>
     </div>
   );
+  const espacio = (
+    <>
+      <AvisoEspacio abrir={() => setAlmacenamiento(true)} />
+      {almacenamiento && <Almacenamiento cerrar={() => setAlmacenamiento(false)} />}
+    </>
+  );
   if (pantalla === 'inicio')
     return (
       <>
         <Inicio ordenar={() => setOrdenar(null)} />
         {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
         {avisoUsb}
+        {espacio}
       </>
     );
 
@@ -268,6 +278,7 @@ export function App() {
       {editaIA && <EditaConIA cerrar={() => setEditaIA(false)} />}
       {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
       {avisoUsb}
+      {espacio}
       <AvisoClips />
     </div>
   );

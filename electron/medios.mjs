@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 
-export const CACHE = path.join(os.homedir(), 'Library/Caches/aify-film');
+// AIFY_FILM_CACHE: otra carpeta de caché (pruebas, para no tocar la de la app abierta).
+export const CACHE = process.env.AIFY_FILM_CACHE || path.join(os.homedir(), 'Library/Caches/aify-film');
 for (const d of ['proxies', 'ondas', 'tiras']) fs.mkdirSync(path.join(CACHE, d), { recursive: true });
 
 const EXT_IMAGEN = new Set(['.jpg', '.jpeg', '.png', '.webp', '.heic', '.gif', '.tif', '.tiff']);
@@ -234,7 +235,8 @@ async function hacerOnda(medio, salida) {
 export async function tira(medio) {
   const ruta = path.join(CACHE, 'tiras', `${medio.clave}.jpg`);
   const meta = `${ruta}.json`;
-  if (fs.existsSync(meta)) return JSON.parse(fs.readFileSync(meta, 'utf8'));
+  // Las dos cosas: si se ha limpiado la imagen y quedaba su ficha (o al revés), se rehace.
+  if (fs.existsSync(meta) && fs.existsSync(ruta)) return JSON.parse(fs.readFileSync(meta, 'utf8'));
   return enCola(0, medio.clave, () => hacerTira(medio, ruta, meta));
 }
 async function hacerTira(medio, ruta, meta) {
@@ -370,7 +372,7 @@ const enCursoPersona = new Map();
 export function siluetaPersona(medio, rot = 0) {
   const r = (((rot % 360) + 360) % 360);
   const base = path.join(CACHE, 'personas', `${medio.clave}-r${r}`);
-  if (fs.existsSync(`${base}.json`)) return Promise.resolve({ ruta: `${base}.raw`, ...JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) });
+  if (fs.existsSync(`${base}.json`) && fs.existsSync(`${base}.raw`)) return Promise.resolve({ ruta: `${base}.raw`, ...JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) });
   if (!fs.existsSync(PERSONA) || medio.tipo !== 'video') return Promise.resolve(null);
   if (enCursoPersona.has(base)) return enCursoPersona.get(base);
   const p = (async () => {

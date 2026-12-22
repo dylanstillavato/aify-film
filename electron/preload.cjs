@@ -101,3 +101,12 @@ contextBridge.exposeInMainWorld('filmEdita', {
   guardarPreferencias: (prefs) => ipcRenderer.invoke('edita:guardarPreferencias', prefs),
   alProgreso: escuchar('edita:progreso'),
 });
+
+// Almacenamiento: cachés, espacio libre y limpiar o mover lo que sobra (electron/almacenamiento.mjs).
+contextBridge.exposeInMainWorld('filmAlmacen', {
+  revisar: () => ipcRenderer.invoke('almacen:revisar'),
+  espacio: () => ipcRenderer.invoke('almacen:espacio'),
+  elegirCarpeta: () => ipcRenderer.invoke('almacen:carpeta'),
+  limpiar: (tipo, rutas, destino) => ipcRenderer.invoke('almacen:limpiar', tipo, rutas, destino),
+  alEspacio: escuchar('almacen:espacio'),
+});

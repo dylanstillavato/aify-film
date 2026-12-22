@@ -59,13 +59,13 @@ export interface Clip {
   giro?: number; // rotación libre en grados (sentido de las agujas), encima de `rot`; admite keyframes
   escalaX?: number; // estirado horizontal (× escala), 1 = igual
   escalaY?: number; // estirado vertical (× escala), 1 = igual
-  recorte?: { izq: number; der: number; arriba: number; abajo: number }; // fracciones del contenido que se quitan por cada lado
-  esquinas?: { x: number; y: number }[]; // perspectiva: desplazamiento de las 4 esquinas (arriba izq., arriba dcha., abajo dcha., abajo izq.) en fracciones del contenido
+  recorte?: Recorte; // fracciones del contenido que se quitan por cada lado
+  esquinas?: Esquina[]; // perspectiva: desplazamiento de las 4 esquinas (arriba izq., arriba dcha., abajo dcha., abajo izq.) en fracciones del contenido
   cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
-  claves?: Partial<Record<PropAnimable | 'velocidad', Clave[]>>; // keyframes, con t = segundo del BRUTO (velocidad: v en ×, ver shared/modelo.mjs)
+  claves?: Partial<Record<PropAnimable | 'velocidad', Clave[]>> & { recorte?: ClaveDe<Recorte>[]; esquinas?: ClaveDe<Esquina[]>[] }; // keyframes, con t = segundo del BRUTO (velocidad: v en ×, ver shared/modelo.mjs)
   velocidad?: Velocidad; // constante (lee in .. in + dur·factor); `{ forma, lento }` = rampa de antes (al abrir pasa a claves.velocidad)
   color?: ColorManual; // corrección de color a mano (encima del look)
   seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
@@ -110,6 +110,15 @@ export interface ColorManual {
 }
 
 export type PropAnimable = 'escala' | 'x' | 'y' | 'giro' | 'volumen';
+export type Recorte = { izq: number; der: number; arriba: number; abajo: number };
+export type Esquina = { x: number; y: number };
+/** Keyframe de una propiedad con varias partes (recorte, esquinas de la perspectiva). */
+export interface ClaveDe<T> {
+  t: number; // segundo del bruto
+  v: T;
+  curva?: 'suave' | 'lineal';
+}
+
 export interface Clave {
   t: number; // segundo del bruto
   v: number;
@@ -319,8 +328,8 @@ declare global {
       alProgresoExport(fn: (d: { pct: number; paso?: string }) => void): () => void;
       alMenu(fn: (id: string) => void): () => void;
       pantalla(p: 'inicio' | 'editor'): void;
-      alTrozos(fn: (d: { activo: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] }) => void): () => void;
-      trozosEstado(): Promise<{ activo: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] } | undefined>;
+      alTrozos(fn: (d: { activo: boolean; sinEspacio?: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] }) => void): () => void;
+      trozosEstado(): Promise<{ activo: boolean; sinEspacio?: boolean; total: number; trozos: { a: number; b: number; listo: boolean; haciendo: boolean }[] } | undefined>;
       trozosPausar(si: boolean): Promise<void>;
       trozosActivar(si: boolean): Promise<void>;
     };
@@ -360,3 +369,20 @@ export type Proveedor = 'byteplus' | 'higgsfield';
 export type ModeloBytePlus = { id: string; nombre: string; nota: string; resolucion: string; precio: number };
 export type EstadoGen = { instalado: boolean; sesion?: boolean; creditos?: number; plan?: string; error?: string; modelos: ModeloGen[]; byteplus: { clave: boolean; modelos: ModeloBytePlus[] } };
 export type PedidoGen = { proveedor: Proveedor; modelo: string; prompt: string; duracion: number; formato: string; imagen?: string | null };
+
+/** Almacenamiento (electron/almacenamiento.mjs). */
+export type CategoriaAlmacen = { id: string; nombre: string; bytes: number; archivos: number; sobran: number; nSobran: number };
+export type ArchivoAlmacen = { ruta: string; nombre: string; bytes: number; categoria: string; sub?: string; carpeta?: boolean };
+export type ResumenAlmacen = { categorias: CategoriaAlmacen[]; libre: number; total: number; poco: boolean; sobran: ArchivoAlmacen[]; trozosSobran: ArchivoAlmacen[]; proyectos: number; drive: string | null };
+export type EspacioDisco = { libre: number; total: number; poco: boolean };
+declare global {
+  interface Window {
+    filmAlmacen: {
+      revisar(): Promise<ResumenAlmacen>;
+      espacio(): Promise<EspacioDisco>;
+      elegirCarpeta(): Promise<string | null>;
+      limpiar(tipo: 'medios' | 'trozos', rutas: string[], destino: string | null): Promise<{ hechos: number; bytes: number; errores: string[]; carpeta: string | null; resumen: ResumenAlmacen }>;
+      alEspacio(fn: (d: EspacioDisco) => void): () => void;
+    };
+  }
+}
