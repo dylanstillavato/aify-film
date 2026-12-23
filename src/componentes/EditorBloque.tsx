@@ -105,7 +105,7 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
   // Una parte abierta cada vez (la primera al elegir el subtítulo); las demás, plegadas.
   const [abierta, setAbierta] = useState(0);
   useEffect(() => setAbierta(0), [c.id]);
-  const conPersona = !!almacen.get().proyecto.estilos.subtitulo.detras;
+  const conPersona = !!(c.estilo ?? almacen.get().proyecto.estilos.subtitulo).detras || !!c.detras;
   // Solo cambia esta parte de este subtítulo (nunca otros seleccionados).
   const lineaDe = (i: number, cambios: Partial<LineaDiseno>) =>
     cambiar((p) => ({
@@ -376,6 +376,25 @@ function PalabrasTiempo({ c }: { c: Clip }) {
         <button className="boton-sec" onClick={() => palabrasSel.set({ clip: c.id, idx: ws.map((_, i) => i) })}>Elegir todas</button>
         {elegidas.length > 0 && (
           <button className="boton-sec" onClick={() => palabrasSel.set({ clip: '', idx: [] })}>Quitar selección</button>
+        )}
+        {elegidas.length === 1 && ws[elegidas[0]] && (
+          <label className="campo" title="Segundo desde el principio del subtítulo en que entra esta palabra">
+            <span>Entra en</span>
+            <input
+              type="number"
+              step={0.04}
+              min={0}
+              max={+(c.dur - 0.05).toFixed(2)}
+              value={+ws[elegidas[0]].s.toFixed(2)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (!Number.isFinite(v)) return;
+                marcarPaso();
+                tiempoPalabra(c.id, elegidas[0], Math.max(0, Math.min((c.finPalabras?.[elegidas[0]] ?? c.dur) - 0.08, v)), c.finPalabras?.[elegidas[0]] ?? null, false);
+              }}
+            />
+            <span className="valor">s</span>
+          </label>
         )}
         {c.finPalabras && (
           <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, finPalabras: undefined } : x)) }))}>

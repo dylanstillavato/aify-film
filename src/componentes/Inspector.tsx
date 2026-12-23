@@ -56,7 +56,7 @@ export function Inspector() {
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
-  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : pista.papel === 'grafico' ? 'Gráfico' : 'Subtítulo'} bloques={pista.papel === 'subtitulo' && !!proyecto.estilos.subtitulo.bloques} />;
+  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : pista.papel === 'grafico' ? 'Gráfico' : 'Subtítulo'} bloques={pista.papel !== 'titulo' && pista.papel !== 'grafico' && !!(clip.diseno || (clip.estilo ?? proyecto.estilos.subtitulo).bloques)} />;
   if (!clip || !medio || !pista) {
     return (
       <div className="panel inspector">
