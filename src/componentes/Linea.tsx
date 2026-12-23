@@ -3,7 +3,7 @@ import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../sh
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
-import { conTextos, ponerFundido } from '../acciones';
+import { deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
 import { moverPalabra, moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
 import './palabras-linea.css';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
@@ -402,6 +402,23 @@ export function Linea() {
           <button className={iman ? 'activo' : ''} title="Imán (N)" onClick={() => ajustar({ iman: !iman })}>
             <Icono n="iman" />
           </button>
+        </div>
+        <div className="grupo">
+          <button
+            className="boton-texto"
+            title="Cierra el hueco de delante de lo que has elegido (o el del cabezal): todo lo de después se adelanta hasta tocar lo de antes, con sus textos y su voz. La música no se mueve (G). Con ⇧, todos los huecos del montaje (⇧G)"
+            onClick={(e) => {
+              setAvisoLinea(pegarIzquierda(e.shiftKey));
+              setTimeout(() => setAvisoLinea(null), 4000);
+            }}
+          >
+            ⇤ Pegar a la izquierda
+          </button>
+          {seleccion.length > 0 && (
+            <button className="boton-texto" title="Quita la selección (Esc, ⇧⌘A o clic en una zona vacía). ⇧ + clic quita o suma un solo clip" onClick={deseleccionar}>
+              Deseleccionar ({seleccion.length})
+            </button>
+          )}
         </div>
         <div className="grupo">
           <button

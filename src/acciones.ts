@@ -11,6 +11,7 @@ import { detrasEfectivo, ponerDetras } from '../shared/detras.mjs';
 import { lookEnDirecto } from './lutVivo';
 import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
 import { COLOR_NEUTRO, congelarEn } from '../shared/modelo.mjs';
+import { cerrarHueco, cerrarTodos, huecoPara } from '../shared/huecos.mjs';
 import { separarCompuesto, unirClips } from '../shared/compuestos.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
@@ -216,6 +217,26 @@ export function borrarSeleccion(cerrarHueco = false) {
     { seleccion: [] },
   );
 }
+
+/**
+ * «Pegar a la izquierda»: cierra el hueco de delante de lo elegido (o el del cabezal, o el siguiente);
+ * con `todos`, todos los del montaje. Lo de después se adelanta a la vez, con sus textos y su voz.
+ */
+export function pegarIzquierda(todos = false): string {
+  const p = proy();
+  if (todos) {
+    const [q, n] = cerrarTodos(p) as [Proyecto, number];
+    if (!n) return 'No hay huecos: ya está todo pegado.';
+    cambiar(() => q);
+    return `${n} ${n === 1 ? 'hueco cerrado' : 'huecos cerrados'}. ⌘Z para deshacer.`;
+  }
+  const h = huecoPara(p, { seleccion: est().seleccion, t: reloj.get().t }) as [number, number] | null;
+  if (!h) return est().seleccion.length ? 'Delante de lo que has elegido no hay ningún hueco.' : 'No hay ningún hueco desde el cabezal.';
+  cambiar(() => cerrarHueco(p, h) as Proyecto);
+  irA(h[0]);
+  return `Pegado: ${(h[1] - h[0]).toFixed(2).replace('.', ',')} s menos. ⌘Z para deshacer.`;
+}
+export const deseleccionar = () => ajustar({ seleccion: [] });
 
 /** Seleccionar un clip (con su enlazado). */
 export function seleccionar(id: string | null, sumar = false) {
