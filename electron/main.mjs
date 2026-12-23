@@ -15,9 +15,9 @@ import * as higgsfield from './higgsfield.mjs';
 import * as byteplus from './byteplus.mjs';
 import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
-import { FORMATOS, duracionProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
-import { libre } from '../shared/transformar.mjs';
+import { FORMATOS, duracionProyecto, normalizarProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
+import { textoConCapa } from '../shared/animar-texto.mjs';
 import { detrasAMano, detrasEfectivo, hayDetrasAMano } from '../shared/detras.mjs';
 import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
@@ -280,7 +280,7 @@ let trozos = null;
 function motorTrozos() {
   if (trozos) return trozos;
   const h = crypto.createHash('sha1');
-  for (const f of ['exportar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs']) {
+  for (const f of ['exportar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs', '../shared/animar-texto.mjs']) {
     try {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
@@ -527,11 +527,11 @@ function banderasCapas(proyecto) {
   // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
   const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c)) || hayDetrasAMano(proyecto);
   const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
-  // Títulos con transformación libre (giro, perspectiva, recorte…): se fotografían con los subtítulos.
+  // Títulos con transformación libre, escala, keyframes o que siguen la escena: se fotografían con los subtítulos.
   const pistasTitulo = new Set((proyecto.pistas || []).filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
   // (y los marcados «detrás de la persona»: tienen que ir en la capa de detrás).
-  const titulos = proyecto.clips.some((c) => c.texto && pistasTitulo.has(c.pista) && (libre(c) || c.detras === true));
-  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || titulos || proyecto.clips.some((c) => c.estilo || (c.texto && ((c.escala ?? 1) !== 1 || libre(c)))));
+  const titulos = proyecto.clips.some((c) => c.texto && pistasTitulo.has(c.pista) && (textoConCapa(proyecto, c) || c.detras === true));
+  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || titulos || proyecto.clips.some((c) => c.estilo || (c.texto && textoConCapa(proyecto, c))));
   // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
   // Con algo marcado «detrás» a mano, lo demás (subtítulos de estilo normal…) va delante.
   const delante = subDetras && (titulos || proyecto.clips.some((c) => c.delante || c.detras === false || pinta(c) || c.diseno?.lineas?.some((l) => l.delante)) || (hayDetrasAMano(proyecto) && proyecto.clips.some((c) => !!c.texto && !detrasEfectivo(proyecto, c))));
@@ -1226,7 +1226,8 @@ async function exportarSinVentana(rutaTrabajo) {
   const tr = JSON.parse(fs.readFileSync(rutaTrabajo, 'utf8'));
   const leido = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
   // Un autoguardado ({ proyecto, ruta, guardado }) también vale.
-  const proyecto = leido.proyecto && !leido.clips ? leido.proyecto : leido;
+  // (como al abrirlo en la app: los proyectos de antes se ven igual).
+  const proyecto = normalizarProyecto(leido.proyecto && !leido.clips ? leido.proyecto : leido);
   const fps = proyecto.fps;
   const a = tr.desde ?? 0;
   const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);

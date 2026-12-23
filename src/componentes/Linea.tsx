@@ -193,7 +193,7 @@ export function Linea() {
         return;
       }
       cambiar((p) => {
-        const nuevos = aplicar(p, a).map((c) => (a.ids.has(c.id) ? { ...c, start: aFotograma(c.start, p.fps), in: Math.max(0, c.in), dur: aFotograma(c.dur, p.fps) } : c));
+        const nuevos = aplicar(p, a).map((c) => (a.ids.has(c.id) ? { ...c, start: aFotograma(c.start, p.fps), in: !c.medio && c.claves ? c.in : Math.max(0, c.in), dur: aFotograma(c.dur, p.fps) } : c));
         let clips = nuevos;
         for (const c of nuevos.filter((x) => a.ids.has(x.id))) clips = sobrescribir(clips, c.pista, c.start, fin(c), a.ids);
         // Los textos de los vídeos movidos o recortados se quedan encima de su vídeo (los que se
