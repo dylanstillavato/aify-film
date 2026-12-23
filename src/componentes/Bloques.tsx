@@ -4,7 +4,9 @@
 //   Cada palabra entra cuando se dice (de borrosa a nítida, deslizándose) y al final cada
 //   línea sale hacia un lado con desenfoque de movimiento.
 // Todo depende solo del tiempo, así que la exportación (que fotografía esta capa) sale igual.
+import { cloneElement } from 'react';
 import { tiemposDePalabras } from '../../shared/modelo.mjs';
+import { atras, cfgProfundidad } from '../../shared/profundidad.mjs';
 import type { AnimTexto, Clip, Diseno, EfectoTexto, EstiloTexto, LineaDiseno } from '../tipos';
 
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -183,6 +185,11 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
   const todaUna = d.lineas.length > 0 && d.lineas.every((l) => l.unaAUna);
   let global = 0;
   ps.forEach((p, j) => p.s <= local + 1e-3 && (global = j));
+  // Se queda atrás al alejarse: cada palabra, a su profundidad (escala y desenfoque según cuándo se dijo).
+  const prof = cfgProfundidad(c);
+  const ts = ps.map((p) => p.s);
+  const fondo = (s: number) => (prof ? atras(prof, ts, s, local) : { escala: 1, blur: 0 });
+  const encogido: number[] = []; // px que pierde de alto cada línea: las de encima bajan eso y el bloque sigue junto
   let k = 0;
   const lineas = d.lineas.map((l, i) => {
     const inicio = k;
@@ -206,6 +213,9 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
     const degradado = l.tipo === 'clave' && l.color2;
     // Negativo: el color se mezcla en modo diferencia con el vídeo; sin trazo, sombra ni brillo.
     const neg = l.negativo ?? (l.tipo !== 'pequena' && !!e.negativo);
+    if (prof) encogido[i] = palabras.length ? px * f.alto * (1 - Math.max(...palabras.map((p) => fondo(p.s).escala))) : 0;
+    // Principio de cada palabra dentro de la línea y ancho de la línea (px): encogen hacia el lado en que está alineado el bloque.
+    const anchos = prof ? visibles.map((p) => anchoTexto((l.mayus ? p.t.toUpperCase() : p.t).replace(/\*/g, ''), f) * px) : [];
     const oculta = (parte && (parte === 'negativo') !== neg) || (capa && (capa === 'delante') !== !!(l.delante ?? c.delante));
     return (
       <div
@@ -234,6 +244,18 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
           const en = entrada(a, c.anim, escala);
           const t = l.mayus ? p.t.toUpperCase() : p.t;
           const dp = c.desplazaPalabras?.[g];
+          let lejos = '';
+          let borroso: string | undefined;
+          if (prof) {
+            const q = fondo(p.s);
+            const w = l.unaAUna ? anchos[0] ?? 0 : anchos[j];
+            const antes = l.unaAUna ? 0 : anchos.slice(0, j).reduce((x, y) => x + y + 0.22 * px, 0);
+            const linea = l.unaAUna ? w : anchos.reduce((x, y) => x + y, 0) + (anchos.length - 1) * 0.22 * px;
+            const ox = (d.alinear === 'izquierda' ? 0 : linea / 2) - antes - w / 2;
+            const oy = (px * f.alto) / 2;
+            if (q.escala < 0.9999) lejos = `translate(${(ox * (1 - q.escala)).toFixed(3)}px, ${(oy * (1 - q.escala)).toFixed(3)}px) scale(${q.escala.toFixed(5)}) `;
+            borroso = q.blur * (alto / 1080) > 0.05 ? `blur(${(q.blur * (alto / 1080)).toFixed(2)}px)` : undefined;
+          }
           if (l.unaAUna && j !== activa) return <span key={j} data-palabra={g} style={{ display: 'none' }} />;
           return (
             <span
@@ -242,8 +264,8 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
               style={{
                 display: 'inline-block',
                 opacity: Number(en.opacity ?? 1) * quita,
-                transform: `${dp ? `translate(${dp.x * ancho}px, ${dp.y * alto}px) ` : ''}${en.transform || ''}` || undefined,
-                filter: en.filter,
+                transform: `${dp ? `translate(${dp.x * ancho}px, ${dp.y * alto}px) ` : ''}${lejos}${en.transform || ''}` || undefined,
+                filter: [en.filter, borroso].filter(Boolean).join(' ') || undefined,
                 marginRight: !l.unaAUna && j < palabras.length - 1 ? '0.22em' : 0,
                 ...(neg
                   ? { color: typeof tinte === 'string' ? tinte : tinte ? tinteDe(l) : '#FFFFFF' }
@@ -277,6 +299,15 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
       </div>
     );
   });
+  if (prof) {
+    // De abajo arriba: cada línea baja lo que han encogido las de debajo.
+    let baja = 0;
+    for (let i = lineas.length - 1; i >= 0; i--) {
+      const x = lineas[i];
+      if (x && baja > 0.01) lineas[i] = cloneElement(x, { style: { ...x.props.style, transform: `translateY(${baja.toFixed(3)}px) ${x.props.style.transform === 'none' ? '' : x.props.style.transform}` } });
+      baja += encogido[i] ?? 0;
+    }
+  }
   return (
     <div style={{ position: 'absolute', left: 0, right: 0, top: `${d.y * 100}%`, display: 'flex', justifyContent: 'center' }}>
       <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: d.alinear === 'izquierda' ? 'flex-start' : 'center' }}>{lineas}</div>

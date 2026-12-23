@@ -1,7 +1,7 @@
 // Arrastrar en el visor: mueve el texto, la imagen o el vídeo que tengas debajo del ratón
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
 import { useEffect, useRef } from 'react';
-import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave } from '../../shared/modelo.mjs';
+import { encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave } from '../../shared/modelo.mjs';
 import { encuadreTexto, escalaDeCapa, matrizEscena } from '../../shared/animar-texto.mjs';
 import { ajustar, almacen, palabrasSel, cambiarSinPaso, marcarPaso, reloj } from '../estado';
 import type { Clip } from '../tipos';
@@ -193,7 +193,7 @@ export function MoverEnVisor() {
               if (c.id !== id) return c;
               if (!animado) return { ...c, x: sx, y: sy };
               const f = fuenteEn(c, Math.min(c.dur, Math.max(0, t - c.start)));
-              return ponerClave(ponerClave(c, 'x', f, sx), 'y', f, sy);
+              return ponerClave(ponerClave(c, 'x', f, sx, medioFotograma(p.fps)), 'y', f, sy, medioFotograma(p.fps));
             }),
           }));
         };

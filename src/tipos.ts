@@ -64,6 +64,7 @@ export interface Clip {
   cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
   opacidad?: number; // textos y gráficos: 0-1 (sin poner = 1); admite keyframes
   seguirEscena?: boolean; // textos y gráficos: se mueve con el zoom animado del vídeo que tiene debajo (shared/animar-texto.mjs)
+  profundidad?: { desenfoque?: number; encoge?: number }; // subtítulo en bloque: las palabras ya dichas se quedan atrás, encogen y se desenfocan (shared/profundidad.mjs)
   escenaFinal?: { escala: number; x: number; y: number }; // fotograma congelado a mitad de un zoom: dónde acababa el zoom (para seguirEscena)
   espejoH?: boolean;
   espejoV?: boolean;
@@ -162,13 +163,13 @@ export type Esquina = { x: number; y: number };
 export interface ClaveDe<T> {
   t: number; // segundo del bruto
   v: T;
-  curva?: 'suave' | 'lineal';
+  curva?: 'suave' | 'lineal' | 'frena';
 }
 
 export interface Clave {
   t: number; // segundo del bruto
   v: number;
-  curva?: 'suave' | 'lineal'; // cómo se llega a este keyframe desde el anterior
+  curva?: 'suave' | 'lineal' | 'frena'; // cómo se llega a este keyframe desde el anterior
 }
 export type FormaRampa = 'rampa' | 'frenada' | 'arranque' | 'pulso';
 export type Velocidad = { forma: FormaRampa; lento: number } | { forma: 'constante'; factor: number };

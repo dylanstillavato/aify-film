@@ -8,7 +8,7 @@ import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
 import { EditorAudioFx } from './EditorDocumental';
 import { CasillaDetras } from './CasillaDetras';
-import { alternarClaveTexto, cambiarPropiedadTexto, CasillaEscena, claveTexto, quitarClavesTexto, textoEnCabezal } from './AnimarTexto';
+import { alternarClaveTexto, cambiarPropiedadTexto, CasillaEscena, CasillaProfundidad, claveTexto, curvaClaveTexto, quitarClavesTexto, textoEnCabezal } from './AnimarTexto';
 import { tipoTransformable } from './CajaTransformar';
 import { EditorFundido } from './EditorFundido';
 import { lookEnDirecto } from '../lutVivo';
@@ -19,7 +19,8 @@ import { useEffect, useState } from 'react';
 import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, voltearSeleccion, editarTexto, borrarSubtitulos, insertarJunto, editarGrafico, borrarSeleccion } from '../acciones';
 import { cambiar, useEstado, useMedios, useReloj } from '../estado';
 import type { Clip, Formato } from '../tipos';
-import { localDeFuente, velocidadEn } from '../../shared/modelo.mjs';
+import { claveEn, localDeFuente, medioFotograma, velocidadEn } from '../../shared/modelo.mjs';
+import { curvaClaveEncuadre } from '../acciones';
 import { alternarClaveVelocidad, cambiarVelocidadCabezal, curvaClaveVelocidad, quitarClavesVelocidad } from '../acciones';
 import { irA } from '../estado';
 import { OrigenClip } from './Reemplazar';
@@ -180,6 +181,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
       <div className="inspector-cuerpo">
         <CasillaDetras />
         <CasillaEscena />
+        <CasillaProfundidad />
         {clip.grafico && (
           <>
             <EditorGrafico c={clip} editar={(cambios) => editarGrafico(id, cambios)} />
@@ -342,8 +344,8 @@ const PROPS_DE_TEXTO: typeof PROPS = [
   ...PROPS.slice(1),
   { prop: 'opacidad', etiqueta: 'Opacidad', min: 0, max: 1, paso: 0.01, base: 1, mostrar: (v) => `${Math.round(v * 100)}%` },
 ];
-const ACCIONES_VIDEO = { cambiar: cambiarPropiedad, alternar: alternarClave, todas: claveEncuadre, quitar: () => quitarClaves() };
-const ACCIONES_TEXTO = { cambiar: cambiarPropiedadTexto, alternar: alternarClaveTexto, todas: claveTexto, quitar: quitarClavesTexto };
+const ACCIONES_VIDEO = { cambiar: cambiarPropiedad, alternar: alternarClave, todas: claveEncuadre, quitar: () => quitarClaves(), curva: curvaClaveEncuadre };
+const ACCIONES_TEXTO = { cambiar: cambiarPropiedadTexto, alternar: alternarClaveTexto, todas: claveTexto, quitar: quitarClavesTexto, curva: curvaClaveTexto };
 
 /** Zoom y posición con keyframes: el rombo pone/quita un keyframe en el cabezal; con keyframes, mover el deslizador lo pone ahí. */
 function Encuadre({ clip, texto = false }: { clip: Clip; texto?: boolean }) {
@@ -354,11 +356,14 @@ function Encuadre({ clip, texto = false }: { clip: Clip; texto?: boolean }) {
   const ahora: Clip = texto ? textoEnCabezal(clip) : encuadreEn(clip, local);
   const f = fuenteEn(clip, local);
   const animado = !!clip.claves && Object.values(clip.claves).some((x) => x?.length);
+  const tol = medioFotograma(useEstado((e) => e.proyecto.fps));
+  // El keyframe del cabezal al que se llega desde otro: ahí se elige la curva.
+  const llega = (['escala', 'x', 'y', 'giro', 'opacidad'] as PropAnimable[]).map((k) => ({ k, c: claveEn(clip, k, f, tol) })).find((x) => x.c && clip.claves![x.k]![0] !== x.c)?.c;
   return (
     <>
       {(texto ? PROPS_DE_TEXTO : PROPS).map((d) => {
         const ks = clip.claves?.[d.prop] || [];
-        const enCabezal = ks.some((k) => Math.abs(k.t - f) <= 1 / 120);
+        const enCabezal = !!claveEn(clip, d.prop, f, tol);
         return (
           <div className="fila-animable" key={d.prop}>
             <Deslizador etiqueta={d.etiqueta} valor={ahora[d.prop] ?? d.base} min={d.min} max={d.max} paso={d.paso} reiniciar={d.base} mostrar={d.mostrar} onChange={(v) => hacer.cambiar(d.prop, v)} />
@@ -388,6 +393,15 @@ function Encuadre({ clip, texto = false }: { clip: Clip; texto?: boolean }) {
           </>
         )}
       </div>
+      {llega && (
+        <div className="fila-botones">
+          {([['suave', 'Suave'], ['frena', 'Frena al final'], ['lineal', 'Lineal']] as const).map(([cu, nombre]) => (
+            <button key={cu} className={`boton-sec mini${(llega.curva ?? 'suave') === cu ? ' activo' : ''}`} title="Cómo se llega a este keyframe desde el anterior" onClick={() => hacer.curva(cu)}>
+              {nombre}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="ayuda">
         {!dentro
           ? 'Pon el cabezal dentro del clip para poner keyframes.'
