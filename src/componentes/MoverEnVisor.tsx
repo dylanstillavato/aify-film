@@ -1,5 +1,7 @@
 // Arrastrar en el visor: mueve el texto, la imagen o el vídeo que tengas debajo del ratón
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
+import { alCentro, quitarGuias } from '../guias';
+import { centroVisible } from './CajaTransformar';
 import { useEffect, useRef } from 'react';
 import { encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave } from '../../shared/modelo.mjs';
 import { encuadreTexto, escalaDeCapa, matrizEscena } from '../../shared/animar-texto.mjs';
@@ -168,6 +170,7 @@ export function MoverEnVisor() {
         const x0 = ahora.x ?? 0;
         const y0 = ahora.y ?? 0;
         const k = escalaEscena(c0, t);
+        const medio = centroVisible(e.proyecto, c0, t) ?? [(0.5 + x0) * w, (0.5 + y0) * h];
         let movido = false;
         try {
             (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
@@ -180,11 +183,10 @@ export function MoverEnVisor() {
           movido = true;
           let x = x0 + dx;
           let y = y0 + dy;
-          // Imán al centro (a 12 px), salvo con ⌥.
-          if (!m.altKey) {
-            if (Math.abs(x) * r.width < 12) x = 0;
-            if (Math.abs(y) * r.height < 12) y = 0;
-          }
+          // Imán al centro (a 12 px), salvo con ⌥: el de la parte que se ve, no el del bruto.
+          const [ix, iy] = alCentro([medio[0] + dx * w, medio[1] + dy * h], w, h, r.width / w, m.altKey);
+          x += ix / w;
+          y += iy / h;
           const sx = Math.round(x * w) / w;
           const sy = Math.round(y * h) / h;
           cambiarSinPaso((p) => ({
@@ -198,6 +200,7 @@ export function MoverEnVisor() {
           }));
         };
         const soltar = () => {
+          quitarGuias();
           window.removeEventListener('pointermove', mover);
           window.removeEventListener('pointerup', soltar);
         };

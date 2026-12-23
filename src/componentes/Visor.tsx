@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { guias } from '../guias';
 import { detrasEfectivo, hayDetrasAMano } from '../../shared/detras.mjs';
 import { useEffect, useRef, useState } from 'react';
 import { efectoPersona } from './Efectos';
@@ -137,6 +139,7 @@ export function Visor() {
           <CamaraVisor lienzo={lienzo} />
           <MoverEnVisor />
           <CajaTransformar />
+          <GuiasCentro />
           {zonaSegura && proyecto.formato === '9:16' && (
             <div className="zona-segura" style={{ zIndex: 50 }}>
               <div style={{ top: 0, left: 0, right: 0, height: `${(z.arriba / h) * 100}%` }} />
@@ -205,6 +208,17 @@ function Transporte({ total, fps }: { total: number; fps: number }) {
           <Icono n="siguiente" />
         </button>
       </div>
+    </>
+  );
+}
+
+/** Línea vertical u horizontal del centro, mientras lo que arrastras está centrado. */
+function GuiasCentro() {
+  const g = useSyncExternalStore(guias.suscribir, guias.get);
+  return (
+    <>
+      {g.x && <div className="guia-centro" style={{ left: '50%', top: 0, bottom: 0, width: 1 }} />}
+      {g.y && <div className="guia-centro" style={{ top: '50%', left: 0, right: 0, height: 1 }} />}
     </>
   );
 }

@@ -4,7 +4,7 @@ import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { claveEn, encuadreEn, fuenteEn, localDeFuente, medioFotograma, ponerCurva, PROPS_ANIMABLES, PROPS_LIBRES_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
-import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, crearAlmacen, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido, Trato } from './tipos';
 import { moverTiemposGrafico } from '../shared/parametros-documental.mjs';
 import { detrasEfectivo, ponerDetras } from '../shared/detras.mjs';
@@ -1878,6 +1878,33 @@ const tipoDe = (prop: PropAnimable) => (prop === 'volumen' ? 'audio' : 'video');
 const tolClave = () => medioFotograma(est().proyecto.fps);
 export function cambiarPropiedad(prop: PropAnimable, v: number) {
   editarSeleccion((c) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteBajoCabezal(c), v, tolClave()) : { [prop]: v }), tipoDe(prop));
+}
+
+/** Keyframe pulsado en la línea de tiempo (clip y segundo desde que empieza): Supr lo borra a él, no al clip. */
+export const claveElegida = crearAlmacen<{ clip: string; t: number } | null>(null);
+export function borrarClaveElegida(): boolean {
+  const k = claveElegida.get();
+  if (!k) return false;
+  claveElegida.set(null);
+  const c = proy().clips.find((x) => x.id === k.clip);
+  if (!c || !pistaLibre(proy(), c)) return false;
+  const f = fuenteEn(c, k.t);
+  const tol = tolClave();
+  const props = (TODAS_CLAVES as PropAnimable[]).filter((q) => (q as string) !== 'velocidad' && claveEn(c, q, f, tol));
+  if (props.length) {
+    editarClip(c.id, props.reduce<Clip>((x, q) => {
+      const v = claveEn(x, q, f, tol)!.v;
+      const y = quitarClave(x, q, f, tol) as Clip;
+      // Si era el último, se queda como se veía.
+      return y.claves?.[q]?.length ? y : ({ ...y, claves: y.claves, [q]: v } as Clip);
+    }, c));
+    return true;
+  }
+  if (!c.claves?.velocidad?.length) return false;
+  ajustar({ seleccion: [...enlazados(proy().clips, new Set([c.id]))] });
+  irA(c.start + k.t);
+  alternarClaveVelocidad();
+  return true;
 }
 
 /** Curva con la que se llega a los keyframes de encuadre del cabezal. */

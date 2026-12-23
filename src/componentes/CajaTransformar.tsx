@@ -9,6 +9,7 @@
 // Con varios clips seleccionados, una sola caja abraza a todos (CajaGrupo): escalar, estirar, mover,
 // girar, recortar y la perspectiva se hacen a todos a la vez, desde el centro del grupo, y cada uno
 // guarda su sitio respecto a los demás. Un paso de deshacer para todo el grupo.
+import { alCentro, quitarGuias } from '../guias';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { encuadreTexto, escalaDeCapa, escalaPorDentro, matrizEscena, matrizMovimiento, parametrosAnimado } from '../../shared/animar-texto.mjs';
 import { claveEn, encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave, quitarClave, valorEn } from '../../shared/modelo.mjs';
@@ -126,6 +127,12 @@ function ahoraDe(p: Proyecto, c: Clip, t: number): Clip {
 const conEscena = (E: number[] | null | undefined, q: number[][]) => (E ? q.map(([x, y]) => aplicar(E, x, y)) : q);
 const sinEscena = (E: number[] | null | undefined, P: [number, number]) => (E ? (aplicar(invertir(E)!, P[0], P[1]) as [number, number]) : P);
 
+const centroDe = (q: number[][]) => [q.reduce((s, p) => s + p[0], 0) / q.length, q.reduce((s, p) => s + p[1], 0) / q.length];
+/** Centro de lo que se ve de un clip en el segundo `t` (px del proyecto), o null si no se sabe. */
+export function centroVisible(p: Proyecto, c: Clip, t: number): number[] | null {
+  const geo = geometria(p, c, t, null);
+  return geo ? centroDe(esquinasVisibles(geo.M, geo.rect)) : null;
+}
 /** Geometría del clip en el cabezal (píxeles del proyecto). */
 function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | null {
   const { w: W, h: H } = FORMATOS[p.formato];
@@ -382,6 +389,7 @@ export function CajaTransformar() {
   const q = conEscena(geo.E, qSin);
   const completo = recortando ? conEscena(geo.E, esquinasVisibles(geo.M, { u0: 0, u1: 1, v0: 0, v1: 1 })) : null;
   const centroSin = [geo.p.cx, geo.p.cy];
+  const medioSin = centroDe(qSin);
   const centro = conEscena(geo.E, [centroSin])[0];
   const asa = 9 / pantalla;
   const aPx = (ev: { clientX: number; clientY: number }) => {
@@ -411,6 +419,7 @@ export function CajaTransformar() {
       editarClip(clip.id, () => nuevo, false);
     };
     const soltar = () => {
+      quitarGuias();
       window.removeEventListener('pointermove', mover);
       window.removeEventListener('pointerup', soltar);
     };
@@ -428,11 +437,10 @@ export function CajaTransformar() {
     gesto(ev, (c0, P, m) => {
       let x = (v0.x ?? 0) + (P[0] - P0[0]) / W;
       let y = (v0.y ?? 0) + (P[1] - P0[1]) / H;
-      // Imán al centro (a 12 px de pantalla), salvo con ⌥.
-      if (!m.altKey) {
-        if (Math.abs(x) * W * pantalla < 12) x = 0;
-        if (Math.abs(y) * H * pantalla < 12) y = 0;
-      }
+      // Imán al centro (a 12 px de pantalla), salvo con ⌥: el de la parte que se ve, no el del bruto.
+      const [ix, iy] = alCentro([medioSin[0] + P[0] - P0[0], medioSin[1] + P[1] - P0[1]], W, H, pantalla, m.altKey);
+      x += ix / W;
+      y += iy / H;
       return poner(poner(c0, 'x', Math.round(x * W) / W, tc), 'y', Math.round(y * H) / H, tc);
     });
   };

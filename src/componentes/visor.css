@@ -126,3 +126,6 @@
   margin: 6px 0 4px;
   color: #a8a8b0;
 }
+
+/* Líneas del centro al arrastrar en el visor (src/guias.ts) */
+.guia-centro { position: absolute; z-index: 60; background: #ff4fd8; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.35); pointer-events: none; }

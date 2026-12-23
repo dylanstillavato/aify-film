@@ -1,9 +1,9 @@
 import { TIPOS_GRAFICO } from './Graficos';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
-import { deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
+import { claveElegida, deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
 import { moverPalabra, moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
 import './palabras-linea.css';
 import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
@@ -658,6 +658,15 @@ function CabeceraPista({ pista }: { pista: Pista }) {
 
 /** Rombos de los keyframes del clip (todas las propiedades), en su sitio del montaje. Clic: ir ahí. Los de velocidad, en azul. */
 function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
+  const elegida = useSyncExternalStore(claveElegida.suscribir, claveElegida.get);
+  // Pulsar en cualquier otro sitio suelta el keyframe (y Supr vuelve a ser del clip).
+  const mia = elegida?.clip === c.id;
+  useEffect(() => {
+    if (!mia) return;
+    const fuera = (e: PointerEvent) => !(e.target as HTMLElement).closest?.('.rombo-clave') && claveElegida.set(null);
+    window.addEventListener('pointerdown', fuera, true);
+    return () => window.removeEventListener('pointerdown', fuera, true);
+  }, [mia]);
   const ts = new Map<number, boolean>(); // segundo del clip → solo de velocidad
   for (const k of TODAS_CLAVES)
     for (const cl of c.claves?.[k as 'escala'] || []) {
@@ -671,12 +680,14 @@ function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
         .map(([t, vel]) => (
           <div
             key={t}
-            className={`rombo-clave${vel ? ' velocidad' : ''}`}
+            className={`rombo-clave${vel ? ' velocidad' : ''}${mia && Math.abs(elegida!.t - t) < 1e-3 ? ' elegida' : ''}`}
             style={{ left: t * zoom - 5 }}
-            title={vel ? 'Keyframe de velocidad (clic: llevar el cabezal aquí)' : 'Keyframe (clic: llevar el cabezal aquí)'}
+            title={vel ? 'Keyframe de velocidad (clic: elegirlo y llevar el cabezal aquí · ⌫ lo borra)' : 'Keyframe (clic: elegirlo y llevar el cabezal aquí · ⌫ lo borra)'}
             onPointerDown={(e) => {
               e.stopPropagation();
+              if (e.button !== 0) return;
               irA(c.start + t);
+              claveElegida.set({ clip: c.id, t });
             }}
           />
         ))}

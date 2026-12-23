@@ -83,7 +83,7 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
   },
   flash: { nombre: 'Flash', dur: 0.35, y: 0.5, datos: {}, campos: [], efecto: true },
   flashpersona: { nombre: 'Flash en la persona', dur: 0.4, y: 0.5, datos: {}, campos: [], efecto: true },
-  destello: { nombre: 'Fuga de luz', dur: 1.2, y: 0.5, datos: { direccion: 'derecha' }, campos: [['direccion', 'Hacia (derecha / izquierda)']], efecto: true },
+  destello: { nombre: 'Fuga de luz', dur: 1.2, y: 0.5, datos: { direccion: 'derecha' }, campos: [['direccion', 'Hacia (derecha / izquierda)'], ['segundo', 'Segundo color (#RRGGBB; vacío: rosa)']], efecto: true },
   glitch: { nombre: 'Glitch', dur: 0.35, y: 0.5, datos: { fuerza: '1' }, campos: [['fuerza', 'Fuerza (0,5 suave … 2 fuerte)']], efecto: true },
   zoomgolpe: { nombre: 'Zoom de golpe', dur: 1.5, y: 0.5, datos: { fuerza: '1' }, campos: [['fuerza', 'Fuerza (0,5 suave … 2 fuerte)']], efecto: true },
   temblor: { nombre: 'Temblor', dur: 0.5, y: 0.5, datos: { fuerza: '1' }, campos: [['fuerza', 'Fuerza (0,5 suave … 2 fuerte)']], efecto: true },
