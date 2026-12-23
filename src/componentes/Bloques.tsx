@@ -6,7 +6,7 @@
 // Todo depende solo del tiempo, así que la exportación (que fotografía esta capa) sale igual.
 import { cloneElement } from 'react';
 import { tiemposDePalabras } from '../../shared/modelo.mjs';
-import { atras, cfgProfundidad } from '../../shared/profundidad.mjs';
+import { atras, cfgProfundidad, colgada } from '../../shared/profundidad.mjs';
 import type { AnimTexto, Clip, Diseno, EfectoTexto, EstiloTexto, LineaDiseno } from '../tipos';
 
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -215,7 +215,7 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
     const degradado = l.tipo === 'clave' && l.color2;
     // Negativo: el color se mezcla en modo diferencia con el vídeo; sin trazo, sombra ni brillo.
     const neg = l.negativo ?? (l.tipo !== 'pequena' && !!e.negativo);
-    if (prof) encogido[i] = palabras.length ? px * f.alto * (1 - Math.max(...palabras.map((p) => fondo(p.s).escala))) : 0;
+    if (prof && !c.profundidad?.camino) encogido[i] = palabras.length ? px * f.alto * (1 - Math.max(...palabras.map((p) => fondo(p.s).escala))) : 0;
     // Principio de cada palabra dentro de la línea y ancho de la línea (px): encogen hacia el lado en que está alineado el bloque.
     const anchos = prof ? visibles.map((p) => anchoTexto((l.mayus ? p.t.toUpperCase() : p.t).replace(/\*/g, ''), f) * px) : [];
     const oculta = (parte && (parte === 'negativo') !== neg) || (capa && (capa === 'delante') !== !!(l.delante ?? c.delante));
@@ -255,7 +255,13 @@ export function Bloque({ c, e, local, ancho, alto, parte, tinte, capa }: { c: Cl
             const linea = l.unaAUna ? w : anchos.reduce((x, y) => x + y, 0) + (anchos.length - 1) * 0.22 * px;
             const ox = (d.alinear === 'izquierda' ? 0 : linea / 2) - antes - w / 2;
             const oy = (px * f.alto) / 2;
-            if (q.escala < 0.9999) lejos = `translate(${(ox * (1 - q.escala)).toFixed(3)}px, ${(oy * (1 - q.escala)).toFixed(3)}px) scale(${q.escala.toFixed(5)}) `;
+            const camino = c.profundidad?.camino;
+            if (camino) {
+              // Pegada al fondo de la calle: encoge sobre su centro y se mueve con él.
+              const v = colgada(camino, g, p.s, local);
+              const kx = camino.k || 1;
+              if (local > p.s) lejos = `translate(${((v.dx * ancho) / kx).toFixed(2)}px, ${((v.dy * alto) / kx).toFixed(2)}px) scale(${v.escala.toFixed(4)}) `;
+            } else if (q.escala < 0.9999) lejos = `translate(${(ox * (1 - q.escala)).toFixed(3)}px, ${(oy * (1 - q.escala)).toFixed(3)}px) scale(${q.escala.toFixed(5)}) `;
             borroso = q.blur * (alto / 1080) > 0.05 ? `blur(${(q.blur * (alto / 1080)).toFixed(2)}px)` : undefined;
           }
           if (l.unaAUna && j !== activa) return <span key={j} data-palabra={g} style={{ display: 'none' }} />;

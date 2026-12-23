@@ -1489,10 +1489,16 @@ export function exportar(proyecto, { salida, salidaLimpia, onProgreso, rapido = 
 export function exportarTrozo(proyecto, { ventana, salida, rapido = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
   const g = construirGrafo(proyecto, { dirTmp, extras, ventana, soloVideo: true });
   const script = path.join(dirTmp, `grafo-${ventana.fa}.txt`);
-  fs.writeFileSync(script, g.grafo);
+  // Más rápido: los brutos HEVC los descodifica el chip y el LUT se aplica ya a 1080, no a 4K.
+  const aprisa = process.env.AIFY_FILM_APRISA === '1';
+  const LUT = String.raw`(lut3d=file='(?:[^']|'\\'')*')`;
+  const grafo = aprisa
+    ? g.grafo.replace(new RegExp(LUT + String.raw`,(crop=[\d:.]+,scale=\d+:\d+:flags=\w+)`, 'g'), '$2,$1').replace(new RegExp(LUT + String.raw`,(scale=\d+:\d+:flags=\w+)`, 'g'), '$2,$1')
+    : g.grafo;
+  fs.writeFileSync(script, grafo);
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
-  for (const e of g.entradas) args.push(...e);
-  args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido));
+  for (const e of g.entradas) args.push(...(aprisa && /DJI_\d+_\d+_D\.MP4$/i.test(String(e[e.length - 1])) ? ['-hwaccel', 'videotoolbox', ...e] : e));
+  args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido || aprisa));
   args.push('-frames:v', String(ventana.fb - ventana.fa), '-video_track_timescale', String(proyecto.fps * 1000), salida);
   let hijo = null;
   const promesa = pasada(args, g.total, onProgreso, (h) => {

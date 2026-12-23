@@ -15,6 +15,7 @@ import {
   desenfoqueMovimiento,
   estadoIcono,
   estadoPalabra,
+  deriveTarjeta,
   estadoTarjeta,
   flotar,
   leerLineas,
@@ -163,6 +164,8 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
   const bx = desenfoqueMovimiento(est.vx, recorridoX / k, fps) * k;
   const by = desenfoqueMovimiento(est.vy, recorridoY / k, fps) * k;
   const fl = d.flota === 'no' ? { x: 0, y: 0, giroY: 0, giroX: 0 } : flotar(local);
+  // Deriva de la referencia: nunca está quieta, se va girando muy despacio mientras se ve.
+  const deriva = n('deriva', 0) * deriveTarjeta(local, c.dur);
   const sombra = Math.max(0, n('sombra', 1));
   const idMov = `tf-mov-${c.id.replace(/[^\w-]/g, '')}`;
 
@@ -211,7 +214,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
           <div
             style={{
               transformOrigin: '30% 50%',
-              transform: `rotateX(${n('giroX', 4) + fl.giroX}deg) rotateY(${n('giroY', 8) + fl.giroY + est.giro}deg) rotateZ(${n('giroZ', 1.5)}deg) scale(${est.escala})`,
+              transform: `rotateX(${n('giroX', 4) + fl.giroX}deg) rotateY(${n('giroY', 8) + fl.giroY + est.giro}deg) rotateZ(${n('giroZ', 1.5) + deriva}deg) scale(${est.escala})`,
               filter: sombra > 0 ? `drop-shadow(0 ${12 * k * sombra}px ${28 * k * sombra}px rgba(0,0,0,${Math.min(0.85, 0.42 * sombra)})) drop-shadow(0 ${2 * k}px ${5 * k}px rgba(0,0,0,${Math.min(0.6, 0.25 * sombra)}))` : undefined,
             }}
           >

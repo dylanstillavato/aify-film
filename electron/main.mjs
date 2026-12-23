@@ -333,7 +333,7 @@ ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
   try {
     const e = JSON.parse(json);
     // En las fotos del visor (pruebas) no se adelantan trozos: gastarían disco y CPU.
-    if (e?.proyecto && !exportActual && !process.env.AIFY_FILM_VISOR) motorTrozos().cambio(e.proyecto);
+    if (e?.proyecto && !exportActual && !process.env.AIFY_FILM_VISOR && !process.env.AIFY_FILM_SIN_TROZOS) motorTrozos().cambio(e.proyecto);
   } catch {}
   try {
     if (fs.existsSync(AUTOGUARDADO())) {
@@ -1232,7 +1232,7 @@ async function exportarSinVentana(rutaTrabajo) {
   const a = tr.desde ?? 0;
   const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);
   const { ventanas, proyectoVentana } = await import('./trozos.mjs');
-  const vs = ventanas(proyecto).filter((v) => v.b > a + 1e-6 && v.a < b - 1e-6);
+  const vs = ventanas(proyecto).filter((v) => v.b > a + 1e-6 && v.a < b - 1e-6).map((v) => (tr.exacto && v.b > b + 1e-6 ? { ...v, fb: Math.round(b * fps), b } : v));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-sin-ventana-'));
   const t0 = Date.now();
   const { exportarTrozo, exportarAudio, unirTrozos } = await import('./exportar.mjs');
@@ -1253,7 +1253,13 @@ async function exportarSinVentana(rutaTrabajo) {
     // Solo los clips que suenan en el tramo (un montaje largo tiene cientos de entradas).
     const enTramo = { ...proyecto, clips: proyecto.clips.filter((c) => c.start < B + 1 && c.start + c.dur > A - 1) };
     const audio = path.join(dir, 'audio.m4a');
-    await exportarAudio(enTramo, { salida: audio, dirTmp: dir });
+    // Tramos sueltos de un export largo: el sonido se mezcla entero aparte.
+    if (process.env.AIFY_FILM_APRISA === '1')
+      await new Promise((res, rej) => {
+        const h = spawn(FFMPEG, ['-hide_banner', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(B), '-c:a', 'aac', '-b:a', '32k', audio]);
+        h.on('close', (k) => (k === 0 ? res() : rej(new Error('silencio'))));
+      });
+    else await exportarAudio(enTramo, { salida: audio, dirTmp: dir });
     const cortado = path.join(dir, 'audio-tramo.m4a');
     await new Promise((res, rej) => {
       const h = spawn(FFMPEG, ['-hide_banner', '-y', '-v', 'error', '-ss', String(A), '-t', String(B - A), '-i', audio, '-c', 'copy', cortado]);

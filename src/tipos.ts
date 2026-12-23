@@ -64,7 +64,7 @@ export interface Clip {
   cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
   opacidad?: number; // textos y gráficos: 0-1 (sin poner = 1); admite keyframes
   seguirEscena?: boolean; // textos, gráficos e imágenes o vídeos encima de otro: se mueve con el zoom animado del vídeo que tiene debajo (shared/animar-texto.mjs)
-  profundidad?: { desenfoque?: number; encoge?: number }; // subtítulo en bloque: las palabras ya dichas se quedan atrás, encogen y se desenfocan (shared/profundidad.mjs)
+  profundidad?: { desenfoque?: number; encoge?: number; fuera?: number; camino?: { k?: number; puntos: number[][]; centros: Record<string, number[]> } }; // subtítulo en bloque: las palabras ya dichas se quedan atrás, encogen y se desenfocan (shared/profundidad.mjs)
   movimiento?: Movimiento; // entrada, salida y «se queda atrás» del clip entero: imagen, vídeo, texto o gráfico (shared/entradas.mjs)
   escenaFinal?: { escala: number; x: number; y: number }; // fotograma congelado a mitad de un zoom: dónde acababa el zoom (para seguirEscena)
   espejoH?: boolean;
