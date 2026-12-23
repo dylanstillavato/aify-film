@@ -202,8 +202,9 @@ export function matrizGiro(c) {
  * Transform y clip-path del <video>/<img> de un clip. El elemento mide `ew × eh` px (el bruto sin
  * girar, a tamaño de cubrir el lienzo) y va arriba a la izquierda del lienzo; `k` = píxeles de la
  * vista previa por píxel del proyecto.
+ * @param {number[] | null} [post]
  */
-export function cssMedio(m, c, W, H, k, ref = c) {
+export function cssMedio(m, c, W, H, k, ref = c, post = null) {
   const { M, ew, eh, lado } = matrizElementoMedio(m, c, W, H, k);
   const G = matrizGiro(c);
   let clip = '';
@@ -227,7 +228,8 @@ export function cssMedio(m, c, W, H, k, ref = c) {
     }
     clip = `inset(${pct(t)} ${pct(1 - rr)} ${pct(1 - bb)} ${pct(l)}${redondo})`;
   }
-  return { ancho: ew, alto: eh, transform: cssMatrix3d(M), clip };
+  // `post` = lo que mueve al clip ya colocado (entrada, salida, zoom de la escena), en px del lienzo.
+  return { ancho: ew, alto: eh, transform: cssMatrix3d(post ? encadenar(escalado(k, k), post, escalado(1 / k, 1 / k), M) : M), clip };
 }
 
 /** Matriz del elemento <video>/<img> (px del elemento → px de la vista previa) y su tamaño. */

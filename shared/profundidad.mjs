@@ -4,9 +4,9 @@
 //
 // Todo depende solo del tiempo: el visor y la exportación (que fotografía la misma capa) dan lo mismo.
 export const PROFUNDIDAD = { desenfoque: 9, encoge: 0.14 };
-const MAX_DESENFOQUE = 18; // px a 1080 de alto: más allá, la palabra ya no es una palabra
+export const MAX_DESENFOQUE = 18; // px a 1080 de alto: más allá, la palabra ya no es una palabra
 const CAMBIO = 0.32; // s que tarda el foco en pasar a la palabra nueva
-const SIGUE = 0.7; // después de la última palabra, las de atrás siguen alejándose a este ritmo
+export const SIGUE = 0.7; // después de la última palabra, las de atrás siguen alejándose a este ritmo
 
 const lim = (x) => Math.max(0, Math.min(1, x));
 const suave = (x) => x * x * (3 - 2 * x);

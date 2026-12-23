@@ -2,6 +2,8 @@
 // Todo en segundos. Un clip ocupa [start, start + dur) en la línea de tiempo y lee
 // [in, finFuente(c)) de su medio (= [in, in + dur) a velocidad normal).
 
+import { sinBorde } from './bordes.mjs';
+
 /** Formatos de salida. */
 export const FORMATOS = {
   '9:16': { w: 1080, h: 1920, nombre: '9:16 Reel / TikTok' },
@@ -129,12 +131,14 @@ export function sobrescribir(clips, pistaId, desde, hasta, excluir = new Set()) 
       continue;
     }
     c = normalizarVelocidad(c);
+    // (si se parte en dos, la entrada se queda en el primer trozo y la salida en el segundo)
+    const dos = c.start < desde - 1e-6 && fin(c) > hasta + 1e-6;
     // Trozo de antes
-    if (c.start < desde - 1e-6) out.push({ ...c, dur: desde - c.start });
+    if (c.start < desde - 1e-6) out.push({ ...(dos ? sinBorde(c, 'sale') : c), dur: desde - c.start });
     // Trozo de después
     if (fin(c) > hasta + 1e-6) {
       const corte = hasta - c.start;
-      out.push({ ...c, id: c.start < desde - 1e-6 ? nuevoId('c') : c.id, start: hasta, in: inTrasCorte(c, corte), dur: c.dur - corte });
+      out.push({ ...(dos ? sinBorde(c, 'entra') : c), id: c.start < desde - 1e-6 ? nuevoId('c') : c.id, start: hasta, in: inTrasCorte(c, corte), dur: c.dur - corte });
     }
   }
   return out;
@@ -154,7 +158,7 @@ export function partir(c0, t) {
     if (sale) der.transicion = { sale };
     else delete der.transicion;
   }
-  return [izq, der];
+  return [sinBorde(izq, 'sale'), sinBorde(der, 'entra')];
 }
 
 /** Clips enlazados (vídeo + su audio) con el mismo `enlace`. */
@@ -234,10 +238,11 @@ export function quitarRangos(clips, rangos, pistas) {
       else {
         // Cruza el tramo: queda lo de antes de a y lo de después de b (pegado en a).
         c = normalizarVelocidad(c);
-        if (c.start < a - 1e-6) nuevos.push({ ...c, dur: a - c.start });
+        const dos = c.start < a - 1e-6 && f > b + 1e-6;
+        if (c.start < a - 1e-6) nuevos.push({ ...(dos ? sinBorde(c, 'sale') : c), dur: a - c.start });
         if (f > b + 1e-6) {
           const corte = b - c.start;
-          nuevos.push({ ...c, id: c.start < a - 1e-6 ? nuevoId('c') : c.id, start: a, in: inTrasCorte(c, corte), dur: f - b });
+          nuevos.push({ ...(dos ? sinBorde(c, 'entra') : c), id: c.start < a - 1e-6 ? nuevoId('c') : c.id, start: a, in: inTrasCorte(c, corte), dur: f - b });
         }
       }
     }
@@ -1399,7 +1404,7 @@ export function congelarEn(p, id, t0, dur) {
   const fuente = fuenteEn(c, Math.floor(local * fps + 1e-4) / fps);
   const enc = encuadreEn(c, local);
   // El congelado: el fotograma que se ve en `t`, con el encuadre de ese instante fijo.
-  const { claves: _k, velocidad: _v, transicion: _tr, enlace: _e, seguirCara: _s, origen: _o, ...base } = c;
+  const { claves: _k, velocidad: _v, transicion: _tr, enlace: _e, seguirCara: _s, origen: _o, movimiento: _mv, ...base } = c;
   const congelado = { ...base, id: nuevoId('c'), start: t, dur: N, in: fuente, congelado: true };
   for (const k of ['escala', 'x', 'y', 'giro', 'recorte', 'esquinas']) if (enc[k] !== undefined) congelado[k] = enc[k];
   // Los textos que siguen el zoom de la escena se quedan donde estaban en ese instante.

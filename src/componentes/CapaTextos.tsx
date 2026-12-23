@@ -9,6 +9,7 @@ import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
 import { Bloque, FiltrosMovimiento, PalabraSuelta } from './Bloques';
 import { capaTexto } from '../../shared/animar-texto.mjs';
+import { tieneMovimiento } from '../../shared/entradas.mjs';
 import { pivoteTexto } from './Graficos';
 import { conLadoForzado } from '../../shared/detras.mjs';
 
@@ -203,7 +204,7 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
         const capaClip = capaTexto(proyecto, c, t, { W, H, k: ancho / W, pivote: pivoteTexto(proyecto, c), porSuCuenta: esRotuloDocumental(c.grafico) });
         const el = cuerpo(p, capaClip.v as Clip);
         if (!el) return null;
-        return (
+        const capaDom = (
           <div
             key={p.id}
             data-clip={c.id}
@@ -217,6 +218,14 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
             }}
           >
             {el}
+          </div>
+        );
+        if (!tieneMovimiento(c)) return capaDom;
+        // Entrada, salida o «se queda atrás»: el desenfoque va por fuera, sobre lo ya colocado (así
+        // difumina también los bordes de lo recortado y no crece con la escala).
+        return (
+          <div key={p.id} style={{ position: 'absolute', inset: 0, filter: capaClip.blur ? `blur(${capaClip.blur.toFixed(2)}px)` : undefined }}>
+            {capaDom}
           </div>
         );
       })}

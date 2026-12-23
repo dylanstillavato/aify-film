@@ -23,8 +23,8 @@ export function rebote(x) {
 /** Iconos de la tarjeta (dibujos rellenos; las formas están en TarjetaFlotante.tsx). */
 export const ICONOS_TARJETA = ['casa', 'cubiertos', 'calendario', 'telefono', 'grafico', 'check', 'rayo', 'usuario', 'mensaje', 'dinero', 'libro', 'reloj', 'estrella', 'corazon', 'ubicacion', 'megafono', 'diana', 'lista', 'camara'];
 
-export const ENTRADAS_TARJETA = ['izquierda', 'abajo', 'pop', 'fundido'];
-export const SALIDAS_TARJETA = ['izquierda', 'abajo', 'pop', 'fundido'];
+export const ENTRADAS_TARJETA = ['izquierda', 'abajo', 'pop', 'fundido', 'desenfocado'];
+export const SALIDAS_TARJETA = ['izquierda', 'abajo', 'pop', 'fundido', 'desenfocado'];
 
 /** Lo de fábrica = lo que se ve en el vídeo de referencia. */
 export const DATOS_TARJETA = {
@@ -196,13 +196,14 @@ export function abiertaLinea(local, t, crece = true) {
  * - `pildora`: 0 = tarjeta entera, 1 = píldora pequeña (entrada y salida «pop»).
  * - `a`: opacidad; `contenido`: opacidad de lo de dentro (en el pop, solo con la tarjeta abierta).
  * - `giro`: grados de más en Y (la píldora llega más girada y se endereza).
+ * - `blur`: desenfoque en px a 1080 (entrada y salida «desenfocado», como la de los subtítulos).
  */
 export function estadoTarjeta(local, dur, d = {}) {
   const entra = d.entra || 'izquierda';
   const sale = d.sale || 'izquierda';
   const te = Math.max(0.04, d.durEntra ?? 0.3);
   const ts = Math.max(0.04, d.durSale ?? 0.25);
-  const out = { dx: 0, dy: 0, vx: 0, vy: 0, pildora: 0, a: 1, contenido: 1, giro: 0, escala: 1 };
+  const out = { dx: 0, dy: 0, vx: 0, vy: 0, pildora: 0, a: 1, contenido: 1, giro: 0, escala: 1, blur: 0 };
   if (local < 0 || local >= dur) return { ...out, a: 0 };
   // Recorrido de entrada (0 → 1) y de salida (0 → 1), y sus velocidades.
   const pe = local / te;
@@ -222,7 +223,10 @@ export function estadoTarjeta(local, dur, d = {}) {
       out.escala = 0.7 + 0.3 * ap;
       out.giro = 14 * (1 - ab);
       out.contenido = lim((ab - 0.8) / 0.2);
-    } else out.a = e;
+    } else {
+      out.a = e;
+      if (entra === 'desenfocado') ((out.escala = 1.8 - 0.8 * e), (out.blur = 10 * (1 - e) * out.escala));
+    }
   }
   if (ps > 0) {
     const e = easeIn(ps);
@@ -238,7 +242,10 @@ export function estadoTarjeta(local, dur, d = {}) {
       out.giro = Math.max(out.giro, 10 * ci);
       out.a = Math.min(out.a, 1 - va);
       out.escala = Math.min(out.escala, 1 - 0.3 * va);
-    } else out.a = Math.min(out.a, 1 - e);
+    } else {
+      out.a = Math.min(out.a, 1 - e);
+      if (sale === 'desenfocado') ((out.escala *= 1 + 0.8 * e), (out.blur = Math.max(out.blur, 10 * e * (1 + 0.8 * e))));
+    }
   }
   return out;
 }

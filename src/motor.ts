@@ -17,10 +17,12 @@ import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from 
 import { audioDe, despertarAudio } from './audioPrevia';
 import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
 import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
+import { crearMarco, movido, vestirMarco, type Movido } from './movimientoVisor';
 import type { Clip, EstadoMedio, Medio, Proyecto } from './tipos';
 
 interface Ranura {
   el: HTMLMediaElement;
+  marco: HTMLElement | null; // entrada, salida y zoom de la escena (src/movimientoVisor.ts)
   lut?: LienzoLut | null; // lienzo con el LUT en directo (vídeo con un look .cube)
   clipId: string | null;
   src: string;
@@ -58,6 +60,7 @@ class MotorPista {
   tiempoMaestro: number | null = null;
   img: HTMLImageElement | null = null;
   lutImg: LienzoLut | null = null;
+  marcoImg: HTMLElement | null = null;
   /** Envoltura de los medios de la pista: lleva el tratamiento del clip activo (filtro y viñeta). */
   envoltura: HTMLDivElement | null = null;
   vineta: HTMLDivElement | null = null;
@@ -83,6 +86,7 @@ class MotorPista {
       capa = this.envoltura;
     }
     const crear = () => {
+      const marco = esVideo && capa ? crearMarco(capa) : null;
       const el = esVideo ? document.createElement('video') : document.createElement('audio');
       el.preload = 'auto';
       el.crossOrigin = 'anonymous';
@@ -92,15 +96,15 @@ class MotorPista {
         v.playsInline = true;
         v.className = 'capa-medio';
         v.style.opacity = '0';
-        capa?.appendChild(v);
+        marco?.appendChild(v);
       }
-      const r: Ranura = { el, clipId: null, src: '', objetivo: null };
-      if (esVideo && capa) {
+      const r: Ranura = { el, marco, clipId: null, src: '', objetivo: null };
+      if (marco) {
         const l = new LienzoLut();
         if (l.disponible) {
           l.canvas.className = 'capa-medio';
           l.canvas.style.opacity = '0';
-          capa.appendChild(l.canvas);
+          marco.appendChild(l.canvas);
           r.lut = l;
         }
       }
@@ -115,12 +119,13 @@ class MotorPista {
       this.img = document.createElement('img');
       this.img.className = 'capa-medio';
       this.img.style.opacity = '0';
-      capa.appendChild(this.img);
+      this.marcoImg = crearMarco(capa);
+      this.marcoImg.appendChild(this.img);
       const l = new LienzoLut();
       if (l.disponible) {
         l.canvas.className = 'capa-medio';
         l.canvas.style.opacity = '0';
-        capa.appendChild(l.canvas);
+        this.marcoImg.appendChild(l.canvas);
         this.lutImg = l;
       }
       this.vineta = document.createElement('div');
@@ -328,21 +333,22 @@ class MotorPista {
    * Enseña la ranura con su encuadre: el vídeo tal cual o, con un LUT en directo, su lienzo (el
    * vídeo sigue sonando y descodificando debajo, invisible). false si el LUT aún no ha llegado.
    */
-  private mostrar(r: Ranura, c: Clip, opacidad: number, z: string, enc: Clip, m: Medio | undefined, W: number, H: number, brillo: number) {
+  private mostrar(r: Ranura, c: Clip, opacidad: number, z: string, enc: Clip, m: Medio | undefined, W: number, H: number, brillo: number, mov: Movido | null) {
     const v = r.el as HTMLVideoElement;
+    vestirMarco(r.marco, mov, r.marco ? anchoDe(r.marco) / W : 0, z);
     if (this.lutVivo(c) && r.lut) {
       const cb = cubo(c.look!);
       const ok = !!cb && v.readyState >= 2 && r.lut.pintar(v, cb);
       v.style.opacity = '0';
       r.lut.canvas.style.opacity = ok ? String(opacidad) : '0';
       r.lut.canvas.style.zIndex = z;
-      colocarMedio(r.lut.canvas, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc);
+      colocarMedio(r.lut.canvas, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc, mov?.M);
       return ok || opacidad === 0;
     }
     if (r.lut) r.lut.canvas.style.opacity = '0';
     v.style.opacity = String(opacidad);
     v.style.zIndex = z;
-    colocarMedio(v, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc);
+    colocarMedio(v, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc, mov?.M);
     return true;
   }
 
@@ -401,19 +407,22 @@ class MotorPista {
       if (activo && tipoActivo === 'imagen' && url(activo) && !oculta) {
         if (this.img.src !== url(activo)) this.img.src = url(activo)!;
         const enc = encuadreEn(activo, t - activo.start);
+        const mov = movido(p, activo, p.medios[activo.medio], t - activo.start, W, H);
+        vestirMarco(this.marcoImg, mov, this.marcoImg ? anchoDe(this.marcoImg) / W : 0);
         if (this.lutVivo(activo) && this.lutImg) {
           const cb = cubo(activo.look!);
           const ok = !!cb && this.img.complete && this.lutImg.pintar(this.img, cb);
           if (!ok) listo = false;
           this.img.style.opacity = '0';
           this.lutImg.canvas.style.opacity = ok ? '1' : '0';
-          colocarMedio(this.lutImg.canvas, enc, p.medios[activo.medio], W, H, brillo, activo.radio ? encuadreEn(activo, 0) : enc);
+          colocarMedio(this.lutImg.canvas, enc, p.medios[activo.medio], W, H, brillo, activo.radio ? encuadreEn(activo, 0) : enc, mov?.M);
         } else {
           this.img.style.opacity = '1';
           if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
-          colocarMedio(this.img, enc, p.medios[activo.medio], W, H, brillo, activo.radio ? encuadreEn(activo, 0) : enc);
+          colocarMedio(this.img, enc, p.medios[activo.medio], W, H, brillo, activo.radio ? encuadreEn(activo, 0) : enc, mov?.M);
         }
       } else {
+        vestirMarco(this.marcoImg, null, 0);
         this.img.style.opacity = '0';
         if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
       }
@@ -455,7 +464,7 @@ class MotorPista {
         if (Math.abs(el.currentTime - esperado) > 1 / (2 * p.fps)) this.buscar(rActivo, esperado);
       }
       if (this.esVideo) {
-        if (!this.mostrar(rActivo, activo!, oculta ? 0 : 1, extra ? '1' : '', encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo)) listo = false;
+        if (!this.mostrar(rActivo, activo!, oculta ? 0 : 1, extra ? '1' : '', encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo, movido(p, activo!, p.medios[activo!.medio], t - activo!.start, W, H))) listo = false;
       } else {
         el.muted = muda;
         // Fundidos de entrada y salida del clip.
@@ -496,7 +505,7 @@ class MotorPista {
           if (!el.paused) el.pause();
           if (desvio > 1 / (2 * p.fps)) this.buscar(rExtra, esperadoB);
         }
-        this.mostrar(rExtra, extra, oculta ? 0 : mezcla, '2', encuadreEn(extra, local), p.medios[extra.medio], W, H, 1);
+        this.mostrar(rExtra, extra, oculta ? 0 : mezcla, '2', encuadreEn(extra, local), p.medios[extra.medio], W, H, 1, movido(p, extra, p.medios[extra.medio], local, W, H));
       }
     }
     if (this.esVideo) {
@@ -508,6 +517,7 @@ class MotorPista {
     }
     for (const r of this.ranuras) {
       if (r === rActivo || r === rExtra) continue;
+      vestirMarco(r.marco, null, 0);
       if (!r.el.paused) r.el.pause();
       if (this.esVideo) {
         (r.el as HTMLVideoElement).style.opacity = '0';
@@ -530,6 +540,8 @@ class MotorPista {
     this.img?.remove();
     for (const r of this.ranuras) r.lut?.canvas.remove();
     this.lutImg?.canvas.remove();
+    for (const r of this.ranuras) r.marco?.remove();
+    this.marcoImg?.remove();
   }
 }
 
@@ -550,14 +562,15 @@ function anchoDe(capa: HTMLElement) {
  * Coloca el medio en el lienzo: llena el lienzo (como la exportación), con su zoom, posición,
  * giro, volteos y la transformación libre (giro libre, estirado, perspectiva, recorte). El
  * elemento mide lo que el bruto entero a tamaño de cubrir el lienzo y una sola matrix3d lo
- * lleva a su sitio: la misma matriz que usa la exportación (shared/transformar.mjs).
+ * lleva a su sitio: la misma matriz que usa la exportación (shared/transformar.mjs). `post` = lo que
+ * lo mueve ya colocado (entrada, salida, zoom de la escena).
  */
-export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: number, H: number, brillo = 1, ref: Clip = c) {
+export function colocarMedio(el: HTMLElement, c: Clip, m: Medio | undefined, W: number, H: number, brillo = 1, ref: Clip = c, post: number[] | null = null) {
   const capa = el.parentElement;
   if (!capa || !m?.ancho || !m?.alto) return;
   const k = anchoDe(capa) / W;
   if (!k) return;
-  const css = cssMedio(m, c, W, H, k, ref);
+  const css = cssMedio(m, c, W, H, k, ref, post);
   el.style.inset = 'auto';
   el.style.left = '0px';
   el.style.top = '0px';

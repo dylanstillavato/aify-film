@@ -13,6 +13,7 @@
 // Mezcla del fotograma i (0 … N−1) del encadenado: B pesa i/N (como xfade=fade de ffmpeg).
 // Negro de entrada en el fotograma i: 1 − i/n; de salida (i desde el principio del fundido): i/n
 // (como fade=in / fade=out de ffmpeg).
+import { sinBorde } from './bordes.mjs';
 import { esRampa, fin, fuenteEn, localDeFuente } from './modelo.mjs';
 
 export const FUNDIDO_MIN = 0.2;
@@ -64,9 +65,14 @@ export function piezasPista(clips, medios, fps) {
         const la = fr(fin(antes), fps) - fr(antes.start, fps);
         a._saleNegro = Math.min(Math.round(n / 2), la);
         c._entraNegro = Math.min(n - Math.round(n / 2), largo);
-      } else encadenados.push([antes.id, c0.id, n]);
+      } else {
+        encadenados.push([antes.id, c0.id, n]);
+        // El encadenado ya hace de salida de A y de entrada de B: las suyas, ahí, no se suman.
+        copia.set(antes.id, sinBorde(copia.get(antes.id), 'sale'));
+        copia.set(c0.id, sinBorde(c, 'entra'));
+      }
     }
-    if (t.sale && !clipDespues(orden, c0, fps)) c._saleNegro = Math.min(fr(durFundido(t.sale), fps), largo);
+    if (t.sale && !clipDespues(orden, c0, fps)) copia.get(c0.id)._saleNegro = Math.min(fr(durFundido(t.sale), fps), largo);
   }
   const extra = [];
   for (const [ia, ib, n] of encadenados) {
@@ -79,10 +85,10 @@ export function piezasPista(clips, medios, fps) {
     const tc = fr(B.start, fps);
     const ini = (tc - h) / fps;
     const sinFundidos = ({ _entraNegro, _saleNegro, transicion, ...x }) => x;
-    const a = { ...sinFundidos(A), start: ini, dur: (2 * h) / fps, in: fuenteEn(A, ini - A.start) };
+    const a = { ...sinBorde(sinFundidos(A), 'entra'), start: ini, dur: (2 * h) / fps, in: fuenteEn(A, ini - A.start) };
     // B empieza h fotogramas antes en su bruto (con velocidad, lo que recorre la curva ahí).
     const inB = fuenteEn(B, -h / fps);
-    const b = { ...sinFundidos(B), start: ini, dur: (2 * h) / fps, in: inB };
+    const b = { ...sinBorde(sinFundidos(B), 'sale'), start: ini, dur: (2 * h) / fps, in: inB };
     if (inB < 0) {
       b._congela = Math.round((h / fps + localDeFuente(B, 0)) * fps);
       b.in = 0;
