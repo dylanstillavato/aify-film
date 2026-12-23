@@ -86,7 +86,7 @@ export function Inspector() {
             <br />
             <b>Atajos</b>
             <br />
-            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · ⇧F congelar el fotograma del cabezal · Alt al arrastrar un borde = solo ese clip, sin su enlazado · Y deslizar · ⌥ + arrastrar dentro de un clip = deslizar (qué parte del bruto se ve) · ⌥, / ⌥. deslizar un fotograma · ⌥ + soltar un medio encima de un clip = reemplazarlo
+            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · G pegar a la izquierda (⇧G, todos los huecos) · Esc deseleccionar · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · ⇧F congelar el fotograma del cabezal · Alt al arrastrar un borde = solo ese clip, sin su enlazado · Y deslizar · ⌥ + arrastrar dentro de un clip = deslizar (qué parte del bruto se ve) · ⌥, / ⌥. deslizar un fotograma · ⌥ + soltar un medio encima de un clip = reemplazarlo
           </p>
         </div>
       </div>

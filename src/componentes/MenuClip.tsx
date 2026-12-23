@@ -17,6 +17,8 @@ import {
   rotarSeleccion,
   seleccionarMismoBruto,
   seleccionarTodo,
+  deseleccionar,
+  pegarIzquierda,
   silenciarSeleccion,
   voltearSeleccion,
   editarSeleccion,
@@ -109,8 +111,10 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
     { t: 'Seleccionar todo lo de esta pista', fn: () => seleccionarTodo(pista) },
     { t: 'Seleccionar los clips del mismo bruto', fn: seleccionarMismoBruto },
     { t: 'Seleccionar todo', atajo: '⌘A', fn: () => seleccionarTodo() },
+    { t: 'Deseleccionar', atajo: 'Esc', fn: deseleccionar, off: n === 0 },
     '-',
     { t: n > 1 ? `Borrar ${n} clips` : 'Borrar', atajo: '⌫', fn: () => borrarSeleccion(false) },
+    { t: 'Pegar a la izquierda (cerrar el hueco)', atajo: 'G', fn: () => void pegarIzquierda() },
     { t: 'Borrar y cerrar el hueco', atajo: '⇧⌫', fn: () => borrarSeleccion(true) },
   ];
 
