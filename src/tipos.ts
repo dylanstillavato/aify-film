@@ -62,10 +62,13 @@ export interface Clip {
   recorte?: Recorte; // fracciones del contenido que se quitan por cada lado
   esquinas?: Esquina[]; // perspectiva: desplazamiento de las 4 esquinas (arriba izq., arriba dcha., abajo dcha., abajo izq.) en fracciones del contenido
   cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
+  opacidad?: number; // textos y gráficos: 0-1 (sin poner = 1); admite keyframes
+  seguirEscena?: boolean; // textos y gráficos: se mueve con el zoom animado del vídeo que tiene debajo (shared/animar-texto.mjs)
+  escenaFinal?: { escala: number; x: number; y: number }; // fotograma congelado a mitad de un zoom: dónde acababa el zoom (para seguirEscena)
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
-  claves?: Partial<Record<PropAnimable | 'velocidad', Clave[]>> & { recorte?: ClaveDe<Recorte>[]; esquinas?: ClaveDe<Esquina[]>[] }; // keyframes, con t = segundo del BRUTO (velocidad: v en ×, ver shared/modelo.mjs)
+  claves?: Partial<Record<PropAnimable | 'velocidad', Clave[]>> & { recorte?: ClaveDe<Recorte>[]; esquinas?: ClaveDe<Esquina[]>[] }; // keyframes, con t = segundo del BRUTO (en textos y gráficos, `in` + segundos desde el principio del clip; velocidad: v en ×, ver shared/modelo.mjs)
   velocidad?: Velocidad; // constante (lee in .. in + dur·factor); `{ forma, lento }` = rampa de antes (al abrir pasa a claves.velocidad)
   color?: ColorManual; // corrección de color a mano (encima del look)
   seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
@@ -152,7 +155,7 @@ export interface ColorManual {
   tinte: number; // -1 verde … +1 magenta
 }
 
-export type PropAnimable = 'escala' | 'x' | 'y' | 'giro' | 'volumen';
+export type PropAnimable = 'escala' | 'x' | 'y' | 'giro' | 'opacidad' | 'volumen'; // opacidad: solo textos y gráficos
 export type Recorte = { izq: number; der: number; arriba: number; abajo: number };
 export type Esquina = { x: number; y: number };
 /** Keyframe de una propiedad con varias partes (recorte, esquinas de la perspectiva). */

@@ -2,7 +2,7 @@
 // gráfica de línea que se dibuja, tarjeta de comentario, etiqueta con destellos y titular serif
 // con palabra destacada. Como los subtítulos, todo depende solo del tiempo local del clip, así
 // que la exportación (que fotografía esta capa) sale igual que la vista previa.
-import type { Clip, Grafico, TipoGrafico } from '../tipos';
+import type { Clip, Grafico, Proyecto, TipoGrafico } from '../tipos';
 import { Objeto, OBJETOS } from './Objetos';
 import { Efecto, esEfecto } from './Efectos';
 import { TarjetaFlotante } from './TarjetaFlotante';
@@ -380,6 +380,21 @@ function Pildora({ g, local, dur, k }: { g: Grafico; local: number; dur: number;
       {txt && <span style={{ opacity: ancho, filter: ancho < 1 ? `blur(${(1 - ancho) * 6 * k}px)` : undefined }}>{txt}</span>}
     </div>
   );
+}
+
+/**
+ * Centro aproximado de un texto o gráfico (fracciones del lienzo, sin su x/y), para girarlo y
+ * escalarlo cuando aún no tiene recuadro guardado (`cajaTexto`, que se mide al tocarlo en el visor).
+ */
+export function pivoteTexto(p: Proyecto, c: Clip): { x: number; y: number } {
+  if (c.grafico) {
+    const x = c.grafico.tipo === 'pildora' ? Number(String(c.grafico.datos.x || '0').replace(',', '.')) || 0 : 0;
+    return { x: 0.5 + x / 100, y: c.grafico.y ?? TIPOS_GRAFICO[c.grafico.tipo]?.y ?? 0.5 };
+  }
+  const titulo = p.pistas.find((t) => t.id === c.pista)?.papel === 'titulo';
+  const e = c.estilo ?? (titulo ? p.estilos.titulo : p.estilos.subtitulo);
+  if (!titulo && e.bloques) return { x: 0.5, y: c.diseno ? c.diseno.y : e.suelta?.y ?? e.posicionY ?? 0.48 };
+  return { x: 0.5, y: e.posicionY };
 }
 
 /** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px. */

@@ -8,6 +8,8 @@ import type { FormaRampa, PropAnimable } from '../tipos';
 import './claves.css';
 import { EditorAudioFx } from './EditorDocumental';
 import { CasillaDetras } from './CasillaDetras';
+import { alternarClaveTexto, cambiarPropiedadTexto, CasillaEscena, claveTexto, quitarClavesTexto, textoEnCabezal } from './AnimarTexto';
+import { tipoTransformable } from './CajaTransformar';
 import { EditorFundido } from './EditorFundido';
 import { lookEnDirecto } from '../lutVivo';
 import { EditorEstilo } from './PanelPlantilla';
@@ -177,6 +179,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
       </div>
       <div className="inspector-cuerpo">
         <CasillaDetras />
+        <CasillaEscena />
         {clip.grafico && (
           <>
             <EditorGrafico c={clip} editar={(cambios) => editarGrafico(id, cambios)} />
@@ -228,6 +231,12 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
           </div>
         )}
         </>)}
+        {tipoTransformable(almacen.get().proyecto, clip) === 'texto' && (
+          <>
+            <h4 className="seccion-editor">Movimiento</h4>
+            <Encuadre clip={clip} texto />
+          </>
+        )}
         <PanelTransformar clip={clip} ids={almacen.get().seleccion} />
       </div>
     </div>
@@ -242,13 +251,8 @@ function EstiloDeTexto({ clip, rol }: { clip: Clip; rol: 'subtitulo' | 'titulo' 
     <>
       <p className="ayuda">Pon *entre asteriscos* las palabras que van en el color destacado.</p>
       <h4 className="seccion-editor">Estilo de este texto{clip.estilo ? '' : ` (el de todos los ${rol === 'titulo' ? 'títulos' : 'subtítulos'})`}</h4>
-      <label className="campo" title="Agranda o encoge este texto tal cual, sin cambiar la letra ni cómo se parten las líneas. Doble clic: 100 %">
-        <span>Escala</span>
-        <input type="range" min={0.3} max={3} step={0.01} value={clip.escala ?? 1} onChange={(x) => escalarTexto(clip.id, Number(x.target.value))} onDoubleClick={() => escalarTexto(clip.id, 1)} />
-        <span className="valor">{Math.round((clip.escala ?? 1) * 100)}%</span>
-      </label>
       <div className="fila-botones">
-        <button className="boton-sec mini" onClick={() => escalarTexto(clip.id, clip.escala ?? 1, true)}>
+        <button className="boton-sec mini" title="La escala de este texto (abajo, en Movimiento), la que tiene en el cabezal, a los demás de su pista que no tengan keyframes de escala" onClick={() => escalarTexto(clip.id, textoEnCabezal(clip).escala ?? 1)}>
           Esta escala a todos los {rol === 'titulo' ? 'títulos' : 'subtítulos'}
         </button>
       </div>
@@ -332,32 +336,42 @@ const PROPS: { prop: PropAnimable; etiqueta: string; min: number; max: number; p
   { prop: 'giro', etiqueta: 'Rotación', min: -180, max: 180, paso: 0.5, base: 0, mostrar: (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')}°` },
 ];
 
+/** Lo mismo para textos y gráficos, con la opacidad. */
+const PROPS_DE_TEXTO: typeof PROPS = [
+  { ...PROPS[0], etiqueta: 'Escala', min: 0.1 },
+  ...PROPS.slice(1),
+  { prop: 'opacidad', etiqueta: 'Opacidad', min: 0, max: 1, paso: 0.01, base: 1, mostrar: (v) => `${Math.round(v * 100)}%` },
+];
+const ACCIONES_VIDEO = { cambiar: cambiarPropiedad, alternar: alternarClave, todas: claveEncuadre, quitar: () => quitarClaves() };
+const ACCIONES_TEXTO = { cambiar: cambiarPropiedadTexto, alternar: alternarClaveTexto, todas: claveTexto, quitar: quitarClavesTexto };
+
 /** Zoom y posición con keyframes: el rombo pone/quita un keyframe en el cabezal; con keyframes, mover el deslizador lo pone ahí. */
-function Encuadre({ clip }: { clip: Clip }) {
+function Encuadre({ clip, texto = false }: { clip: Clip; texto?: boolean }) {
+  const hacer = texto ? ACCIONES_TEXTO : ACCIONES_VIDEO;
   const { t } = useReloj();
   const local = Math.min(clip.dur, Math.max(0, t - clip.start));
   const dentro = t >= clip.start - 1e-3 && t <= clip.start + clip.dur + 1e-3;
-  const ahora = encuadreEn(clip, local);
+  const ahora: Clip = texto ? textoEnCabezal(clip) : encuadreEn(clip, local);
   const f = fuenteEn(clip, local);
   const animado = !!clip.claves && Object.values(clip.claves).some((x) => x?.length);
   return (
     <>
-      {PROPS.map((d) => {
+      {(texto ? PROPS_DE_TEXTO : PROPS).map((d) => {
         const ks = clip.claves?.[d.prop] || [];
         const enCabezal = ks.some((k) => Math.abs(k.t - f) <= 1 / 120);
         return (
           <div className="fila-animable" key={d.prop}>
-            <Deslizador etiqueta={d.etiqueta} valor={ahora[d.prop] ?? d.base} min={d.min} max={d.max} paso={d.paso} reiniciar={d.base} mostrar={d.mostrar} onChange={(v) => cambiarPropiedad(d.prop, v)} />
+            <Deslizador etiqueta={d.etiqueta} valor={ahora[d.prop] ?? d.base} min={d.min} max={d.max} paso={d.paso} reiniciar={d.base} mostrar={d.mostrar} onChange={(v) => hacer.cambiar(d.prop, v)} />
             <button
               className={`rombo-boton${enCabezal ? ' en' : ks.length ? ' animado' : ''}`}
               title={enCabezal ? 'Quitar este keyframe' : `Poner un keyframe de ${d.etiqueta.toLowerCase()} en el cabezal`}
-              onClick={() => alternarClave(d.prop)}
+              onClick={() => hacer.alternar(d.prop)}
             />
           </div>
         );
       })}
       <div className="fila-botones">
-        <button className="boton-sec mini" title="Keyframe de zoom y posición en el cabezal" onClick={claveEncuadre}>
+        <button className="boton-sec mini" title={texto ? 'Keyframe de escala, posición, rotación y opacidad en el cabezal' : 'Keyframe de zoom y posición en el cabezal'} onClick={hacer.todas}>
           ◆ Keyframe
         </button>
         {animado && (
@@ -368,7 +382,7 @@ function Encuadre({ clip }: { clip: Clip }) {
             <button className="boton-sec mini" title="Keyframe siguiente" onClick={() => saltarClave(1)}>
               ▶
             </button>
-            <button className="boton-sec mini" title="Quita todos los keyframes y deja el encuadre de ahora" onClick={() => quitarClaves()}>
+            <button className="boton-sec mini" title={texto ? 'Quita todos los keyframes y deja el texto como se ve ahora' : 'Quita todos los keyframes y deja el encuadre de ahora'} onClick={hacer.quitar}>
               Quitar keyframes
             </button>
           </>

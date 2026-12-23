@@ -643,7 +643,8 @@ export function Documental({ c, local: local0, ancho, capa }: { c: Clip; local: 
   const alto = Math.round((ancho * h) / w);
   useLayoutEffect(() => {
     const cv = ref.current;
-    if (!cv || !pintor) return;
+    // Al abrir un proyecto el lienzo aún no tiene tamaño: un lienzo de alto 0 no se puede dibujar.
+    if (!cv || !pintor || alto < 1) return;
     const W = Math.max(1, Math.round(ancho));
     if (cv.width !== W || cv.height !== alto) {
       cv.width = W;

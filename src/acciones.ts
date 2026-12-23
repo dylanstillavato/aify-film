@@ -1,3 +1,4 @@
+import { ajustarCaja } from '../shared/animar-texto.mjs';
 import { leerClavesMarcador } from '../shared/marcador.mjs';
 import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
@@ -986,11 +987,12 @@ export function editarEstiloClip(id: string, rol: 'subtitulo' | 'titulo', cambio
   cambiar((p) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, estilo: { ...(c.estilo ?? p.estilos[rol]), ...cambios } } : c)) }));
 }
 
-/** Escala de un texto (sin tocar su tamaño de letra); `todos` = a todos los de su pista. */
-export function escalarTexto(id: string, escala: number, todos = false) {
+/** La escala de un texto a todos los de su pista (sin tocar su tamaño de letra ni los que la llevan animada). */
+export function escalarTexto(id: string, escala: number) {
   cambiar((p) => {
     const pista = p.clips.find((c) => c.id === id)?.pista;
-    return { ...p, clips: p.clips.map((c) => (c.id === id || (todos && c.pista === pista && !c.grafico) ? { ...c, escala } : c)) };
+    const vale = (c: Clip) => c.pista === pista && !c.grafico && !c.claves?.escala?.length;
+    return { ...p, clips: p.clips.map((c) => (vale(c) ? (ajustarCaja(p, c, { ...c, escala }) as Clip) : c)) };
   });
 }
 
