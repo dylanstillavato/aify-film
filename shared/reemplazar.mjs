@@ -35,6 +35,7 @@ export function moverFuente(c0, d) {
   if (c.seguirCara?.antes?.claves) {
     out.seguirCara = { ...c.seguirCara, antes: { ...c.seguirCara.antes, claves: Object.fromEntries(Object.entries(c.seguirCara.antes.claves).map(([k, ks]) => [k, moverClaves(ks, d)])) } };
   }
+  if (c.movimiento?.atras && Number.isFinite(c.movimiento.atras.t)) out.movimiento = { ...c.movimiento, atras: { ...c.movimiento.atras, t: r6(c.movimiento.atras.t + d) } };
   if (c.audio && CURVAS_AUDIO.some((k) => Array.isArray(c.audio[k]))) {
     out.audio = { ...c.audio };
     for (const k of CURVAS_AUDIO) if (Array.isArray(c.audio[k])) out.audio[k] = moverClaves(c.audio[k], d);

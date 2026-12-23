@@ -15,6 +15,7 @@ import { EditorLlamada, MuestraLlamada } from './GloboLlamada';
 import { MuestraVentana, ponerVentanaAqui } from './VentanaFlotante';
 import { MuestraDesenfoque, ponerDesenfoqueAqui } from './EditorDesenfoque';
 import { useBucle } from './CamposGrafico';
+import { EntradasPanel } from './EntradasClip';
 import { EditorTarjeta } from './EditorTarjeta';
 import { DATOS_TARJETA } from '../../shared/tarjeta.mjs';
 import { AjustesDocumental } from './AjustesDocumental';
@@ -195,6 +196,7 @@ export function PanelGraficos() {
         {ia.pensando ? 'Tu Claude está mirando…' : 'Gráficos con IA'}
       </button>
       {aviso && <p className="ayuda">{aviso}</p>}
+      <EntradasPanel />
       <Tarjetas />
       <Mejuto />
       <EfectosGraficos />

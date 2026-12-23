@@ -393,7 +393,8 @@ const ENTRADAS: [Entrada, string, string][] = [
   ['pop', 'Pop', 'Crece con un pequeño rebote'],
   ['sube', 'Sube', 'Entra desde abajo'],
   ['baja', 'Baja', 'Entra desde arriba'],
-  ['zoom', 'Zoom', 'Llega desde grande y borrosa'],
+  ['zoom', 'Desenfocado', 'Llega desde grande y borrosa'],
+  ['encoge', 'Encoge', 'Llega grande y se encoge hasta su sitio'],
   ['golpe', 'Golpe', 'Aparece de golpe, sin animación'],
 ];
 const SALIDAS: [Salida, string, string][] = [
@@ -402,7 +403,7 @@ const SALIDAS: [Salida, string, string][] = [
   ['sube', 'Sube', 'Se va hacia arriba'],
   ['baja', 'Baja', 'Se va hacia abajo'],
   ['encoge', 'Encoge', 'Se hace pequeño hasta desaparecer'],
-  ['zoom', 'Zoom', 'Crece y se difumina'],
+  ['zoom', 'Desenfocado', 'Crece y se difumina'],
   ['corte', 'Corte', 'Desaparece en seco'],
 ];
 

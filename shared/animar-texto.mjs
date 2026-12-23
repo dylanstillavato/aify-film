@@ -10,6 +10,7 @@
 //   p' = C + X(t) + k(t) · (p − C − X final),   k(t) = escala(t) / escala final
 // Al acabar el zoom el texto queda justo donde está puesto; antes, pegado a la imagen.
 import { clipEn, dimsGiradas, encuadreEn, encuadreFinal, fuenteEn, PROPS_LIBRES_ANIMABLES, PROPS_TEXTO, tamanoEnLienzo, valorEn } from './modelo.mjs';
+import { estadoMovimiento, QUIETO, tieneMovimiento } from './entradas.mjs';
 import { aplicar, cssMatrix3d, cssTexto, encadenar, escalado, libre, parametrosTexto, matrizLibre, rotacion, traslacion } from './transformar.mjs';
 
 export { encuadreFinal, PROPS_TEXTO };
@@ -44,7 +45,7 @@ export function escalaPorDentro(p, c) {
 export const escalaDeCapa = (p, c, v) => (con(c, 'escala') || !escalaPorDentro(p, c) ? v.escala ?? 1 : 1);
 
 /** ¿Algo de este texto lo pone la capa y no sabe hacerlo libass? (la exportación lo fotografía). */
-export const textoConCapa = (p, c) => !!c.seguirEscena || tieneClavesTexto(c) || (c.opacidad ?? 1) !== 1 || (c.escala ?? 1) !== 1 || libre(c);
+export const textoConCapa = (p, c) => !!c.seguirEscena || tieneMovimiento(c) || tieneClavesTexto(c) || (c.opacidad ?? 1) !== 1 || (c.escala ?? 1) !== 1 || libre(c);
 
 // ── Seguir el zoom de la escena ───────────────────────────────────────
 /** Los subtítulos de la cabeza ya van pegados a la persona: seguir la escena los movería dos veces. */
@@ -66,11 +67,18 @@ function llena(p, c, W, H) {
 
 /**
  * El clip de vídeo o imagen que hace de escena en el segundo `t`: el de más arriba que llena el
- * lienzo; si ninguno lo llena, el de la pista más baja. null si ahí no hay vídeo.
+ * lienzo; si ninguno lo llena, el de la pista más baja. null si ahí no hay vídeo. `encima` = un clip
+ * de vídeo o imagen que la sigue: solo cuentan las pistas que tiene debajo.
+ * @param {any} [encima]
  */
-export function escenaDe(p, t, W, H) {
+export function escenaDe(p, t, W, H, encima = null) {
   let bajo = null;
+  let debajo = !encima || !(p.pistas || []).some((x) => x.id === encima.pista && x.tipo === 'video');
   for (const pista of p.pistas || []) {
+    if (!debajo) {
+      debajo = pista.id === encima.pista;
+      continue;
+    }
     if (pista.tipo !== 'video' || pista.oculta) continue;
     const c = clipEn(p, pista.id, t);
     if (!c || !p.medios?.[c.medio]) continue;
@@ -83,7 +91,7 @@ export function escenaDe(p, t, W, H) {
 /** Matriz de la escena en el segundo `t` (px del lienzo W×H), o null si no hay nada que seguir. */
 export function matrizEscena(p, c, t, W, H) {
   if (!c.seguirEscena || !puedeSeguirEscena(c)) return null;
-  const v = escenaDe(p, t, W, H);
+  const v = escenaDe(p, t, W, H, c);
   if (!v || !(v.escenaFinal || ['escala', 'x', 'y'].some((k) => con(v, k)))) return null;
   const a = encuadreEn(v, Math.max(0, t - v.start));
   const f = encuadreFinal(v);
@@ -117,11 +125,22 @@ function cssMatriz(M) {
 }
 
 /**
+ * Entrada, salida y «Se queda atrás» de un texto o gráfico en el segundo `t`, alrededor de
+ * `centro` (px del lienzo): matriz en px del lienzo, o null si está quieto en su sitio.
+ */
+export function matrizMovimiento(c, t, [cx, cy], W, H) {
+  const e = estadoMovimiento(c, t - c.start, W, H);
+  return e === QUIETO ? null : encadenar(traslacion(cx + e.dx * W, cy + e.dy * H), escalado(e.s, e.s), traslacion(-cx, -cy));
+}
+
+/**
  * Lo que pone la capa de un texto o gráfico en el segundo `t` del montaje.
  * `op`: { W, H (lienzo), k (px de pantalla por px del lienzo), pivote (sin recuadro guardado, dónde
  * está su centro, en fracciones), porSuCuenta (rótulos que giran y crecen ellos mismos) }.
- * Devuelve { v (el clip que se pinta), transform, clip, opacidad }. Un clip sin keyframes, sin
- * escala de capa y sin seguir la escena da exactamente lo de siempre.
+ * Devuelve { v (el clip que se pinta), transform, clip, opacidad, blur (px de pantalla, por fuera de
+ * todo lo demás) }. Un clip sin keyframes, sin escala de capa, sin entrada ni salida y sin seguir la
+ * escena da exactamente lo de siempre.
+ * @returns {{ v: any, transform: string, clip: string, opacidad: number, origen?: string, blur?: number }}
  */
 export function capaTexto(p, c, t, { W, H, k, pivote = { x: 0.5, y: 0.5 }, porSuCuenta = false }) {
   const v = encuadreTexto(c, t - c.start);
@@ -132,7 +151,8 @@ export function capaTexto(p, c, t, { W, H, k, pivote = { x: 0.5, y: 0.5 }, porSu
   if (porSuCuenta) {
     if (s !== 1) pinta = { ...pinta, escalaX: (v.escalaX ?? 1) * s, escalaY: (v.escalaY ?? 1) * s };
   }
-  const animado = !!c.seguirEscena || tieneClavesTexto(c) || (!porSuCuenta && s !== 1);
+  const mueveCapa = tieneMovimiento(c);
+  const animado = !!c.seguirEscena || mueveCapa || tieneClavesTexto(c) || (!porSuCuenta && s !== 1);
   const mueve = traslacion((v.x ?? 0) * W * k, (v.y ?? 0) * H * k);
   if (!animado) {
     const css = !porSuCuenta && c.cajaTexto && libre(c) ? cssTexto(c, W, H, k) : null;
@@ -153,8 +173,21 @@ export function capaTexto(p, c, t, { W, H, k, pivote = { x: 0.5, y: 0.5 }, porSu
       M = encadenar(mueve, traslacion(px, py), rotacion(con(c, 'giro') ? v.giro ?? 0 : 0), escalado(s, s), traslacion(-px, -py));
     }
   }
+  let blur = 0;
+  let op = opacidad;
+  if (mueveCapa) {
+    const caja = c.cajaTexto;
+    // Alrededor del centro del texto como está puesto (los rótulos que giran solos: su pivote).
+    const [px, py] = caja && !porSuCuenta ? [caja.x + caja.w / 2, caja.y + caja.h / 2] : [pivote.x, pivote.y];
+    const [cx, cy] = aplicar(M, px * W * k, py * H * k);
+    const e = estadoMovimiento(c, t - c.start, W, H);
+    const Mov = matrizMovimiento(c, t, [cx / k, cy / k], W, H);
+    if (Mov) M = encadenar(escalado(k, k), Mov, escalado(1 / k, 1 / k), M);
+    blur = e.blur * k * (E ? E[0] : 1);
+    op *= e.op;
+  }
   if (E) M = encadenar(escalado(k, k), E, escalado(1 / k, 1 / k), M);
-  return { v: pinta, transform: cssMatriz(M), clip, opacidad, origen: '0 0' };
+  return { v: pinta, transform: cssMatriz(M), clip, opacidad: op, origen: '0 0', ...(blur > 0.05 ? { blur } : {}) };
 }
 
 // ── Edición ───────────────────────────────────────────────────────────

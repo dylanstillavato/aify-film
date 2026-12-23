@@ -10,7 +10,7 @@
 // girar, recortar y la perspectiva se hacen a todos a la vez, desde el centro del grupo, y cada uno
 // guarda su sitio respecto a los demás. Un paso de deshacer para todo el grupo.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { encuadreTexto, escalaDeCapa, escalaPorDentro, matrizEscena, parametrosAnimado } from '../../shared/animar-texto.mjs';
+import { encuadreTexto, escalaDeCapa, escalaPorDentro, matrizEscena, matrizMovimiento, parametrosAnimado } from '../../shared/animar-texto.mjs';
 import { claveEn, encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave, quitarClave, valorEn } from '../../shared/modelo.mjs';
 import {
   aplicar,
@@ -37,6 +37,7 @@ import { almacen, cambiar, cambiarSinPaso, crearAlmacen, marcarPaso, reloj, useE
 import { esEfecto } from './Efectos';
 import { esRotuloDocumental } from './Documental';
 import { pivoteTexto } from './Graficos';
+import { movido } from '../movimientoVisor';
 import type { Clip, Proyecto } from '../tipos';
 
 type Caja = { x: number; y: number; w: number; h: number };
@@ -134,7 +135,8 @@ function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | 
     if (!m?.ancho) return null;
     const ahora = encuadreEn(c, Math.min(c.dur, Math.max(0, t - c.start))) as Clip;
     const pm = parametrosMedio(m, ahora, W, H);
-    return { tipo, c: ahora, p: pm, M: matrizLibre(pm), rect: rectVisible(ahora) };
+    // Con una entrada, una salida o el zoom de la escena, la caja va con lo que se ve.
+    return { tipo, c: ahora, p: pm, M: matrizLibre(pm), rect: rectVisible(ahora), E: movido(p, c, m, t - c.start, W, H)?.M };
   }
   if (tipo === 'texto') {
     // Los rótulos documentales se miden en cada fotograma (los de la cabeza la siguen).
@@ -142,7 +144,10 @@ function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | 
     if (!caja) return null;
     const v = ahoraDe(p, c, t);
     const pt = parametrosAnimado(c, v, caja, escalaDeCapa(p, c, v), W, H, vivoRotulo(c) ? null : pivoteTexto(p, c))! as NonNullable<ReturnType<typeof parametrosTexto>>;
-    return { tipo, c: v, p: pt, M: matrizLibre(pt), rect: rectVisible(v), caja, E: matrizEscena(p, c, t, W, H) };
+    const M = matrizLibre(pt);
+    const E = matrizEscena(p, c, t, W, H);
+    const Mov = matrizMovimiento(c, t, aplicar(M, 0.5, 0.5) as [number, number], W, H);
+    return { tipo, c: v, p: pt, M, rect: rectVisible(v), caja, E: E && Mov ? encadenar(E, Mov) : E ?? Mov };
   }
   return null;
 }

@@ -44,6 +44,8 @@ function entrada(a: number, an: AnimTexto | undefined, escala: number): React.CS
       return { opacity: s, transform: `translateY(${(1 - s) * -0.6}em)` };
     case 'zoom':
       return { opacity: s, transform: `scale(${1.8 - 0.8 * s})`, filter: blur((1 - s) * 10 * escala) };
+    case 'encoge':
+      return { opacity: s, transform: `scale(${1.8 - 0.8 * s})` };
     case 'golpe':
       return { opacity: a > 0 ? 1 : 0 };
     default:

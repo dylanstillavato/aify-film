@@ -204,7 +204,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
           top: arriba,
           opacity: est.a,
           transform: `translate(${est.dx * recorridoX + fl.x * k}px, ${est.dy * recorridoY + fl.y * k}px)`,
-          filter: bx > 0.3 || by > 0.3 ? `url(#${idMov})` : undefined,
+          filter: [bx > 0.3 || by > 0.3 ? `url(#${idMov})` : '', est.blur > 0.05 ? `blur(${(est.blur * k).toFixed(2)}px)` : ''].filter(Boolean).join(' ') || undefined,
         }}
       >
         <div style={{ perspective: `${n('perspectiva', 900) * k}px` }}>
