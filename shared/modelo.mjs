@@ -23,7 +23,7 @@ export function nuevoId(prefijo = 'x') {
 
 export function proyectoVacio(nombre = 'Sin título') {
   return {
-    version: 1,
+    version: 2, // 2 = la escala de los bloques y los gráficos (`clip.escala`) se ve
     nombre,
     formato: '9:16',
     fps: 30,
@@ -63,9 +63,23 @@ export function normalizarProyecto(p) {
   const orden = { texto: 0, video: 1, audio: 2 };
   out.pistas = [...out.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]);
   // Las rampas de velocidad de antes pasan a claves de velocidad (se ven igual y se pueden retocar).
-  out.clips = repararEnlaces((out.clips || []).map(normalizarVelocidad));
-  if (Array.isArray(out.versiones)) out.versiones = out.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, clips: v.clips.map(normalizarVelocidad) } : v));
+  // Antes de los keyframes de textos (versión 1), la escala fija de un bloque o de un gráfico no
+  // hacía nada: se quita, para que esos proyectos se vean igual.
+  const vieja = (p.version ?? 1) < 2;
+  const alAbrir = (clips, pistas) => clips.map((c) => normalizarVelocidad(vieja ? sinEscalaMuerta(c, pistas, out.estilos) : c));
+  out.clips = repararEnlaces(alAbrir(out.clips || [], out.pistas));
+  if (Array.isArray(out.versiones)) out.versiones = out.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, clips: alAbrir(v.clips, v.pistas || out.pistas) } : v));
+  out.version = 2;
   return out;
+}
+function sinEscalaMuerta(c, pistas, estilos) {
+  if ((c.escala ?? 1) === 1 || c.claves?.escala?.length) return c;
+  const pista = pistas.find((t) => t.id === c.pista);
+  if (pista?.tipo !== 'texto') return c;
+  const bloque = pista.papel !== 'titulo' && !!(c.estilo ?? estilos?.subtitulo)?.bloques;
+  if (!c.grafico && !bloque) return c;
+  const { escala: _e, ...resto } = c;
+  return resto;
 }
 
 export const fin = (c) => c.start + c.dur;
@@ -611,9 +625,11 @@ export const PROPS_ANIMABLES = ['escala', 'x', 'y', 'giro']; // encuadre (vídeo
  * interpola por su lado, con la misma curva que el resto.
  */
 export const PROPS_LIBRES_ANIMABLES = ['recorte', 'esquinas'];
-/** Todo lo que puede llevar keyframes: el encuadre, el recorte y la perspectiva, el volumen (audio) y la velocidad. */
-export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'recorte', 'esquinas', 'volumen', 'velocidad'];
-const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, volumen: 1 };
+/** Lo que admite keyframes en un texto o un gráfico (shared/animar-texto.mjs). */
+export const PROPS_TEXTO = ['escala', 'x', 'y', 'giro', 'opacidad'];
+/** Todo lo que puede llevar keyframes: el encuadre, la opacidad (textos y gráficos), el recorte y la perspectiva, el volumen (audio) y la velocidad. */
+export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'opacidad', 'recorte', 'esquinas', 'volumen', 'velocidad'];
+const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, opacidad: 1, volumen: 1 };
 const suave = (u) => u * u * (3 - 2 * u);
 
 /** Valor de una propiedad sin nada puesto (el recorte y las esquinas, a cero). */
@@ -668,12 +684,23 @@ export function encuadreEn(c, local) {
   return out;
 }
 
+/**
+ * Encuadre donde acaba el movimiento del clip: su último keyframe (partir o recortar el clip no lo
+ * cambia). Un fotograma congelado a mitad de un zoom guarda el del clip del que salió.
+ */
+export function encuadreFinal(c) {
+  if (c.escenaFinal) return c.escenaFinal;
+  const ultimo = (k) => (c.claves?.[k]?.length ? c.claves[k][c.claves[k].length - 1].v : c[k] ?? BASE_PROP[k]);
+  return { escala: ultimo('escala'), x: ultimo('x'), y: ultimo('y') };
+}
+
 /** Pone (o cambia) un keyframe de `prop` con valor `v` en el segundo `fuente` del bruto. */
 export function ponerClave(c, prop, fuente, v) {
   const ks = [...(c.claves?.[prop] || [])].filter((k) => Math.abs(k.t - fuente) > 1 / 120);
   // El primer keyframe de una propiedad guarda también el valor de antes al principio del clip,
   // para que haya movimiento desde ya (si el cabezal no está en el principio).
-  if (!ks.length && fuente - c.in > 1 / 30) ks.push({ t: c.in, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
+  const ini = c.in ?? 0;
+  if (!ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
   ks.push({ t: fuente, v });
   ks.sort((a, b) => a.t - b.t);
   return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: ks } };
@@ -1148,16 +1175,18 @@ export function copiarVelocidad(desde, a) {
 
 /** Segundo del bruto que se ve a `local` segundos del principio del clip. */
 export function fuenteEn(c, local) {
+  if (c?.congelado) return c.in;
   if (esConstante(c)) return c.in + local * factorConstante(c);
   const m = mapaVelocidad(c);
-  if (!m) return c.in + local;
+  if (!m) return (c.in ?? 0) + local;
   return brutoDeMapa(m, tiempoDeMapa(m, c.in) + local);
 }
 /** Inverso de fuenteEn: a qué segundo del clip corresponde el segundo `fuente` del bruto. */
 export function localDeFuente(c, fuente) {
+  if (c?.congelado) return 0;
   if (esConstante(c)) return (fuente - c.in) / factorConstante(c);
   const m = mapaVelocidad(c);
-  if (!m) return fuente - c.in;
+  if (!m) return fuente - (c.in ?? 0);
   return tiempoDeMapa(m, fuente) - tiempoDeMapa(m, c.in);
 }
 /** Velocidad (×) a `local` segundos del principio del clip. */
@@ -1323,4 +1352,47 @@ export function textosSiguen(antes, despues, pistas, { fps = 30, excluir = new S
     }
     return y;
   });
+}
+
+// ── Congelar fotograma ───────────────────────────────────────────────
+/**
+ * «Congelar aquí»: parte el clip de vídeo `id` en el segundo `t` del montaje (al fotograma) y mete
+ * un fotograma congelado de `dur` s; lo de después (en todas las pistas: el resto del clip, su
+ * audio, los textos y los gráficos que empiezan a partir de ahí) se retrasa `dur`. Lo que pasa por
+ * encima del corte en otras pistas (música, un subtítulo largo) se queda como está. El congelado
+ * lleva el encuadre de ese instante ya fijo (sin keyframes ni velocidad) y nada de audio.
+ * Devuelve { proyecto, id } (id del congelado) o null si no se puede.
+ */
+export function congelarEn(p, id, t0, dur) {
+  const fps = p.fps || 30;
+  const c0 = p.clips.find((c) => c.id === id);
+  if (!c0) return null;
+  const t = aFotograma(t0, fps);
+  const N = Math.max(1, Math.round(dur * fps)) / fps;
+  if (t < c0.start - 1e-6 || t >= fin(c0) - 0.5 / fps) return null;
+  const c = normalizarVelocidad(c0);
+  const local = Math.max(0, t - c.start);
+  const fuente = fuenteEn(c, Math.floor(local * fps + 1e-4) / fps);
+  const enc = encuadreEn(c, local);
+  // El congelado: el fotograma que se ve en `t`, con el encuadre de ese instante fijo.
+  const { claves: _k, velocidad: _v, transicion: _tr, enlace: _e, seguirCara: _s, origen: _o, ...base } = c;
+  const congelado = { ...base, id: nuevoId('c'), start: t, dur: N, in: fuente, congelado: true };
+  for (const k of ['escala', 'x', 'y', 'giro', 'recorte', 'esquinas']) if (enc[k] !== undefined) congelado[k] = enc[k];
+  // Los textos que siguen el zoom de la escena se quedan donde estaban en ese instante.
+  if (['escala', 'x', 'y'].some((k) => c.claves?.[k]?.length)) congelado.escenaFinal = encuadreFinal(c);
+  // Los enlazados (su audio) se parten también en `t`.
+  const juntos = enlazados(p.clips, new Set([id]));
+  const clips = [];
+  for (const x of p.clips) {
+    const r = juntos.has(x.id) && x.start < t - 1e-6 && fin(x) > t + 1e-6 ? partir(x, t) : null;
+    if (r) clips.push(...r);
+    else clips.push(x);
+  }
+  // Lo que empieza en `t` o después, `dur` más tarde.
+  const movidos = clips.map((x) => (x.start >= t - 1e-6 ? { ...x, start: aFotograma(x.start + N, fps) } : x));
+  // Las mitades de después de un vídeo y su audio, con un enlace nuevo entre ellas.
+  const porEnlace = new Map();
+  for (const x of movidos) if (x.enlace && x.start >= t + N - 1e-6 && movidos.some((o) => o.enlace === x.enlace && o.start < t - 1e-6) && !porEnlace.has(x.enlace)) porEnlace.set(x.enlace, nuevoId('e'));
+  const res = movidos.map((x) => (x.enlace && porEnlace.has(x.enlace) && x.start >= t + N - 1e-6 ? { ...x, enlace: porEnlace.get(x.enlace) } : x));
+  return { proyecto: { ...p, clips: repararEnlaces([...res, congelado]) }, id: congelado.id };
 }

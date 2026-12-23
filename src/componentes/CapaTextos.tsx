@@ -1,3 +1,4 @@
+import { CromosVentana } from './VentanaFlotante';
 import { GraficoEnPantalla } from './Graficos';
 import { efectoPersona } from './Efectos';
 import { esRotuloDocumental } from './Documental';
@@ -7,7 +8,8 @@ import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
 import { Bloque, FiltrosMovimiento, PalabraSuelta } from './Bloques';
-import { cssTexto, libre } from '../../shared/transformar.mjs';
+import { capaTexto } from '../../shared/animar-texto.mjs';
+import { pivoteTexto } from './Graficos';
 import { conLadoForzado } from '../../shared/detras.mjs';
 
 const cargadas = new Set<string>();
@@ -120,7 +122,8 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   const est = proyecto.estilos;
   useFuentes([est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[]);
   const escala = ancho / 1080;
-  const alto = (ancho * FORMATOS[proyecto.formato].h) / FORMATOS[proyecto.formato].w;
+  const { w: W, h: H } = FORMATOS[proyecto.formato];
+  const alto = (ancho * H) / W;
   // Los gráficos van siempre con los subtítulos (aunque estén en la pista de títulos): así se
   // exportan, que la capa fotografiada es la de subtítulos.
   const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!solo || solo === 'subtitulos' || p.papel === 'titulo'));
@@ -187,24 +190,31 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   return (
     <div className="capa-textos">
       <FiltrosMovimiento />
+      {/* Barra y sombra de las ventanas flotantes (debajo de los textos; fuera de la capa del
+          negativo y de la de delante de la persona). */}
+      {solo !== 'titulos' && parte !== 'negativo' && capa !== 'delante' && <CromosVentana p={proyecto} t={t} ancho={ancho} />}
       {pistas.map((p) => {
         const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && (x.texto || x.grafico));
         if (!c) return null;
-        const el = cuerpo(p, c);
-        if (!el) return null;
-        // Transformación libre (giro, estirado, perspectiva, recorte) sobre el recuadro guardado del
-        // texto: la misma matriz en el visor y en la captura de la exportación.
+        // Sitio, escala, giro, opacidad (con sus keyframes en este instante), transformación libre
+        // sobre el recuadro guardado del texto y zoom de la escena: la misma cuenta en el visor y en la
+        // captura de la exportación.
         // Los rótulos documentales giran y escalan ellos mismos (sobre lo pintado): aquí solo el sitio.
-        const css = libre(c) && c.cajaTexto && !esRotuloDocumental(c.grafico) ? cssTexto(c, FORMATOS[proyecto.formato].w, FORMATOS[proyecto.formato].h, ancho / FORMATOS[proyecto.formato].w) : null;
+        const capaClip = capaTexto(proyecto, c, t, { W, H, k: ancho / W, pivote: pivoteTexto(proyecto, c), porSuCuenta: esRotuloDocumental(c.grafico) });
+        const el = cuerpo(p, capaClip.v as Clip);
+        if (!el) return null;
         return (
           <div
             key={p.id}
             data-clip={c.id}
-            style={
-              css
-                ? { position: 'absolute', inset: 0, transformOrigin: '0 0', transform: css.transform, clipPath: css.clip || undefined }
-                : { position: 'absolute', inset: 0, transform: c.x || c.y ? `translate(${(c.x ?? 0) * ancho}px, ${(c.y ?? 0) * alto}px)` : undefined }
-            }
+            style={{
+              position: 'absolute',
+              inset: 0,
+              transformOrigin: capaClip.origen,
+              transform: capaClip.transform || undefined,
+              clipPath: capaClip.clip || undefined,
+              opacity: capaClip.opacidad < 1 ? capaClip.opacidad : undefined,
+            }}
           >
             {el}
           </div>

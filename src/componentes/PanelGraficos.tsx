@@ -10,6 +10,11 @@ import { acentoObjeto } from './Objetos';
 import { EfectosGraficos } from './ElegirMedios';
 import { SelectorColor } from './SelectorColor';
 import { MuestraTarjeta } from './TarjetaFlotante';
+import { EditorMarcador, MuestraMarcador } from './Marcador';
+import { EditorLlamada, MuestraLlamada } from './GloboLlamada';
+import { MuestraVentana, ponerVentanaAqui } from './VentanaFlotante';
+import { MuestraDesenfoque, ponerDesenfoqueAqui } from './EditorDesenfoque';
+import { useBucle } from './CamposGrafico';
 import { EditorTarjeta } from './EditorTarjeta';
 import { DATOS_TARJETA } from '../../shared/tarjeta.mjs';
 import { AjustesDocumental } from './AjustesDocumental';
@@ -123,6 +128,54 @@ function Tarjetas() {
   );
 }
 
+/** Gráficos del vlog con estilo Mejuto (grafito y acento naranja) y efectos de clip. */
+const MEJUTO: { id: string; nombre: string; ayuda: string; vuelta: number; quieto: number }[] = [
+  { id: 'marcador', nombre: 'Marcador de la semana', ayuda: 'Etiqueta, valor que sube, objetivo y barra', vuelta: 3.6, quieto: 2 },
+  { id: 'llamada', nombre: 'Globo de llamada', ayuda: 'Llamando…, el tiempo y el estado final', vuelta: 3.9, quieto: 2.6 },
+  { id: 'ventana', nombre: 'Ventana flotante', ayuda: 'El clip dentro de una ventana de navegador', vuelta: 3.4, quieto: 1.5 },
+  { id: 'desenfoque', nombre: 'Desenfocar una zona', ayuda: 'Tapa datos de clientes en una pantalla', vuelta: 3, quieto: 1.5 },
+];
+
+function Mejuto() {
+  const [encima, setEncima] = useState<string | null>(null);
+  const [aviso, setAviso] = useState('');
+  return (
+    <>
+      <h4>Marcadores y ventanas</h4>
+      <p className="ayuda">Para el vlog: el marcador y el globo se ponen en el cabezal; la ventana y el desenfoque, en el clip de vídeo elegido (o el que hay bajo el cabezal). Todo se cambia luego en el Inspector.</p>
+      <div className="rejilla-efectos">
+        {MEJUTO.map((x) => (
+          <button
+            key={x.id}
+            className="tarjeta-efecto"
+            title={`Poner «${x.nombre}»`}
+            onPointerEnter={() => setEncima(x.id)}
+            onPointerLeave={() => setEncima((e) => (e === x.id ? null : e))}
+            onClick={() => {
+              setAviso('');
+              if (x.id === 'marcador' || x.id === 'llamada') anadirGrafico(x.id as TipoGrafico);
+              else if (!(x.id === 'ventana' ? ponerVentanaAqui() : ponerDesenfoqueAqui())) setAviso('Elige un clip de vídeo o pon el cabezal encima de uno.');
+            }}
+          >
+            <MuestraMejuto id={x.id} activa={encima === x.id} vuelta={x.vuelta} quieto={x.quieto} />
+            <b>{x.nombre}</b>
+            <span>{x.ayuda}</span>
+          </button>
+        ))}
+      </div>
+      {aviso && <p className="ayuda">{aviso}</p>}
+    </>
+  );
+}
+
+function MuestraMejuto({ id, activa, vuelta, quieto }: { id: string; activa: boolean; vuelta: number; quieto: number }) {
+  const t = useBucle(activa, quieto, vuelta);
+  if (id === 'marcador') return <MuestraMarcador t={t} lado={132} />;
+  if (id === 'llamada') return <MuestraLlamada t={t} lado={132} />;
+  if (id === 'ventana') return <MuestraVentana t={t} lado={132} />;
+  return <MuestraDesenfoque t={t} lado={132} />;
+}
+
 export function PanelGraficos() {
   const [unicolor, setUnicolor] = useState<'' | 'si' | 'neg'>('');
   const ia = useIa();
@@ -143,6 +196,7 @@ export function PanelGraficos() {
       </button>
       {aviso && <p className="ayuda">{aviso}</p>}
       <Tarjetas />
+      <Mejuto />
       <EfectosGraficos />
       <h4>Emojis</h4>
       <p className="ayuda">Pulsa uno para ponerlo en el cabezal. Luego lo editas en la pestaña Texto y lo arrastras en el visor.</p>
@@ -203,6 +257,8 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
   // Vlog documental: letra, color, sitio y animación de cada parte en sus propios ajustes.
   const documental = g.tipo in AJUSTES_DOCUMENTAL;
   const pantallaEntera = ['flashcorte', 'velonegro', 'bandas', 'siluetanegro', 'siluetaparpadeo'].includes(g.tipo);
+  // Con su propio editor de letra, color y sitio (Marcador.tsx, GloboLlamada.tsx).
+  const propio = g.tipo === 'marcador' || g.tipo === 'llamada';
   const esObjeto = !!def.objeto;
   const conFondo = g.tipo === 'grafica' || g.tipo === 'comentario' || esObjeto;
   const conAcento = g.tipo === 'grafica' || g.tipo === 'titular' || g.tipo === 'etiqueta' || esObjeto;
@@ -227,6 +283,8 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
       ))}
 
       {g.tipo === 'tarjetaflotante' && <EditorTarjeta c={c} editar={editar} />}
+      {g.tipo === 'marcador' && <EditorMarcador c={c} editar={editar} />}
+      {g.tipo === 'llamada' && <EditorLlamada c={c} editar={editar} />}
       {g.tipo === 'emoji' && (
         <div className="segmentado">
           {(['', 'si', 'neg'] as const).map((u) => (
@@ -237,7 +295,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         </div>
       )}
       {documental && <AjustesDocumental c={c} />}
-      {!sinSitio && !documental && g.tipo !== 'tarjetaflotante' && (<>
+      {!sinSitio && !documental && !propio && g.tipo !== 'tarjetaflotante' && (<>
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
         <option value="">La suya</option>
@@ -280,7 +338,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         <input type="range" min={sinSitio ? 0.1 : 0.5} max={Math.max(10, Math.ceil(c.dur))} step={0.05} value={c.dur} onChange={(e) => moverClip({ dur: Number(e.target.value) })} />
         <span className="valor">{c.dur.toFixed(2)} s</span>
       </label>
-      {!sinSitio && !pantallaEntera && (<>
+      {!sinSitio && !pantallaEntera && !propio && (<>
       <label className="campo">
         <span>Tamaño</span>
         <input type="range" min={0.3} max={2.5} step={0.05} value={g.escala ?? 1} onChange={(e) => editar({ escala: Number(e.target.value) })} />

@@ -8,6 +8,7 @@ import { COLORES_TARJETA, DATOS_TARJETA, ENTRADAS_TARJETA, ICONOS_TARJETA, SALID
 import { RECOMENDADAS, useFuentesMac } from './EditorBloque';
 import { SelectorColor } from './SelectorColor';
 import { FORMAS_ICONO, IconoTarjeta } from './TarjetaFlotante';
+import { CURVAS_CONTADOR, NOMBRE_CURVA } from '../../shared/contador.mjs';
 import './tarjeta.css';
 
 type Linea = { texto: string; icono: string; t: number; tiempos?: number[] };
@@ -199,6 +200,28 @@ export function EditorTarjeta({ c, editar }: Props) {
       <Casilla d={d} poner={ponerDatos} k="palabra" etq="Palabra a palabra" ayuda="Cada palabra entra desenfocada y se asienta; si no, la línea entera de golpe" />
       {d.palabra !== 'no' && <Desl d={d} poner={ponerDatos} etq="Ritmo" k="ritmo" min={0.04} max={0.6} paso={0.01} fmt={(v) => `${v.toFixed(2)} s`} ayuda="Segundos entre palabra y palabra (si no llevan sus tiempos)" />}
       <Casilla d={d} poner={ponerDatos} k="crece" etq="Crece con cada línea" ayuda="La tarjeta se alarga al llegar cada línea; si no, guarda el sitio de todas desde el principio" />
+
+      <h4 className="seccion-editor">Cifras que cuentan</h4>
+      <label className="casilla" title="Las cifras de las líneas (30, 1.250, 12,5…) cuentan desde «Desde» cuando entra su palabra">
+        <input type="checkbox" checked={d.cuenta === 'si'} onChange={(e) => ponerDatos({ cuenta: e.target.checked ? 'si' : 'no' })} /> Las cifras cuentan
+      </label>
+      {d.cuenta === 'si' && (
+        <>
+          <label className="campo" title="Desde qué número empieza a contar cada cifra">
+            <span>Desde</span>
+            <input type="number" step={1} value={d.cuentaDesde ?? '0'} onChange={(e) => ponerDatos({ cuentaDesde: e.target.value })} />
+          </label>
+          <Desl d={d} poner={ponerDatos} etq="Dura" k="cuentaDur" min={0.1} max={4} paso={0.05} fmt={(v) => `${v.toFixed(2)} s`} ayuda="Cuánto tarda en llegar a la cifra" />
+          <span className="etiqueta-mini">Curva</span>
+          <div className="segmentado">
+            {CURVAS_CONTADOR.map((x) => (
+              <button key={x} className={(d.cuentaCurva || 'suave') === x ? 'activo' : ''} onClick={() => ponerDatos({ cuentaCurva: x })}>
+                {NOMBRE_CURVA[x as keyof typeof NOMBRE_CURVA]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>

@@ -204,6 +204,35 @@ export const AJUSTES_DOCUMENTAL = {
   ],
 };
 
+// Fundido al salir para todos los rótulos (0 = sale como siempre). El episodio ya tiene el suyo.
+export const ROTULOS_CON_FUNDIDO = ['subarriba', 'numerogrande', 'dia', 'lugar', 'puntos', 'featuring', 'maquina', 'oficina', 'cabeza', 'terminal'];
+for (const t of ROTULOS_CON_FUNDIDO)
+  if (AJUSTES_DOCUMENTAL[t] && !AJUSTES_DOCUMENTAL[t].some((a) => a.k === 'fundidoFinal'))
+    AJUSTES_DOCUMENTAL[t].push({ k: 'fundidoFinal', n: 'Fundido al salir', t: 'num', d: 0, min: 0, max: 3, paso: 0.05, u: 's', grupo: 'Animación' });
+
+// Número grande que cuenta de A a su número (0 = no; como las cifras de la tarjeta flotante).
+AJUSTES_DOCUMENTAL.numerogrande.push(
+  { k: 'cuenta', n: 'El número cuenta', t: 'sel', d: 'no', ops: [['no', 'No'], ['si', 'Sí']], grupo: 'Cuenta' },
+  { k: 'cuentaDesde', n: 'Cuenta desde', t: 'num', d: 0, min: -100000, max: 100000, paso: 1, grupo: 'Cuenta' },
+  { k: 'cuentaDur', n: 'Dura la cuenta', t: 'num', d: 0.9, min: 0.05, max: 5, paso: 0.05, u: 's', grupo: 'Cuenta' },
+);
+
+/** El gráfico con su número contando en el segundo `local` (el mismo objeto si no cuenta). */
+export function conCuenta(g, local, textoContando) {
+  if (g?.tipo !== 'numerogrande' || ajusteDe(g, 'cuenta') !== 'si') return g;
+  const numero = textoContando(g.datos?.numero || '', local, { t0: 0, desde: Number(ajusteDe(g, 'cuentaDesde')) || 0, dur: Number(ajusteDe(g, 'cuentaDur')) || 0.9, curva: 'rapida' });
+  return { ...g, datos: { ...g.datos, numero } };
+}
+
+/** Opacidad del fundido al salir de un rótulo en el segundo `local` de un clip de `dur` s (1 = nada). */
+export function fundidoFinal(g, local, dur) {
+  if (!ROTULOS_CON_FUNDIDO.includes(g?.tipo)) return 1;
+  const f = Number(ajusteDe(g, 'fundidoFinal')) || 0;
+  if (!(f > 0)) return 1;
+  const u = Math.max(0, Math.min(1, (dur - local) / f));
+  return u * u * (3 - 2 * u);
+}
+
 /** El ajuste `k` de un gráfico: lo guardado o su valor de siempre. */
 export function ajusteDe(g, k) {
   const a = (AJUSTES_DOCUMENTAL[g?.tipo] || []).find((x) => x.k === k);

@@ -120,8 +120,21 @@ export function libre(c) {
     hayRecorte(c) ||
     hayEsquinas(c) ||
     !!c.claves?.recorte?.length ||
-    !!c.claves?.esquinas?.length
+    !!c.claves?.esquinas?.length ||
+    radioDe(c) > 0
   );
+}
+
+/** Radio de las esquinas de un vídeo o imagen (px del lienzo a 1080 en el lado corto; 0 = rectas). */
+export const radioDe = (c) => Math.max(0, Number(c?.radio) || 0);
+
+/**
+ * Radios de las esquinas en px del contenido ya colocado, con la escala de referencia del clip
+ * (la de su primer fotograma): con un zoom animado, las esquinas crecen con el clip (igual que la
+ * máscara fija de la exportación). `p` = parámetros de la matriz con esa escala.
+ */
+export function radioEnLienzo(c, W, H) {
+  return (radioDe(c) * Math.min(W, H)) / 1080;
 }
 
 /** Lo que vuelve a dejar el clip sin transformación libre (y sin zoom ni posición). */
@@ -190,7 +203,35 @@ export function matrizGiro(c) {
  * girar, a tamaño de cubrir el lienzo) y va arriba a la izquierda del lienzo; `k` = píxeles de la
  * vista previa por píxel del proyecto.
  */
-export function cssMedio(m, c, W, H, k) {
+export function cssMedio(m, c, W, H, k, ref = c) {
+  const { M, ew, eh, lado } = matrizElementoMedio(m, c, W, H, k);
+  const G = matrizGiro(c);
+  let clip = '';
+  const radio = radioEnLienzo(c, W, H);
+  if (hayRecorte(c) || radio > 0) {
+    const Gi = invertir(G);
+    const { u0, u1, v0, v1 } = rectVisible(c);
+    const a = aplicar(Gi, u0, v0);
+    const b = aplicar(Gi, u1, v1);
+    const [l, rr, t, bb] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+    let redondo = '';
+    if (radio > 0) {
+      // Radio en px del elemento: el elemento mide el bruto a tamaño de cubrir (× k) y el clip lo
+      // escala sx, sy (los de su primer fotograma); girado 90°, los ejes del elemento se cruzan.
+      const e = (ref?.escala ?? 1) || 1;
+      const sx = Math.abs(e * (ref?.escalaX ?? 1)) || 1;
+      const sy = Math.abs(e * (ref?.escalaY ?? 1)) || 1;
+      const rx = (radio * k) / (lado ? sy : sx);
+      const ry = (radio * k) / (lado ? sx : sy);
+      redondo = ` round ${+rx.toFixed(3)}px / ${+ry.toFixed(3)}px`;
+    }
+    clip = `inset(${pct(t)} ${pct(1 - rr)} ${pct(1 - bb)} ${pct(l)}${redondo})`;
+  }
+  return { ancho: ew, alto: eh, transform: cssMatrix3d(M), clip };
+}
+
+/** Matriz del elemento <video>/<img> (px del elemento → px de la vista previa) y su tamaño. */
+export function matrizElementoMedio(m, c, W, H, k) {
   const p = parametrosMedio(m, c, W, H);
   const r = (((c?.rot ?? 0) % 360) + 360) % 360;
   const lado = r === 90 || r === 270;
@@ -198,16 +239,7 @@ export function cssMedio(m, c, W, H, k) {
   const eh = (lado ? p.bw : p.bh) * k;
   const G = matrizGiro(c);
   const M = encadenar(escalado(k, k), matrizLibre(p), G, escalado(1 / ew, 1 / eh));
-  let clip = '';
-  if (hayRecorte(c)) {
-    const Gi = invertir(G);
-    const { u0, u1, v0, v1 } = rectVisible(c);
-    const a = aplicar(Gi, u0, v0);
-    const b = aplicar(Gi, u1, v1);
-    const [l, rr, t, bb] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
-    clip = `inset(${pct(t)} ${pct(1 - rr)} ${pct(1 - bb)} ${pct(l)})`;
-  }
-  return { ancho: ew, alto: eh, transform: cssMatrix3d(M), clip };
+  return { M, ew, eh, lado };
 }
 const pct = (x) => `${+(Math.max(0, x) * 100).toFixed(4)}%`;
 

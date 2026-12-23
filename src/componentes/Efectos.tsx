@@ -103,11 +103,14 @@ function Destello({ c, local }: Props) {
   const p = lim(local / c.dur);
   const a = Math.pow(Math.sin(Math.PI * p), 1.4) * 0.78;
   const col = g.acento || '#FF8A3D';
+  // Hacia dónde cruza la luz: a la derecha (la de siempre) o a la izquierda (la misma, en espejo).
+  const izquierda = g.datos?.direccion === 'izquierda';
   return (
     <div
       className="efecto-lleno"
       style={{
         opacity: a,
+        transform: izquierda ? 'scaleX(-1)' : undefined,
         background: `radial-gradient(55% 40% at ${-25 + 150 * p}% ${22 + 30 * p}%, ${col}dd, ${col}55 45%, transparent 72%), radial-gradient(45% 32% at ${115 - 95 * p}% ${80 - 25 * p}%, #ff3d7fa0, transparent 70%), linear-gradient(${100 + 40 * p}deg, transparent 30%, #fff3d633 50%, transparent 70%)`,
       }}
     />

@@ -2,8 +2,16 @@
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
 import { useEffect, useRef } from 'react';
 import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave } from '../../shared/modelo.mjs';
+import { encuadreTexto, escalaDeCapa, matrizEscena } from '../../shared/animar-texto.mjs';
 import { ajustar, almacen, palabrasSel, cambiarSinPaso, marcarPaso, reloj } from '../estado';
 import type { Clip } from '../tipos';
+
+/** Cuánto agranda la escena que sigue un texto (1 = nada): un arrastre de N px en pantalla son N / k suyos. */
+const escalaEscena = (c: Clip, t: number) => {
+  const p = almacen.get().proyecto;
+  const { w, h } = FORMATOS[p.formato];
+  return (matrizEscena(p, c, t, w, h)?.[0] as number) || 1;
+};
 
 /** Clip visual (vídeo o imagen) que se ve arriba del todo en t. */
 function visualArriba(t: number, preferidos: string[]) {
@@ -114,12 +122,14 @@ export function MoverEnVisor() {
             const r = caja.current!.getBoundingClientRect();
             const orig = Object.fromEntries(sel.idx.map((i) => [i, c0.desplazaPalabras?.[i] ?? { x: 0, y: 0 }]));
             let movido = false;
+            // Las palabras van dentro de la capa del clip: su escala (y la de la escena) también cuenta.
+            const k = escalaEscena(c0, t) * (escalaDeCapa(e.proyecto, c0, encuadreTexto(c0, t - c0.start)) || 1);
             try {
               (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
             } catch {}
             const mover = (m: PointerEvent) => {
-              const dx = (m.clientX - ev.clientX) / r.width;
-              const dy = (m.clientY - ev.clientY) / r.height;
+              const dx = (m.clientX - ev.clientX) / r.width / k;
+              const dy = (m.clientY - ev.clientY) / r.height / k;
               if (!movido && Math.hypot(dx * r.width, dy * r.height) < 3) return;
               if (!movido) marcarPaso();
               movido = true;
@@ -157,13 +167,14 @@ export function MoverEnVisor() {
         const ahora = animado ? encuadreEn(c0, t - c0.start) : c0;
         const x0 = ahora.x ?? 0;
         const y0 = ahora.y ?? 0;
+        const k = escalaEscena(c0, t);
         let movido = false;
         try {
             (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
           } catch {}
         const mover = (m: PointerEvent) => {
-          const dx = (m.clientX - ev.clientX) / r.width;
-          const dy = (m.clientY - ev.clientY) / r.height;
+          const dx = (m.clientX - ev.clientX) / r.width / k;
+          const dy = (m.clientY - ev.clientY) / r.height / k;
           if (!movido && Math.hypot(dx * r.width, dy * r.height) < 3) return;
           if (!movido) marcarPaso();
           movido = true;
