@@ -39,8 +39,12 @@ export function ponerDetras(p, c, detras) {
   if (c.grafico && EFECTOS_PERSONA.includes(c.grafico.tipo)) {
     if (detras) r.detras = true;
     else delete r.detras;
-  } else if (detras === detrasPorDefecto(p, c)) delete r.detras;
-  else r.detras = detras;
+  } else {
+    // Líneas de un bloque puestas a mano al otro lado: la casilla es para el texto entero, así que manda ella.
+    const alReves = (c.diseno?.lineas || []).some((l) => l.delante !== undefined && l.delante === detras);
+    if (detras === detrasPorDefecto(p, c) && !alReves) delete r.detras;
+    else r.detras = detras;
+  }
   return r;
 }
 

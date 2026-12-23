@@ -220,10 +220,11 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       if (!cv) return;
       const p = almacen.get().proyecto;
       const t = reloj.get().t;
-      const sub = p.pistas.find((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta);
+      // Todas las pistas de subtítulos que se ven, no solo la primera (la intro puede llevar varias).
+      const subs = new Set(p.pistas.filter((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta).map((x) => x.id));
       // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
       // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
-      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && x.detras !== false && ((sub && x.pista === sub.id && detrasDeLaPersona(p, x)) || (efectoPersona(x.grafico) && !p.pistas.find((q) => q.id === x.pista)?.oculta) || detrasAMano(p, x)));
+      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && x.detras !== false && ((subs.has(x.pista) && detrasDeLaPersona(p, x)) || (efectoPersona(x.grafico) && !p.pistas.find((q) => q.id === x.pista)?.oculta) || detrasAMano(p, x)));
       const c0 = hayTexto ? clipArriba(p, t) : null;
       // Con keyframes, el encuadre de este instante.
       const mov = c0 ? movimientoDe(p, c0, t) : null;

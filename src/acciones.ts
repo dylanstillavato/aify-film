@@ -2087,7 +2087,7 @@ function textosSeleccionados(p: Proyecto) {
 export function detrasSeleccion(): boolean | null {
   const p = proy();
   const cs = textosSeleccionados(p);
-  return cs.length ? cs.every((c) => c.detras === true || (c.detras === undefined && detrasEfectivo(p, c) && !c.grafico)) : null;
+  return cs.length ? cs.every((c) => c.detras === true || (c.detras === undefined && detrasEfectivo(p, c) && !c.grafico && !(c.diseno?.lineas || []).some((l) => l.delante))) : null;
 }
 /**
  * «Detrás de la persona» en los textos y gráficos seleccionados (un paso de deshacer). Sin valor,

@@ -496,11 +496,11 @@ function conVentana(proyecto, c) {
 const efectoPersona = (c) => c.grafico && ['muro', 'orbita', 'cabeza'].includes(c.grafico.tipo);
 
 async function siluetasExport(proyecto) {
-  const pista = proyecto.pistas.find((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta);
+  const pistasSub = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta).map((t) => t.id));
   // Como en la vista previa: solo los bloques con alguna parte detrás de la persona.
   const detras = (c) => !!(c.estilo ?? proyecto.estilos.subtitulo).detras && c.texto && c.diseno && c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
   const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
-  const subs = proyecto.clips.filter((c) => c.detras !== false && ((pista && c.pista === pista.id && detras(c)) || (efectoPersona(c) && !ocultas.has(c.pista)) || detrasAMano(proyecto, c)));
+  const subs = proyecto.clips.filter((c) => c.detras !== false && ((pistasSub.has(c.pista) && detras(c)) || (efectoPersona(c) && !ocultas.has(c.pista)) || detrasAMano(proyecto, c)));
   const tramos = tramosArriba(proyecto, rangosDe(subs));
   const siluetas = {};
   for (const tr of tramos) {
