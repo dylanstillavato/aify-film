@@ -44,7 +44,14 @@ export function Inspector() {
   const proyecto = useEstado((e) => e.proyecto);
   const seleccion = useEstado((e) => e.seleccion);
   const clips = proyecto.clips.filter((c) => seleccion.includes(c.id));
-  const clip: Clip | undefined = clips[0];
+  // Un vídeo se elige con su audio: se enseñan los ajustes del que se ha pulsado (el primero de la
+  // selección), no los del que esté antes en el proyecto. Con los dos, arriba se cambia de uno a otro.
+  const tipoDe = (c: Clip) => proyecto.pistas.find((t) => t.id === c.pista)?.tipo;
+  const [ver, setVer] = useState<{ de: string[]; tipo: 'video' | 'audio' } | null>(null);
+  const pulsado = clips.find((c) => c.id === seleccion[0]) ?? clips[0];
+  const elegido = ver && ver.de === seleccion ? clips.find((c) => tipoDe(c) === ver.tipo) : undefined;
+  const clip: Clip | undefined = elegido ?? pulsado;
+  const ambos = (['video', 'audio'] as const).every((k) => clips.some((c) => tipoDe(c) === k));
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
@@ -102,6 +109,15 @@ export function Inspector() {
         <span className="tenue">{pista.nombre}</span>
       </div>
       <div className="inspector-cuerpo">
+        {ambos && (
+          <div className="segmentado">
+            {(['video', 'audio'] as const).map((k) => (
+              <button key={k} className={pista.tipo === k ? 'activo' : ''} onClick={() => setVer({ de: seleccion, tipo: k })}>
+                {k === 'video' ? 'Vídeo' : 'Audio'}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="dato">
           <b>{medio.nombre}</b>
         </div>
