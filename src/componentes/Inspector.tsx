@@ -11,6 +11,7 @@ import { CasillaDetras } from './CasillaDetras';
 import { alternarClaveTexto, cambiarPropiedadTexto, CasillaEscena, CasillaProfundidad, claveTexto, curvaClaveTexto, quitarClavesTexto, textoEnCabezal } from './AnimarTexto';
 import { tipoTransformable } from './CajaTransformar';
 import { EditorFundido } from './EditorFundido';
+import { EditorMovimiento } from './EntradasClip';
 import { lookEnDirecto } from '../lutVivo';
 import { EditorEstilo } from './PanelPlantilla';
 import { PasarATerminal } from './AjustesDocumental';
@@ -130,6 +131,7 @@ export function Inspector() {
             <PanelTransformar clip={clip} ids={seleccion} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && !clip.congelado && <Velocidad clip={clip} video />}
+            <EditorMovimiento clip={clip} />
             <EditorFundido clip={clip} />
             <Congelar clip={clip} fps={proyecto.fps} />
             <EditorVentana clip={clip} />
@@ -235,6 +237,7 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
         </>)}
         {tipoTransformable(almacen.get().proyecto, clip) === 'texto' && (
           <>
+            <EditorMovimiento clip={clip} />
             <h4 className="seccion-editor">Movimiento</h4>
             <Encuadre clip={clip} texto />
           </>

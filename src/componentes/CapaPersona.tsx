@@ -3,7 +3,8 @@
 import { detrasAMano } from '../../shared/detras.mjs';
 import { efectoPersona, intensidadFlash } from './Efectos';
 import { useEffect, useRef } from 'react';
-import { fin, encuadreEn, colorNeutro } from '../../shared/modelo.mjs';
+import { fin, encuadreEn, colorNeutro, FORMATOS } from '../../shared/modelo.mjs';
+import { movido } from '../movimientoVisor';
 import { EFECTOS_SILUETA, estiloSilueta, mascaraSiluetaPorDefecto, siluetaClipEn, umbralBordeSilueta } from '../../shared/documental.mjs';
 import { almacen, reloj } from '../estado';
 import { fuenteVisible } from '../lutVivo';
@@ -96,7 +97,13 @@ function mascara(s: Silueta, i: number, hueco = 0) {
  * colocación que el visor (cubrir, giro, espejo, escala, posición, giro libre y estirado). La
  * perspectiva no se puede dibujar en un canvas 2D: aquí se ignora. Con recorte, recorta.
  */
-function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, vw: number, vh: number) {
+function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip & { _mov?: { M: number[]; W: number } }, vw: number, vh: number) {
+  if (c._mov) {
+    // Entrada, salida o zoom de la escena del clip (px del proyecto → px de este lienzo).
+    const k = W / c._mov.W;
+    const E = encadenar(escalado(k, k), c._mov.M, escalado(1 / k, 1 / k));
+    g.transform(E[0], E[3], E[1], E[4], E[2], E[5]);
+  }
   const m = { ancho: vw, alto: vh };
   const p = parametrosMedio(m, c, W, H);
   const r = ((((c.rot ?? 0) % 360) + 360) % 360);
@@ -117,6 +124,13 @@ function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip, vw:
     g.clip();
   }
   return { dw, dh };
+}
+
+/** Entrada, salida o zoom de la escena del clip en `t` (null si está quieto). */
+function movimientoDe(p: Proyecto, c: Clip, t: number) {
+  const { w, h } = FORMATOS[p.formato];
+  const m = movido(p, c, p.medios[c.medio], t - c.start, w, h);
+  return m ? { ...m, W: w } : null;
 }
 
 /** Aplica en `g` la colocación del clip (cubrir, giro, espejo, escala, posición) y llama a `dibujar(dw, dh)`. */
@@ -204,7 +218,8 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && x.detras !== false && ((sub && x.pista === sub.id && detrasDeLaPersona(p, x)) || (efectoPersona(x.grafico) && !p.pistas.find((q) => q.id === x.pista)?.oculta) || detrasAMano(p, x)));
       const c0 = hayTexto ? clipArriba(p, t) : null;
       // Con keyframes, el encuadre de este instante.
-      const c = c0 ? encuadreEn(c0, t - c0.start) : null;
+      const mov = c0 ? movimientoDe(p, c0, t) : null;
+      const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}) } : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? fuenteVisible(capas.current.get(c.pista)) : null;
       // Resolución de pantalla, como mucho 1,5x (es la capa que más cuesta pintar).
@@ -233,7 +248,7 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       }
       // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
       const tr = tratoDe(capas.current.get(c.pista));
-      const clave = `${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}`;
+      const clave = `${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}${mov ? JSON.stringify(mov) : ''}`;
       if (clave === ultimo) return;
       ultimo = clave;
       // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:
@@ -241,11 +256,15 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       gf.clearRect(0, 0, W, H);
       // Con el mismo color manual que el vídeo de debajo.
       // Y con el trato de la pista encima (B/N, viñeta…), como la envoltura del motor.
-      const filtro = unirFiltros(colorNeutro(c.color) ? '' : `url(#color-${c.id})`, tr.filtro);
+      const filtro = unirFiltros(colorNeutro(c.color) ? '' : `url(#color-${c.id})`, tr.filtro, mov && mov.blur > 0.05 ? `blur(${((mov.blur * W) / mov.W).toFixed(2)}px)` : '');
       gf.filter = filtro;
       g.filter = filtro;
-      conColocacion(gf, W, H, c, v.vw, v.vh, (dw, dh) => gf.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
-      pintarVineta(gf, W, H, tr.paradas);
+      // Mientras el clip entra o sale (borroso o transparente) no se pinta otra vez el fondo encima.
+      if (!mov || (mov.op > 0.999 && mov.blur <= 0.05)) {
+        conColocacion(gf, W, H, c, v.vw, v.vh, (dw, dh) => gf.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
+        pintarVineta(gf, W, H, tr.paradas);
+      }
+      cv.style.opacity = mov && mov.op < 0.999 ? String(mov.op) : '';
       g.clearRect(0, 0, W, H);
       pintarPersona(g, W, H, c, v.el, v.vw, v.vh, s, v.t);
       pintarVineta(g, W, H, tr.paradas);
@@ -332,7 +351,8 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
       const sil = enSil?.r ?? null;
       const conSil = !!sil && (sil.silueta || sil.fondo < 1);
       const c0 = a > 0.01 || conSil ? clipArriba(p, t) : null;
-      const c = c0 ? encuadreEn(c0, t - c0.start) : null;
+      const mov = c0 ? movimientoDe(p, c0, t) : null;
+      const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}) } : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? fuenteVisible(capas.current.get(c.pista)) : null;
       const g = cv.getContext('2d')!;

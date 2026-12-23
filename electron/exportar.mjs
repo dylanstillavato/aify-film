@@ -27,7 +27,8 @@ import { finFuente, mapaVelocidad, normalizarVelocidad, tiempoDeMapa, velocidadE
 import { proyectoCompuesto } from '../shared/compuestos.mjs';
 import { cfgVentana, coloresPuntos, esquinasVentana, estadoVentana, geqEsquinas, k1080, radiosContenido } from '../shared/ventana.mjs';
 import { desenfoqueTodo, rectSano, zonaAnimada, zonaEn, zonasDe } from '../shared/desenfoque.mjs';
-import { radioDe, radioEnLienzo } from '../shared/transformar.mjs';
+import { encadenar, radioDe, radioEnLienzo, traslacion } from '../shared/transformar.mjs';
+import { cortesQuietos, estadosMedio, filtrosMovimiento, margenDesenfoque, reducirAntes } from './movimiento.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 // Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
@@ -371,11 +372,14 @@ export function expresionSerie(vals, i, tol = 0.02) {
  * fuente) estira lo visible del bruto a todo el fotograma; después, como geometriaLibre, borde
  * transparente y `perspective` en sentido destino a las esquinas de cada fotograma. `desde` =
  * segundo del clip del primer fotograma que llega (en la máscara de la persona, el del tramo).
+ * `estados` = lo que mueve al clip en cada fotograma ya colocado (electron/movimiento.mjs) y `margen`
+ * = px de más alrededor del lienzo: sale un fotograma de W + 2·margen × H + 2·margen.
  */
-export function geometriaMuestreada(c, m, { W, H, fps, gris = false, desde = 0 }) {
+export function geometriaMuestreada(c, m, { W, H, fps, gris = false, desde = 0, estados = null, margen = 0 }) {
   const g = dimsGiradas(m, c);
   const pad = 2;
-  const nF = Math.max(1, Math.ceil(c.dur * fps - desde * fps - 1e-6) + 1);
+  const nF = estados ? estados.length + 1 : Math.max(1, Math.ceil(c.dur * fps - desde * fps - 1e-6) + 1);
+  const [W2, H2] = [W + 2 * margen, H + 2 * margen];
   const recorteAnimado = !!c.claves?.recorte?.length;
   // Sin recorte animado, el recorte (fijo) se hace con crop como siempre.
   const fijo = recorteAnimado ? { u0: 0, u1: 1, v0: 0, v1: 1 } : rectVisible(c);
@@ -396,7 +400,9 @@ export function geometriaMuestreada(c, m, { W, H, fps, gris = false, desde = 0 }
         fuente[2 * j + 1].push(v * g.alto);
       });
     }
-    const pts = puntosPerspectiva(matrizMedio(m, e, W, H), r, W, H, pad);
+    const M0 = matrizMedio(m, e, W, H);
+    const mov = estados?.[Math.min(k, estados.length - 1)].M;
+    const pts = puntosPerspectiva(estados ? encadenar(traslacion(margen, margen), mov, M0) : M0, r, W2, H2, pad);
     if (pts) algo = true;
     // Detrás del horizonte en este fotograma: fuera del lienzo (no se ve).
     (pts || [[-4 * W, -4 * H], [-4 * W + 2, -4 * H], [-4 * W, -4 * H + 2], [-4 * W + 2, -4 * H + 2]]).forEach(([x, y], j) => {
@@ -411,10 +417,16 @@ export function geometriaMuestreada(c, m, { W, H, fps, gris = false, desde = 0 }
     f.pop();
     f.push(`perspective=${fuente.map((v, j) => `${j % 2 ? 'y' : 'x'}${j >> 1}='${expresionSerie(v, i)}'`).join(':')}:sense=source:interpolation=cubic:eval=frame`);
   }
-  f.push(`scale=${W - 2 * pad}:${H - 2 * pad}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`);
-  const mk = gris ? null : mascaraEsquinas(c, m, recorteAnimado ? rectVisible(encuadreEn(c, 0)) : rFijo, { W, H, iw: W - 2 * pad, ih: H - 2 * pad });
+  if (estados) {
+    // Un logo pequeño: se reduce antes a lo más grande que llega a verse (perspective no filtra al encoger).
+    const lado = (a, b) => destino[2 * a].map((x, k) => Math.hypot(x - destino[2 * b][k], destino[2 * a + 1][k] - destino[2 * b + 1][k]));
+    const antes = reducirAntes([...lado(0, 1), ...lado(2, 3)], [...lado(0, 2), ...lado(1, 3)], W2 - 2 * pad, H2 - 2 * pad);
+    if (antes) f.push(antes);
+  }
+  f.push(`scale=${W2 - 2 * pad}:${H2 - 2 * pad}:flags=bicubic`, `format=${gris ? 'gray' : 'yuva444p'}`);
+  const mk = gris ? null : mascaraEsquinas(c, m, recorteAnimado ? rectVisible(encuadreEn(c, 0)) : rFijo, { W, H, iw: W2 - 2 * pad, ih: H2 - 2 * pad });
   if (mk) f.push(mk);
-  f.push(`pad=${W}:${H}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
+  f.push(`pad=${W2}:${H2}:${pad}:${pad}:color=${gris ? 'black' : 'black@0'}`);
   f.push(`perspective=${destino.map((v, j) => `${j % 2 ? 'y' : 'x'}${j >> 1}='${expresionSerie(v, i)}'`).join(':')}:sense=destination:interpolation=cubic:eval=frame`);
   return f;
 }
@@ -535,9 +547,10 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
       `scale=${m.ancho}:${m.alto}:flags=bicubic`,
       ...filtrosGiro(c),
     ].filter(Boolean).join(',');
-    if (libre(c)) {
-      // Transformación libre: la silueta pasa por la misma geometría que el vídeo.
-      const geo = geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})`, desde: local0 });
+    const estados = estadosMedio(proyecto, c, m, { W, H, fps, desdeF: Math.round(local0 * fps), N: nf });
+    if (libre(c) || estados) {
+      // Transformación libre, entrada o salida: la silueta pasa por la misma geometría que el vídeo.
+      const geo = estados ? geometriaMuestreada(c, m, { W, H, fps, gris: true, desde: local0, estados }) : geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})`, desde: local0 });
       if (!geo) {
         entradas.pop();
         hueco(d);
@@ -850,6 +863,8 @@ export function construirGrafo(proyecto, op = {}) {
       tf = hasta;
     };
     const par = (x) => Math.round(x / 2) * 2;
+    // Dependen del fotograma del clip: se montan enteros y se recortan después.
+    const enteroSiempre = (c) => esRampa(c) || tieneClaves(c);
     // Una pieza de la pista (un clip, o un lado de un fundido encadenado) en los fotogramas
     // [fIni, fFin) del montaje: devuelve su etiqueta, o null si no se ve nada.
     // Cada pieza con lo que va encima de su imagen: zonas desenfocadas y ventana flotante.
@@ -878,7 +893,7 @@ export function construirGrafo(proyecto, op = {}) {
       let finalF = N; // fotogramas que salen de la cadena del clip
       let salto = 0;
       if (corteF > 0 || N < entero) {
-        if (esRampa(c0) || tieneClaves(c0) || negro.length || congela) {
+        if (enteroSiempre(c0) || negro.length || congela) {
           tras = `,trim=start_frame=${corteF}:end_frame=${corteF + N},setpts=PTS-STARTPTS`;
           finalF = entero;
         } else {
@@ -895,15 +910,19 @@ export function construirGrafo(proyecto, op = {}) {
       // Cubrir el lienzo (como object-fit: cover), aplicar la escala del clip y colocarlo:
       // se recorta lo que sale del lienzo y se rellena lo que no cubre (más barato que superponer).
       const g = dimsGiradas(m, c); // girado 90°: ancho y alto intercambiados
-      if (libre(c)) {
+      // Entrada, salida, «se queda atrás» o zoom de la escena (electron/movimiento.mjs): desde el
+      // primer fotograma que sale de la cadena.
+      const estados = estadosMedio(proyecto, c0, m, { W, H, fps, desdeF: salto, N: finalF });
+      if (libre(c) || estados) {
         // Transformación libre: la misma matriz que la vista previa, con perspective.
-        const geo = geometriaLibre(c, m, { W, H, fps });
+        const margen = estados ? margenDesenfoque(estados) : 0;
+        const geo = estados ? geometriaMuestreada(c0, m, { W, H, fps, desde: salto / fps, estados, margen }) : geometriaLibre(c, m, { W, H, fps });
         if (!geo) {
           return null;
         }
         const { ref: i, pre, inicio } = entradaV(c);
         const [sc, bg] = [`lc${k++}`, `lb${k++}`];
-        const cadenaLibre = [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, 'format=yuva420p'].filter(Boolean);
+        const cadenaLibre = [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, ...(estados ? filtrosMovimiento(estados, { W, H, fps, margen, dirTmp: op.dirTmp }) : []), 'format=yuva420p'].filter(Boolean);
         const marca = cadenaLibre.findIndex((x) => typeof x === 'object');
         if (marca < 0) filtros.push(`[${i}]${cadenaLibre.join(',')}[${sc}]`);
         else {
@@ -1031,11 +1050,15 @@ export function construirGrafo(proyecto, op = {}) {
       const fFin = Math.min(fr(fin(c0)), fr(B));
       if (fFin - fIni <= 0) continue;
       hueco(fIni);
-      const et = c0.fundido ? encadenado(c0, fIni, fFin) : pieza(c0, fIni, fFin);
-      if (et) {
-        segs.push(et);
-        tf = fFin;
-      } else hueco(fFin);
+      // Un vídeo que solo se mueve al entrar o al salir, por partes: lo quieto, como siempre.
+      const partes = c0.fundido || enteroSiempre(c0) || c0._entraNegro || c0._saleNegro || c0._congela ? [[fIni, fFin]] : cortesQuietos(proyecto, c0, medio(c0), { W, H, fps, f0: fr(c0.start), fIni, fFin });
+      for (const [a, b] of partes) {
+        const et = c0.fundido ? encadenado(c0, a, b) : pieza(c0, a, b);
+        if (et) {
+          segs.push(et);
+          tf = b;
+        } else hueco(b);
+      }
     }
     hueco(fr(B));
     const tira = `t${k++}`;

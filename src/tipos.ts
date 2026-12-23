@@ -63,8 +63,9 @@ export interface Clip {
   esquinas?: Esquina[]; // perspectiva: desplazamiento de las 4 esquinas (arriba izq., arriba dcha., abajo dcha., abajo izq.) en fracciones del contenido
   cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
   opacidad?: number; // textos y gráficos: 0-1 (sin poner = 1); admite keyframes
-  seguirEscena?: boolean; // textos y gráficos: se mueve con el zoom animado del vídeo que tiene debajo (shared/animar-texto.mjs)
+  seguirEscena?: boolean; // textos, gráficos e imágenes o vídeos encima de otro: se mueve con el zoom animado del vídeo que tiene debajo (shared/animar-texto.mjs)
   profundidad?: { desenfoque?: number; encoge?: number }; // subtítulo en bloque: las palabras ya dichas se quedan atrás, encogen y se desenfocan (shared/profundidad.mjs)
+  movimiento?: Movimiento; // entrada, salida y «se queda atrás» del clip entero: imagen, vídeo, texto o gráfico (shared/entradas.mjs)
   escenaFinal?: { escala: number; x: number; y: number }; // fotograma congelado a mitad de un zoom: dónde acababa el zoom (para seguirEscena)
   espejoH?: boolean;
   espejoV?: boolean;
@@ -80,6 +81,19 @@ export interface Clip {
   radio?: number; // vídeo o imagen: esquinas redondeadas (px del lienzo a 1080 en el lado corto), con la transformación (⌘T)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
   desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
+}
+
+export type TipoEntrada = 'desenfocado' | 'fundido' | 'pop' | 'sube' | 'baja' | 'desliza' | 'encoge';
+export interface PasoEntrada {
+  tipo: TipoEntrada;
+  dur?: number; // s
+  fuerza?: number; // 1 = lo de fábrica
+  curva?: 'subtitulos' | 'suave' | 'lineal' | 'frena'; // «subtitulos» = la de las palabras de un bloque
+}
+export interface Movimiento {
+  entra?: PasoEntrada;
+  sale?: PasoEntrada;
+  atras?: { t: number; desenfoque?: number; encoge?: number }; // t = segundo del bruto en que empieza a quedarse atrás; px por segundo y fracción por segundo
 }
 
 /** Ventana flotante: el clip encogido dentro de una ventana de navegador (todo opcional). */
@@ -407,7 +421,7 @@ export interface Grafico {
   fondo?: string; // tarjeta de la gráfica o del comentario
 }
 
-export type Entrada = 'desliza' | 'fundido' | 'pop' | 'sube' | 'baja' | 'zoom' | 'golpe';
+export type Entrada = 'desliza' | 'fundido' | 'pop' | 'sube' | 'baja' | 'zoom' | 'encoge' | 'golpe';
 export type Salida = 'lados' | 'fundido' | 'sube' | 'baja' | 'encoge' | 'zoom' | 'corte';
 /** Animación de un subtítulo: cada palabra entra cuando se dice; el bloque sale al final. */
 export type AnimTexto = { entra?: Entrada; sale?: Salida; tEntra?: number; tSale?: number };

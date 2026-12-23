@@ -10,6 +10,7 @@
 // medios que usan), así que la vista previa lo puede pintar a un archivo intermedio y la
 // exportación lo monta dentro de su grafo sin mirar el resto del proyecto.
 
+import { unirBordes } from './bordes.mjs';
 import { FORMATOS, enlazados, fin, finFuente, nuevoId, normalizarVelocidad, proyectoVacio } from './modelo.mjs';
 
 const tipoPista = (p, c) => p.pistas.find((t) => t.id === c.pista)?.tipo;
@@ -60,7 +61,7 @@ function unirTrozos(grupo) {
   else delete out.transicion;
   if (ultimo.fundidoSale) out.fundidoSale = ultimo.fundidoSale;
   else delete out.fundidoSale;
-  return out;
+  return unirBordes(out, o[0], ultimo);
 }
 
 /**

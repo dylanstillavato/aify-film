@@ -14,7 +14,7 @@ import './tarjeta.css';
 type Linea = { texto: string; icono: string; t: number; tiempos?: number[] };
 type Props = { c: Clip; editar: (cambios: Partial<Grafico>) => void };
 
-const NOMBRE_ENTRADA: Record<string, string> = { izquierda: 'Izquierda', abajo: 'Abajo', pop: 'Píldora', fundido: 'Fundido' };
+const NOMBRE_ENTRADA: Record<string, string> = { izquierda: 'Izquierda', abajo: 'Abajo', pop: 'Píldora', fundido: 'Fundido', desenfocado: 'Desenfocado' };
 const COLORES = ['#141416', '#FFFFFF', '#E8473C', '#FF7A1A', '#F2E14C', '#1E78FF', '#22C55E', '#E8336E'];
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
