@@ -119,6 +119,8 @@ export const AJUSTES_DOCUMENTAL = {
       { k: 'sale', n: 'Sale antes del final', t: 'num', d: 0.485, min: 0, max: 3, paso: 0.01, u: 's', grupo: 'Animación' },
       { k: 'tSale', n: 'Salida', t: 'num', d: 0.4, min: 0.05, max: 3, paso: 0.05, u: 's', grupo: 'Animación' },
     ]),
+    { k: 'punto', n: 'Punto a la izquierda', t: 'si', d: 'no', grupo: 'Punto' },
+    { k: 'puntoColor', n: 'Color', t: 'color', d: '#FF7A1A', grupo: 'Punto' },
     // Cursor de máquina de escribir detrás de la última letra (antes no había: sale apagado).
     { k: 'cursor', n: 'Cursor', t: 'si', d: 'no', grupo: 'Cursor' },
     { k: 'cursorForma', n: 'Forma', t: 'sel', d: 'barra', ops: [['barra', 'Barra |'], ['bloque', 'Bloque'], ['guion', 'Guion bajo _']], grupo: 'Cursor' },

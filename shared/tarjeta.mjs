@@ -164,6 +164,16 @@ export function estadoPalabra(local, tw) {
   return { a: lim((local - tw) / (DUR_PALABRA * 0.6)), blur: 10 * (1 - u), dy: 12 * (1 - u), escala: 0.82 + 0.18 * u, gris: 0.4 + 0.6 * g };
 }
 
+/**
+ * Entrada «sube» (la de la referencia de Mejuto, fotograma a fotograma): la palabra llega desde
+ * abajo y pasa de gris oscuro a blanco, siempre nítida. `dy` en partes del tamaño de la letra.
+ */
+export function estadoPalabraSube(local, tw) {
+  if (local < tw) return { a: 0, dyEm: 0.62 };
+  const u = easeOut((local - tw) / 0.42);
+  return { a: 0.12 + 0.88 * lim((local - tw) / 0.24), dyEm: 0.62 * (1 - u) };
+}
+
 /** Icono de una línea: pop de 0,6 a 1 con fundido, en unos 5 fotogramas. */
 export function estadoIcono(local, ti) {
   if (local < ti) return { a: 0, escala: 0.6 };
