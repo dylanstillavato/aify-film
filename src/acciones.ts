@@ -1,7 +1,7 @@
 import { ajustarCaja } from '../shared/animar-texto.mjs';
 import { leerClavesMarcador } from '../shared/marcador.mjs';
 import { TIPOS_GRAFICO } from './componentes/Graficos';
-import { encuadreEn, fuenteEn, localDeFuente, PROPS_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
+import { claveEn, encuadreEn, fuenteEn, localDeFuente, medioFotograma, ponerCurva, PROPS_ANIMABLES, PROPS_LIBRES_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
@@ -1854,16 +1854,21 @@ function fuenteBajoCabezal(c: Clip) {
 /** Cambia zoom/posición de la selección. Si la propiedad está animada, pone o mueve su keyframe en el cabezal. */
 const tipoDe = (prop: PropAnimable) => (prop === 'volumen' ? 'audio' : 'video');
 
+const tolClave = () => medioFotograma(est().proyecto.fps);
 export function cambiarPropiedad(prop: PropAnimable, v: number) {
-  editarSeleccion((c) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteBajoCabezal(c), v) : { [prop]: v }), tipoDe(prop));
+  editarSeleccion((c) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteBajoCabezal(c), v, tolClave()) : { [prop]: v }), tipoDe(prop));
 }
+
+/** Curva con la que se llega a los keyframes de encuadre del cabezal. */
+export const curvaClaveEncuadre = (curva: 'suave' | 'lineal' | 'frena') =>
+  editarSeleccion((c) => ponerCurva(c, [...PROPS_ANIMABLES, ...PROPS_LIBRES_ANIMABLES], fuenteBajoCabezal(c), curva, tolClave()));
 
 /** Rombo del inspector: pone un keyframe en el cabezal con el valor de ahora, o lo quita si ya hay uno ahí. */
 export function alternarClave(prop: PropAnimable) {
   editarSeleccion((c) => {
     const f = fuenteBajoCabezal(c);
-    const hay = c.claves?.[prop]?.some((k) => Math.abs(k.t - f) <= 1 / 120);
-    return hay ? quitarClave(c, prop, f) : ponerClave(c, prop, f, valorEn(c, prop, f));
+    const hay = claveEn(c, prop, f, tolClave());
+    return hay ? quitarClave(c, prop, f, tolClave()) : ponerClave(c, prop, f, valorEn(c, prop, f), tolClave());
   }, tipoDe(prop));
 }
 
@@ -1872,7 +1877,7 @@ export function claveEncuadre() {
   editarSeleccion((c) => {
     const f = fuenteBajoCabezal(c);
     let x = c;
-    for (const k of PROPS_ANIMABLES as PropAnimable[]) x = ponerClave(x, k, f, valorEn(c, k, f));
+    for (const k of PROPS_ANIMABLES as PropAnimable[]) x = ponerClave(x, k, f, valorEn(c, k, f), tolClave());
     return x;
   });
 }

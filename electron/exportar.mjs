@@ -224,11 +224,14 @@ export function expresionClave(c, prop, base) {
     const b = ks[i + 1];
     const d = Math.max(1e-4, b.t - a.t);
     const u = `clip((t-${n(a.t)})/${n(d)},0,1)`;
-    const curva = b.curva === 'lineal' ? u : `(${u})*(${u})*(3-2*(${u}))`;
+    const curva = curvaFf(b.curva, u);
     e = `if(lt(t,${n(b.t)}),${n(a.v)}+(${n(b.v - a.v)})*${curva},${e})`;
   }
   return `if(lt(t,${n(ks[0].t)}),${n(ks[0].v)},${e})`;
 }
+
+/** pesoCurva (shared/modelo.mjs) como expresión de ffmpeg. */
+const curvaFf = (curva, u) => (curva === 'lineal' ? u : curva === 'frena' ? `(1-(1-${u})*(1-${u})*(1-${u}))` : `(${u})*(${u})*(3-2*(${u}))`);
 
 function expresionClaveBruto(c, prop) {
   const ks = c.claves[prop];
@@ -238,7 +241,7 @@ function expresionClaveBruto(c, prop) {
     const b = ks[i + 1];
     const d = Math.max(1e-6, b.t - a.t);
     const u = `clip(${menos('ld(1)', a.t)}/${f9(d)},0,1)`;
-    const curva = b.curva === 'lineal' ? u : `(${u})*(${u})*(3-2*(${u}))`;
+    const curva = curvaFf(b.curva, u);
     e = `if(lt(ld(1),${f9(b.t)}),${f9(a.v)}+(${f9(b.v - a.v)})*${curva},${e})`;
   }
   return `if(lt(st(1,${expresionFuente(c, 't')}),${f9(ks[0].t)}),${f9(ks[0].v)},${e})`;

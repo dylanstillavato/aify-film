@@ -11,7 +11,7 @@
 // guarda su sitio respecto a los demás. Un paso de deshacer para todo el grupo.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { encuadreTexto, escalaDeCapa, escalaPorDentro, matrizEscena, parametrosAnimado } from '../../shared/animar-texto.mjs';
-import { encuadreEn, fin, FORMATOS, fuenteEn, ponerClave, quitarClave, valorEn } from '../../shared/modelo.mjs';
+import { claveEn, encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave, quitarClave, valorEn } from '../../shared/modelo.mjs';
 import {
   aplicar,
   encadenar,
@@ -148,9 +148,11 @@ function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | 
 }
 
 type Libre = 'recorte' | 'esquinas';
+/** Un keyframe a menos de medio fotograma del cabezal es el del cabezal. */
+const tolClave = () => medioFotograma(almacen.get().proyecto.fps);
 /** Cambia una propiedad del encuadre (o el recorte o la perspectiva): con keyframes de esa propiedad, en el cabezal. */
 function poner<K extends 'escala' | 'x' | 'y' | 'giro' | Libre>(c: Clip, prop: K, v: NonNullable<Clip[K]>, t: number): Clip {
-  if (c.claves?.[prop]?.length) return ponerClave(c, prop, fuenteEn(c, Math.min(c.dur, Math.max(0, t - c.start))), v) as Clip;
+  if (c.claves?.[prop]?.length) return ponerClave(c, prop, fuenteEn(c, Math.min(c.dur, Math.max(0, t - c.start))), v, tolClave()) as Clip;
   return { ...c, [prop]: v };
 }
 
@@ -608,8 +610,8 @@ export function alternarClaveLibre(id: string, prop: Libre) {
     id,
     (c) => {
       const f = fuenteCabezal(c);
-      const hay = c.claves?.[prop]?.some((k) => Math.abs(k.t - f) <= 1 / 120);
-      return (hay ? quitarClave(c, prop, f) : ponerClave(c, prop, f, valorEn(c, prop, f))) as Clip;
+      const hay = claveEn(c, prop, f, tolClave());
+      return (hay ? quitarClave(c, prop, f, tolClave()) : ponerClave(c, prop, f, valorEn(c, prop, f), tolClave())) as Clip;
     },
     true,
   );
@@ -634,7 +636,7 @@ function ClavesLibres({ clip, v, ed }: { clip: Clip; v: ReturnType<typeof valore
   const dentroClip = reloj.get().t >= clip.start - 1e-3 && reloj.get().t <= fin(clip) + 1e-3;
   const fila = (prop: Libre, etiqueta: string) => {
     const ks = clip.claves?.[prop] || [];
-    const en = ks.some((k) => Math.abs(k.t - f) <= 1 / 120);
+    const en = !!claveEn(clip, prop, f, tolClave());
     return (
       <div className="fila-animable" key={prop}>
         <span className="mini" style={{ flex: 1 }}>

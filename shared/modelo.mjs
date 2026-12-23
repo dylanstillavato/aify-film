@@ -631,6 +631,27 @@ export const PROPS_TEXTO = ['escala', 'x', 'y', 'giro', 'opacidad'];
 export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'opacidad', 'recorte', 'esquinas', 'volumen', 'velocidad'];
 const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, opacidad: 1, volumen: 1 };
 const suave = (u) => u * u * (3 - 2 * u);
+/** Cómo se llega a un keyframe desde el anterior: suave (entra y sale), lineal o frena (arranca rápido y frena al final). */
+export const CURVAS_CLAVE = ['suave', 'lineal', 'frena'];
+export const pesoCurva = (curva, u) => (curva === 'lineal' ? u : curva === 'frena' ? 1 - (1 - u) ** 3 : suave(u));
+/** Dos keyframes a menos de esto (s del bruto) son el mismo. Al editar se usa medio fotograma: `medioFotograma(fps)`. */
+const MISMA = 1 / 120;
+export const medioFotograma = (fps) => Math.max(MISMA, 0.501 / (fps || 25));
+/** El keyframe de `prop` que hay en el segundo `fuente` del bruto (el más cercano dentro de `tol`). */
+export function claveEn(c, prop, fuente, tol = MISMA) {
+  let mejor;
+  for (const k of c?.claves?.[prop] || []) if (Math.abs(k.t - fuente) <= tol && (!mejor || Math.abs(k.t - fuente) < Math.abs(mejor.t - fuente))) mejor = k;
+  return mejor;
+}
+/** Cambia la curva con la que se llega a los keyframes de `props` que hay en `fuente`. */
+export function ponerCurva(c, props, fuente, curva, tol = MISMA) {
+  let out = c;
+  for (const prop of props) {
+    const ya = claveEn(c, prop, fuente, tol);
+    if (ya) out = { ...out, claves: { ...out.claves, [prop]: out.claves[prop].map((k) => (k === ya ? { ...k, curva } : k)) } };
+  }
+  return out;
+}
 
 /** Valor de una propiedad sin nada puesto (el recorte y las esquinas, a cero). */
 export function valorBase(prop) {
@@ -665,7 +686,7 @@ export function valorEn(c, prop, fuente) {
     const b = ks[i + 1];
     if (fuente <= b.t) {
       const u = (fuente - a.t) / Math.max(1e-6, b.t - a.t);
-      return mezclar(v(a), v(b), b.curva === 'lineal' ? u : suave(u));
+      return mezclar(v(a), v(b), pesoCurva(b.curva, u));
     }
   }
   return v(ks[ks.length - 1]);
@@ -695,19 +716,22 @@ export function encuadreFinal(c) {
 }
 
 /** Pone (o cambia) un keyframe de `prop` con valor `v` en el segundo `fuente` del bruto. */
-export function ponerClave(c, prop, fuente, v) {
-  const ks = [...(c.claves?.[prop] || [])].filter((k) => Math.abs(k.t - fuente) > 1 / 120);
+export function ponerClave(c, prop, fuente, v, tol = MISMA) {
+  // Si ya hay uno en este fotograma se cambia ese (y conserva su curva), en vez de dejar dos pegados.
+  const ya = claveEn(c, prop, fuente, tol);
+  const ks = [...(c.claves?.[prop] || [])].filter((k) => k !== ya && Math.abs(k.t - fuente) > MISMA);
   // El primer keyframe de una propiedad guarda también el valor de antes al principio del clip,
   // para que haya movimiento desde ya (si el cabezal no está en el principio).
   const ini = c.in ?? 0;
-  if (!ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
-  ks.push({ t: fuente, v });
+  if (!ya && !ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
+  ks.push({ t: fuente, v, ...(ya?.curva ? { curva: ya.curva } : {}) });
   ks.sort((a, b) => a.t - b.t);
   return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: ks } };
 }
 
-export function quitarClave(c, prop, fuente) {
-  const ks = (c.claves?.[prop] || []).filter((k) => Math.abs(k.t - fuente) > 1 / 120);
+export function quitarClave(c, prop, fuente, tol = MISMA) {
+  const ya = claveEn(c, prop, fuente, tol);
+  const ks = (c.claves?.[prop] || []).filter((k) => k !== ya && Math.abs(k.t - fuente) > MISMA);
   const claves = { ...(c.claves || {}), [prop]: ks };
   if (!ks.length) delete claves[prop];
   return { ...c, claves: Object.keys(claves).length ? claves : undefined };
