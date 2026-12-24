@@ -15,12 +15,16 @@ export class LienzoBorroso {
   private proyecto: Proyecto | null = null;
   constructor(private marco: HTMLElement) {}
 
-  /** Pinta el clip en el segundo `local` si ahí se mueve; si no, deja a la vista `el`, que ya está colocado. */
+  /**
+   * Pinta el clip en el segundo `local`. En un clip que se mueve en algún momento, también donde está quieto: el
+   * navegador enseña un <video> algo más claro que el mismo fotograma en un lienzo, y al alternar parpadearía.
+   */
   poner(p: Proyecto, c: Clip, m: Medio | undefined, el: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement, local: number, W: number, H: number) {
     const b = m && c.obturador ? borrosoDe(p, c, m, W, H) : null;
     const cuadro = Math.floor(local * p.fps + 1e-4);
     const [vw, vh] = el instanceof HTMLVideoElement ? [el.videoWidth, el.videoHeight] : el instanceof HTMLImageElement ? [el.naturalWidth, el.naturalHeight] : [el.width, el.height];
-    if (!b || !vw || el.style.opacity === '0' || !((b.px[Math.max(0, Math.min(b.px.length - 1, cuadro))] ?? 0) >= QUIETO_PX)) return this.quitar();
+    if (!b || !vw || el.style.opacity === '0') return this.quitar();
+    const quieto = !((b.px[Math.max(0, Math.min(b.px.length - 1, cuadro))] ?? 0) >= QUIETO_PX);
     if (!this.cv) {
       this.cv = document.createElement('canvas');
       this.cv.dataset.borroso = '';
@@ -48,7 +52,7 @@ export class LienzoBorroso {
     [this.ultimo, this.proyecto] = [clave, p];
     if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];
     // En marcha basta con menos copias.
-    const n = enMarcha ? Math.min(8, b.n) : b.n;
+    const n = quieto ? 1 : enMarcha ? Math.min(8, b.n) : b.n;
     // El fotograma del vídeo se copia una vez: dibujarlo directamente n veces lo sube n veces a la gráfica.
     const cuadro_ = el instanceof HTMLVideoElement ? this.copiar(el, enMarcha ? Math.min(1, (1.5 * Math.max(w, h)) / Math.max(vw, vh)) : 1) : el;
     g.globalCompositeOperation = 'source-over';
