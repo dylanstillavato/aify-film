@@ -1,3 +1,4 @@
+import { conPalabrasDe } from '../shared/palabras.mjs';
 import { ajustarCaja } from '../shared/animar-texto.mjs';
 import { leerClavesMarcador } from '../shared/marcador.mjs';
 import { TIPOS_GRAFICO } from './componentes/Graficos';
@@ -287,7 +288,8 @@ export function editarTexto(id: string, texto: string) {
         diseno = { ...diseno, lineas: lineas.filter((l) => l.n > 0) };
         if (!diseno.lineas.length) diseno = undefined;
       }
-      return { ...c, texto, tiempos, diseno };
+      const palabras = (x: string) => x.split(/\s+/).filter(Boolean);
+      return conPalabrasDe(c, { ...c, texto, tiempos, diseno }, palabras(c.texto || ''), palabras(texto)) as Clip;
     }),
   }));
 }
@@ -348,8 +350,11 @@ export function unirSubtitulos() {
       const palabras: string[] = [];
       const tiempos: number[] = [];
       const lineas: NonNullable<Clip['diseno']>['lineas'] = [];
+      const colocadas: NonNullable<Clip['desplazaPalabras']> = {};
       for (const c of cs) {
         const ws = tiemposDePalabras(c) as { t: string; s: number }[];
+        // Las palabras colocadas a mano, con su índice en el subtítulo unido.
+        for (const [i, d] of Object.entries(c.desplazaPalabras || {})) if (Number(i) < ws.length) colocadas[palabras.length + Number(i)] = d;
         for (const w of ws) {
           palabras.push(w.t);
           tiempos.push(c.start - a.start + w.s);
@@ -365,6 +370,7 @@ export function unirSubtitulos() {
         tiempos,
         dur: finUltimo - a.start,
         diseno: hayBloque ? { ...(cs.find((c) => c.diseno)!.diseno as NonNullable<Clip['diseno']>), lineas } : undefined,
+        ...(Object.keys(colocadas).length ? { desplazaPalabras: colocadas } : {}),
       });
       nuevoSel.push(a.id);
     }
@@ -1409,12 +1415,13 @@ export function editarLinea(id: string, idx: number, texto: string) {
       const tiemposLinea = nuevas.map((_, k) => t0 + ((t1 - t0) * k) / Math.max(1, nuevas.length));
       const todas = [...ws.slice(0, desde).map((w) => [w.t, w.s] as const), ...nuevas.map((t, k) => [t, tiemposLinea[k]] as const), ...ws.slice(desde + n).map((w) => [w.t, w.s] as const)];
       const lineas = c.diseno.lineas.map((l, j) => (j === idx ? { ...l, n: nuevas.length } : l)).filter((l) => l.n > 0);
-      return {
+      const nuevo = {
         ...c,
         texto: todas.map((x) => x[0]).join(' '),
         tiempos: todas.map((x) => x[1]),
         diseno: lineas.length ? { ...c.diseno, lineas } : undefined,
       };
+      return conPalabrasDe(c, nuevo, ws.map((w) => w.t), todas.map((x) => x[0])) as Clip;
     }),
   }));
 }

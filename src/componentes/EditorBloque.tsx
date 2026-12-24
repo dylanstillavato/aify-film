@@ -7,6 +7,8 @@ import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
 import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
 import { tiempoPalabra, anadirLinea } from '../acciones';
 import type { AnimTexto, Clip, Diseno, EfectoTexto, Entrada, LineaDiseno, Salida } from '../tipos';
+import { devolverPalabras } from '../../shared/palabras.mjs';
+import { NumerosPalabra } from './CajaPalabra';
 import { SelectorColor } from './SelectorColor';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja'; liquido?: boolean; brillo?: boolean }[] = [
@@ -266,8 +268,9 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
 
       <h4 className="seccion-editor">Palabras</h4>
       <PalabrasTiempo c={c} />
+      <NumerosPalabra c={c} />
       {c.desplazaPalabras && Object.keys(c.desplazaPalabras).length > 0 && (
-        <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, desplazaPalabras: undefined } : x)) }))}>
+        <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? (devolverPalabras(x) as Clip) : x)) }))}>
           Recolocar las palabras
         </button>
       )}
@@ -350,7 +353,7 @@ function PalabrasTiempo({ c }: { c: Clip }) {
   return (
     <div className="bloque-palabras">
       <div className="campo-cabecera">
-        <span className="tenue">Bordes: cuándo entra y sale. Clic: elegirla para moverla.</span>
+        <span className="tenue">Bordes: cuándo entra y sale. Clic: elegirla para moverla o cambiarle el tamaño y el giro (⌘T).</span>
         {elegidas.length > 0 && <span className="tenue">{elegidas.length} elegida{elegidas.length > 1 ? 's' : ''}: muévelas en el visor</span>}
       </div>
       <div className="palabras-tiempo" style={{ height: ws.length * 19 + 6 }}>

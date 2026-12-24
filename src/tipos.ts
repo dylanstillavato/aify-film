@@ -39,7 +39,7 @@ export interface Clip {
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
   detras?: boolean; // a mano: true = entero detrás de la persona, false = delante (sin poner = lo de su estilo o efecto)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
-  desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
+  desplazaPalabras?: Record<number, PalabraColocada>; // palabra i del bloque colocada a mano (shared/palabras.mjs)
   origen?: 'broll-ia' | 'graficos-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
   id: string;
   medio: string;
@@ -84,6 +84,14 @@ export interface Clip {
   radio?: number; // vídeo o imagen: esquinas redondeadas (px del lienzo a 1080 en el lado corto), con la transformación (⌘T)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
   desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
+}
+
+/** Palabra de un bloque colocada a mano: desplazamiento (fracción del lienzo), tamaño (×) y giro (grados) alrededor de su centro. */
+export interface PalabraColocada {
+  x: number;
+  y: number;
+  escala?: number;
+  giro?: number;
 }
 
 export type TipoEntrada = 'desenfocado' | 'fundido' | 'pop' | 'sube' | 'baja' | 'desliza' | 'encoge';
