@@ -74,6 +74,8 @@ export function marcarPaso() {
   if (pasado.length > 300) pasado.shift();
   futuro = [];
 }
+/** Un arrastre que ha acabado donde empezó no deja paso. */
+export const quitarPaso = () => void pasado.pop();
 export function cambiarSinPaso(fn: (p: Proyecto) => Proyecto) {
   almacen.set((e) => ({ ...e, proyecto: fn(e.proyecto), guardado: false }));
 }

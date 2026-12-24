@@ -1,7 +1,8 @@
 import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
-import { borrarClaveElegida, claveElegida, deseleccionar, pegarIzquierda, ponerDetrasSeleccion, abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion, congelarAqui } from './acciones';
+import { soltarClaves, teclaClaves } from './claves';
+import { deseleccionar, pegarIzquierda, ponerDetrasSeleccion, abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion, congelarAqui } from './acciones';
 import { avisar, ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { deslizarSeleccion } from './reemplazo';
 import { Biblioteca } from './componentes/Biblioteca';
@@ -135,7 +136,9 @@ export function App() {
       const k = e.key.toLowerCase();
       const fps = almacen.get().proyecto.fps;
       let hecho = true;
-      if (k === ' ') reproducir();
+      // Con keyframes elegidos en la línea de tiempo, Supr, ⌘C, ⌘X y ⌘V van para ellos.
+      if (teclaClaves(e)) hecho = true;
+      else if (k === ' ') reproducir();
       else if (cmd && k === 'z' && e.shiftKey) rehacer();
       else if (cmd && k === 'z') deshacer();
       else if (cmd && e.shiftKey && (k === 'd' || e.code === 'KeyD')) ponerDetrasSeleccion();
@@ -160,9 +163,7 @@ export function App() {
       else if (k === 'n') ajustar({ iman: !almacen.get().iman });
       else if (k === 'f' && e.shiftKey && !e.altKey) hecho = congelarAqui();
       else if (k === 't' && !cmd) anadirSubtitulo();
-      else if (k === 'backspace' || k === 'delete') {
-        if (!borrarClaveElegida()) borrarSeleccion(e.shiftKey);
-      }
+      else if (k === 'backspace' || k === 'delete') borrarSeleccion(e.shiftKey);
       else if (k === 'arrowleft') pasoFotograma(e.shiftKey ? -fps : -1);
       else if (k === 'arrowright') pasoFotograma(e.shiftKey ? fps : 1);
       else if (k === 'arrowup') saltarEdicion(-1);
@@ -175,7 +176,7 @@ export function App() {
         irA(reloj.get().t - 1);
       } else if (k === 'z' && e.shiftKey) ajustarZoomATodo((document.querySelector('.linea-scroll') as HTMLElement).clientWidth - 156);
       else if (k === 'escape') {
-        claveElegida.set(null);
+        soltarClaves();
         ajustar({ seleccion: [] });
       }
       else hecho = false;

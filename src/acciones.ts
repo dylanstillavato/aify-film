@@ -1918,33 +1918,6 @@ export function cambiarPropiedad(prop: PropAnimable, v: number) {
   editarSeleccion((c) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteBajoCabezal(c), v, tolClave()) : { [prop]: v }), tipoDe(prop));
 }
 
-/** Keyframe pulsado en la línea de tiempo (clip y segundo desde que empieza): Supr lo borra a él, no al clip. */
-export const claveElegida = crearAlmacen<{ clip: string; t: number } | null>(null);
-export function borrarClaveElegida(): boolean {
-  const k = claveElegida.get();
-  if (!k) return false;
-  claveElegida.set(null);
-  const c = proy().clips.find((x) => x.id === k.clip);
-  if (!c || !pistaLibre(proy(), c)) return false;
-  const f = fuenteEn(c, k.t);
-  const tol = tolClave();
-  const props = (TODAS_CLAVES as PropAnimable[]).filter((q) => (q as string) !== 'velocidad' && claveEn(c, q, f, tol));
-  if (props.length) {
-    editarClip(c.id, props.reduce<Clip>((x, q) => {
-      const v = claveEn(x, q, f, tol)!.v;
-      const y = quitarClave(x, q, f, tol) as Clip;
-      // Si era el último, se queda como se veía.
-      return y.claves?.[q]?.length ? y : ({ ...y, claves: y.claves, [q]: v } as Clip);
-    }, c));
-    return true;
-  }
-  if (!c.claves?.velocidad?.length) return false;
-  ajustar({ seleccion: [...enlazados(proy().clips, new Set([c.id]))] });
-  irA(c.start + k.t);
-  alternarClaveVelocidad();
-  return true;
-}
-
 /** Curva con la que se llega a los keyframes de encuadre del cabezal. */
 export const curvaClaveEncuadre = (curva: 'suave' | 'lineal' | 'frena') =>
   editarSeleccion((c) => ponerCurva(c, [...PROPS_ANIMABLES, ...PROPS_LIBRES_ANIMABLES], fuenteBajoCabezal(c), curva, tolClave()));
@@ -2320,6 +2293,9 @@ export async function mejorarVoz(alProgreso?: (hecho: number, total: number) => 
 // tipo libre (o a una nueva de vídeo/audio).
 let portapapeles: { clips: Clip[]; medios: Record<string, Medio> } | null = null;
 
+/** Qué se copió lo último: ⌘V pega eso (los keyframes, en src/claves.ts). */
+export const ultimaCopia: { que: 'clips' | 'claves' } = { que: 'clips' };
+
 export const hayClipsCopiados = () => !!portapapeles?.clips.length;
 
 export function copiarClips() {
@@ -2332,6 +2308,7 @@ export function copiarClips() {
   // Los textos se copian con su papel: se pegan en la pista que sea y se ven igual.
   const conPapel = clips.map((c) => (c.texto && !c.grafico ? { ...c, papel: papelTexto(p, c) } : c));
   portapapeles = { clips: JSON.parse(JSON.stringify(conPapel)), medios: JSON.parse(JSON.stringify(medios)) };
+  ultimaCopia.que = 'clips';
   return true;
 }
 

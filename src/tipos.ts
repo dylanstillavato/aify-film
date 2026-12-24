@@ -173,6 +173,11 @@ export interface ColorManual {
   tinte: number; // -1 verde … +1 magenta
 }
 
+/** Cómo se llega a un keyframe desde el anterior: un nombre, o los dos tiradores de la Bézier [x1, y1, x2, y2] (shared/curvas.mjs). */
+export type Curva = 'suave' | 'lineal' | 'frena' | 'mantener' | number[];
+/** Atajos del editor de curvas (shared/curvas.mjs, CURVAS_ATAJO). */
+export type AtajoCurva = 'lineal' | 'mantener' | 'suave' | 'suaveEntrar' | 'suaveSalir';
+export type PropClave = PropAnimable | 'recorte' | 'esquinas' | 'velocidad';
 export type PropAnimable = 'escala' | 'x' | 'y' | 'giro' | 'opacidad' | 'volumen'; // opacidad: solo textos y gráficos
 export type Recorte = { izq: number; der: number; arriba: number; abajo: number };
 export type Esquina = { x: number; y: number };
@@ -180,13 +185,13 @@ export type Esquina = { x: number; y: number };
 export interface ClaveDe<T> {
   t: number; // segundo del bruto
   v: T;
-  curva?: 'suave' | 'lineal' | 'frena';
+  curva?: Curva;
 }
 
 export interface Clave {
   t: number; // segundo del bruto
   v: number;
-  curva?: 'suave' | 'lineal' | 'frena'; // cómo se llega a este keyframe desde el anterior
+  curva?: Curva; // cómo se llega a este keyframe desde el anterior
 }
 export type FormaRampa = 'rampa' | 'frenada' | 'arranque' | 'pulso';
 export type Velocidad = { forma: FormaRampa; lento: number } | { forma: 'constante'; factor: number };

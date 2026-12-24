@@ -1,9 +1,9 @@
 import { TIPOS_GRAFICO } from './Graficos';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
-import { claveElegida, deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
+import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
+import { deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
 import { moverPalabra, moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
 import './palabras-linea.css';
 import { moverPista, renombrarPista, anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
@@ -12,6 +12,7 @@ import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
 import { LineaTrozos } from './Trozos';
 import './claves.css';
+import { FilasClaves, RombosClip } from './ClavesLinea';
 import { separarSeleccion } from '../acciones';
 import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } from '../reemplazo';
 import { medioCompatible } from '../../shared/reemplazar.mjs';
@@ -565,10 +566,10 @@ export function Linea() {
             </Regla>
           </div>
           {proyecto.pistas.map((pista, i) => (
+            <Fragment key={pista.id}>
             <div
               className={`fila fila-${pista.tipo}${ordena?.id === pista.id ? ' moviendo' : ''}${ordena?.hueco === i ? ' hueco-arriba' : ''}${ordena && ordena.hueco === proyecto.pistas.length && i === proyecto.pistas.length - 1 ? ' hueco-abajo' : ''}`}
               data-fila={pista.id}
-              key={pista.id}
               style={{ height: ALTO[pista.tipo] }}
             >
               <CabeceraPista pista={pista} nombre={nombrePista(proyecto, pista)} arrastrar={(e) => arrastrarPista(e, pista)} />
@@ -602,6 +603,8 @@ export function Linea() {
                 )}
               </div>
             </div>
+            <FilasClaves pista={pista.id} zoom={zoom} />
+            </Fragment>
           ))}
           <div className="fila fila-nueva" style={{ height: 52 }}>
             <div className="cab cab-nueva">
@@ -710,45 +713,6 @@ function CabeceraPista({ pista, nombre, arrastrar }: { pista: Pista; nombre: str
         )}
       </div>
     </div>
-  );
-}
-
-/** Rombos de los keyframes del clip (todas las propiedades), en su sitio del montaje. Clic: ir ahí. Los de velocidad, en azul. */
-function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
-  const elegida = useSyncExternalStore(claveElegida.suscribir, claveElegida.get);
-  // Pulsar en cualquier otro sitio suelta el keyframe (y Supr vuelve a ser del clip).
-  const mia = elegida?.clip === c.id;
-  useEffect(() => {
-    if (!mia) return;
-    const fuera = (e: PointerEvent) => !(e.target as HTMLElement).closest?.('.rombo-clave') && claveElegida.set(null);
-    window.addEventListener('pointerdown', fuera, true);
-    return () => window.removeEventListener('pointerdown', fuera, true);
-  }, [mia]);
-  const ts = new Map<number, boolean>(); // segundo del clip → solo de velocidad
-  for (const k of TODAS_CLAVES)
-    for (const cl of c.claves?.[k as 'escala'] || []) {
-      const t = Math.round(localDeFuente(c, cl.t) * 1000) / 1000;
-      ts.set(t, (ts.get(t) ?? true) && k === 'velocidad');
-    }
-  return (
-    <>
-      {[...ts]
-        .filter(([t]) => t >= 0 && t <= c.dur)
-        .map(([t, vel]) => (
-          <div
-            key={t}
-            className={`rombo-clave${vel ? ' velocidad' : ''}${mia && Math.abs(elegida!.t - t) < 1e-3 ? ' elegida' : ''}`}
-            style={{ left: t * zoom - 5 }}
-            title={vel ? 'Keyframe de velocidad (clic: elegirlo y llevar el cabezal aquí · ⌫ lo borra)' : 'Keyframe (clic: elegirlo y llevar el cabezal aquí · ⌫ lo borra)'}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              if (e.button !== 0) return;
-              irA(c.start + t);
-              claveElegida.set({ clip: c.id, t });
-            }}
-          />
-        ))}
-    </>
   );
 }
 
@@ -907,7 +871,7 @@ const ClipVista = memo(function ClipVista(props: {
         ) : null}
       </div>
       {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
-      {c.claves && <RombosClaves c={c} zoom={zoom} />}
+      {c.claves && <RombosClip c={c} zoom={zoom} seleccionado={props.seleccionado} />}
       {(c.grafico?.tipo === 'cabeza' || c.grafico?.tipo === 'terminal') && props.seleccionado && <PalabrasEnClip c={c} zoom={zoom} />}
       {tipo === 'video' && c.transicion?.entra && <MarcaFundido c={c} lado="entra" />}
       {tipo === 'video' && c.transicion?.sale && <MarcaFundido c={c} lado="sale" />}

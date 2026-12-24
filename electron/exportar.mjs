@@ -22,7 +22,8 @@ import { anclasLocales, libre, matrizLibre, matrizMedio, parametrosMedio, puntos
 import { piezasPista } from '../shared/transiciones.mjs';
 import { FORMATOS, duracionProyecto, fin, pistasVideoAbajoArriba, dimsGiradas, encuadreEn, filtrosGiro, fuenteEn, localDeFuente, tieneClaves, tieneClavesLibres, esConstante, esRampa, factorConstante, largoFuente, valorEn } from '../shared/modelo.mjs';
 
-import { finFuente, mapaVelocidad, normalizarVelocidad, tiempoDeMapa, velocidadEnFuente, velocidadVariable } from '../shared/modelo.mjs';
+import { esCurvaNueva, limitarValor, MARGEN_SALTO, pesoCurva } from '../shared/curvas.mjs';
+import { finFuente, integralCurva, mapaVelocidad, normalizarVelocidad, tiempoDeMapa, velocidadEnFuente, velocidadVariable } from '../shared/modelo.mjs';
 
 import { proyectoCompuesto } from '../shared/compuestos.mjs';
 import { cfgVentana, coloresPuntos, esquinasVentana, estadoVentana, geqEsquinas, k1080, radiosContenido } from '../shared/ventana.mjs';
@@ -143,6 +144,7 @@ export function expresionFuente(c, variable = 't') {
   const tramo = (i) => {
     const D = m.u[i + 1] - m.u[i];
     const w = `(${menos(x, t[i])}/${f9(D)})`;
+    if (esCurvaNueva(m.g[i + 1])) return `${f9(m.s[i])}+${menos(x, t[i])}*${f9(m.v[i])}+(${f9((m.v[i + 1] - m.v[i]) * D)})*${enParte(3, w, (u) => integralCurva(m.g[i + 1], u), 1e-6)}`;
     const G = m.g[i + 1] === 'lineal' ? `${w}*${w}/2` : `${w}*${w}*${w}*(1-${w}/2)`;
     return `${f9(m.s[i])}+${menos(x, t[i])}*${f9(m.v[i])}+(${f9((m.v[i + 1] - m.v[i]) * D)})*${G}`;
   };
@@ -226,6 +228,10 @@ export function expresionClave(c, prop, base) {
     const a = ks[i];
     const b = ks[i + 1];
     const d = Math.max(1e-4, b.t - a.t);
+    if (esCurvaNueva(b.curva)) {
+      e = `if(lt(t,${f9(finTramo(b))}),${tramoNuevo(prop, a, b, 't')},${e})`;
+      continue;
+    }
     const u = `clip((t-${n(a.t)})/${n(d)},0,1)`;
     const curva = curvaFf(b.curva, u);
     e = `if(lt(t,${n(b.t)}),${n(a.v)}+(${n(b.v - a.v)})*${curva},${e})`;
@@ -236,6 +242,17 @@ export function expresionClave(c, prop, base) {
 /** pesoCurva (shared/modelo.mjs) como expresión de ffmpeg. */
 const curvaFf = (curva, u) => (curva === 'lineal' ? u : curva === 'frena' ? `(1-(1-${u})*(1-${u})*(1-${u}))` : `(${u})*(${u})*(3-2*(${u}))`);
 
+/** Una función de 0 a 1 (la de shared/, evaluada aquí) como expresión de ffmpeg: `x` se guarda en la variable `v` una sola vez. */
+const enParte = (v, x, f, tol) => `if(gte(st(${v},clip(${x},0,1)),0),${expresionTiempo(f, { hasta: 1, pendienteFinal: 0, variable: `ld(${v})`, tol })},0)`;
+/** Hasta dónde llega un tramo: el que mantiene salta con el mismo margen que valorEn. */
+const finTramo = (b) => (b.curva === 'mantener' ? b.t - MARGEN_SALTO : b.t);
+/** Tramo con tiradores o que mantiene: la misma cuenta que valorEn (pesoCurva + limitarValor), no otra. */
+function tramoNuevo(prop, a, b, x) {
+  if (b.curva === 'mantener' || Math.abs(b.v - a.v) < 1e-9) return f9(a.v);
+  const tol = prop === 'giro' ? 1e-3 : 1e-5;
+  return enParte(2, `${menos(x, a.t)}/${f9(Math.max(1e-6, b.t - a.t))}`, (u) => limitarValor(prop, a.v + (b.v - a.v) * pesoCurva(b.curva, u)), tol);
+}
+
 function expresionClaveBruto(c, prop) {
   const ks = c.claves[prop];
   let e = f9(ks[ks.length - 1].v);
@@ -243,6 +260,10 @@ function expresionClaveBruto(c, prop) {
     const a = ks[i];
     const b = ks[i + 1];
     const d = Math.max(1e-6, b.t - a.t);
+    if (esCurvaNueva(b.curva)) {
+      e = `if(lt(ld(1),${f9(finTramo(b))}),${tramoNuevo(prop, a, b, 'ld(1)')},${e})`;
+      continue;
+    }
     const u = `clip(${menos('ld(1)', a.t)}/${f9(d)},0,1)`;
     const curva = curvaFf(b.curva, u);
     e = `if(lt(ld(1),${f9(b.t)}),${f9(a.v)}+(${f9(b.v - a.v)})*${curva},${e})`;
