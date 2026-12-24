@@ -1666,7 +1666,7 @@ export function argsFfmpeg(proyecto, { salida, scriptGrafo, rapido = false, limp
 }
 
 // Avisos de ffmpeg cuando el chip no puede con un vídeo a mitad.
-const FALLO_CHIP = /hardware accelerator failed|hwaccel initialisation|vt decoder cb|Error submitting packet to decoder|Error while decoding/i;
+const FALLO_CHIP = /hardware accelerator failed|vt decoder cb|Error submitting packet to decoder|Error while decoding/i;
 
 /** Lanza ffmpeg. Al acabar bien devuelve { fotogramas, errores }: los escritos y el final de sus avisos. */
 function pasada(args, total, onProgreso, alHijo) {
