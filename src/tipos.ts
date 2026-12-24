@@ -297,6 +297,12 @@ export interface Proyecto {
   medios: Record<string, Medio>;
   pistas: Pista[];
   clips: Clip[];
+  marcadores?: Marcador[]; // marcas en la regla (M), en orden; no salen en el vídeo
+}
+export interface Marcador {
+  id: string;
+  t: number;
+  nombre?: string;
 }
 
 /** Lo que se calcula al abrir (no se guarda en el proyecto). */

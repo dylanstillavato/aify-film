@@ -18,6 +18,8 @@ import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } 
 import { medioCompatible } from '../../shared/reemplazar.mjs';
 import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
+import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
+import { CortesPista, MarcadoresRegla } from './Montaje';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
@@ -126,6 +128,7 @@ export function Linea() {
     (excluir: Set<string>) => {
       const pts = [0, aFotograma(reloj.get().t, proyecto.fps)];
       for (const c of proyecto.clips) if (!excluir.has(c.id)) pts.push(c.start, fin(c));
+      for (const k of proyecto.marcadores ?? []) pts.push(k.t);
       return pts;
     },
     [proyecto],
@@ -297,7 +300,9 @@ export function Linea() {
     }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const x = e.clientX - r.left;
-    const tipo: TipoArrastre = x < BORDE ? 'izq' : x > r.width - BORDE ? 'der' : 'mover';
+    const borde = r.width > 60 ? BORDE + 4 : BORDE; // los 4 px pegados a un corte son del propio corte
+    const tipo: TipoArrastre = x < borde ? 'izq' : x > r.width - borde ? 'der' : 'mover';
+    if (pulsarConCmd(e, c, pista, tipo, zoom)) return;
     // Deslizar (slip): ⌥ + arrastrar dentro del clip, o la herramienta Deslizar en cualquier sitio
     // del clip (con ⌥, solo ese clip, sin su enlazado). Cambia qué parte del bruto se ve.
     const deslizarAqui = pista.tipo !== 'texto' && !e.shiftKey && !e.metaKey && (herramienta === 'deslizar' || (e.altKey && tipo === 'mover'));
@@ -365,7 +370,7 @@ export function Linea() {
       setFantasma({ pista: pista.id, t: sobre.start, dur: sobre.dur, reemplaza: sobre.id });
       return;
     }
-    const dur = m ? m.duracion : (window as any).__arrastrandoDur || 3;
+    const dur = durArrastrada() ?? (m ? m.duracion : (window as any).__arrastrandoDur || 3);
     let t = tiempoDe(e.clientX);
     const tp = pegar(t, new Set());
     const te = pegar(t + dur, new Set()) - dur;
@@ -391,6 +396,7 @@ export function Linea() {
       if (id) return reemplazarCon(id, [objetivo.id]);
       if (ruta || archivo) return reemplazarConRuta((ruta || archivo)!, [objetivo.id]);
     }
+    if (soltarTramo(e, pista, f ? f.t : tiempoDe(e.clientX))) return;
     const ruta = e.dataTransfer.getData('x-ruta');
     // Al soltar nunca se pisa lo que hay: si está ocupado, va a una pista libre o a una nueva.
     if (ruta) {
@@ -425,7 +431,7 @@ export function Linea() {
     <div className="linea">
       <div className="linea-barra">
         <div className="grupo">
-          <button className={herramienta === 'seleccion' ? 'activo' : ''} title="Selección (A)" onClick={() => ajustar({ herramienta: 'seleccion' })}>
+          <button className={herramienta === 'seleccion' ? 'activo' : ''} title="Selección (A). Arrastra justo sobre un corte para moverlo · ⌘ + arrastrar un borde: recorta y cierra el hueco · ⌥⌘ + arrastrar un clip: lo desliza entre sus vecinos" onClick={() => ajustar({ herramienta: 'seleccion' })}>
             <Icono n="flecha" />
           </button>
           <button className={herramienta === 'cuchilla' ? 'activo' : ''} title="Cuchilla (B) · ⌘B corta en el cabezal" onClick={() => ajustar({ herramienta: 'cuchilla' })}>
@@ -563,6 +569,7 @@ export function Linea() {
             <div className="cab esquina" />
             <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla}>
               <LineaTrozos zoom={zoom} />
+              <MarcadoresRegla zoom={zoom} />
             </Regla>
           </div>
           {proyecto.pistas.map((pista, i) => (
@@ -598,6 +605,7 @@ export function Linea() {
                       onContextMenu={(e) => abrirMenu(e, c, pista)}
                     />
                   ))}
+                <CortesPista pista={pista} zoom={zoom} />
                 {fantasma && fantasma.pista === pista.id && (
                   <div className={`fantasma${fantasma.reemplaza ? ' reemplazo' : ''}`} style={{ left: fantasma.t * zoom, width: fantasma.dur * zoom }} title={fantasma.reemplaza ? 'Suelta para reemplazar este clip' : undefined} />
                 )}
