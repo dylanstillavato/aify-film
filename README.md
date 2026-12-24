@@ -11,6 +11,9 @@ mientras cortas. La IA es tu Claude: la cuenta que ya tienes en Claude Code, sin
 - **Línea de tiempo** con pistas de vídeo (principal + b-roll) y de audio (voz, música, SFX).
 - **Cortes**: cuchilla (B), corte en el cabezal (⌘B), mover entre pistas, recortar bordes,
   imán, borrar y borrar cerrando hueco (⇧⌫), deshacer/rehacer sin límite práctico.
+- **Montar como en Premiere**: arrastrar un corte (cambia la salida de uno y la entrada del otro),
+  ⌘ + arrastrar un borde (recorta y cierra el hueco), ⌥⌘ + arrastrar un clip (se desliza entre sus
+  vecinos), Q y W, J/K/L, marcadores (M) y monitor de origen con I, O, insertar (,) y sobrescribir (.).
 - **Vídeo y audio enlazados**: un bruto con sonido en V1 arrastra su voz a A1; Alt para tocar solo uno.
 - **Vista previa fluida con 4K LOG**: proxies 720p automáticos (codificador del Mac),
   dos reproductores por pista para que los jump cuts del mismo bruto no se noten.

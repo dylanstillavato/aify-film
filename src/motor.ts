@@ -17,6 +17,7 @@ import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from 
 import { audioDe, despertarAudio } from './audioPrevia';
 import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
 import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
+import { marcha } from './marcha';
 import { crearMarco, movido, vestirMarco, type Movido } from './movimientoVisor';
 import type { Clip, EstadoMedio, Medio, Proyecto } from './tipos';
 
@@ -437,7 +438,7 @@ class MotorPista {
       // Con velocidad (constante o con claves), el bruto avanza a otro ritmo: el vídeo y su sonido
       // a la vez, el sonido sin cambiar el tono.
       const esperado = this.esVideo ? fuenteQuieta(activo!, t - activo!.start, p.fps, reproduciendo) : fuenteEn(activo!, t - activo!.start);
-      const ritmo = esConstante(real) ? factorConstante(real) : velocidadEn(real!, t - real!.start);
+      const ritmo = (esConstante(real) ? factorConstante(real) : velocidadEn(real!, t - real!.start)) * Math.max(1, marcha.get()); // con L, ×2, ×4…
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       // También si cambia la URL del mismo clip (proxy rehecho tras limpiarlo, o el de color ya listo).
       if (rActivo.clipId !== activo!.id || rActivo.src !== url(activo)) this.cargar(rActivo, activo!, url(activo)!, esperado);
@@ -493,7 +494,7 @@ class MotorPista {
         if (rExtra.clipId !== extra.id || rExtra.src !== url(extra)) this.cargar(rExtra, extra, url(extra)!, esperadoB);
         const el = rExtra.el;
         // B con su velocidad (constante o con claves), como el clip activo.
-        const ritmoB = velocidadEn(extra, Math.max(0, local - ((extra as any)._congela || 0) / p.fps));
+        const ritmoB = velocidadEn(extra, Math.max(0, local - ((extra as any)._congela || 0) / p.fps)) * Math.max(1, marcha.get());
         if (Math.abs(el.playbackRate - ritmoB) > 0.01) el.playbackRate = Math.min(16, Math.max(0.0625, ritmoB));
         const desvio = Math.abs(el.currentTime - esperadoB);
         if (reproduciendo && !quieto) {

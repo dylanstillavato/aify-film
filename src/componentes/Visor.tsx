@@ -7,6 +7,8 @@ import { duracionProyecto, FORMATOS, pistasVideoAbajoArriba, timecode, ZONA_SEGU
 import { saltarEdicion } from '../acciones';
 import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
 import { Motor } from '../motor';
+import { marcha, pasoAtras } from '../marcha';
+import { DosFotogramas, MarchaVisor } from './Montaje';
 import { CapasNegativo, CapaTextos } from './CapaTextos';
 import { CapaPersona, FlashPersona } from './CapaPersona';
 import { MoverEnVisor } from './MoverEnVisor';
@@ -41,7 +43,8 @@ export function Visor() {
       ultimo = ahora;
       const r = reloj.get();
       const p = almacen.get().proyecto;
-      if (r.reproduciendo) {
+      if (r.reproduciendo && marcha.get() < 0) pasoAtras(dt);
+      else if (r.reproduciendo) {
         const tot = duracionProyecto(p);
         const tm = motor.tiempoMaestro;
         // Manda el sonido si está sonando y no has saltado a otro sitio; si no, el reloj.
@@ -49,14 +52,15 @@ export function Visor() {
           if (tm >= tot) reloj.set({ t: tot, reproduciendo: false });
           else reloj.set({ t: Math.max(r.t, tm), reproduciendo: true });
         } else if (listo) {
-          const nt = r.t + dt;
+          const nt = r.t + dt * marcha.get();
           if (nt >= tot) reloj.set({ t: tot, reproduciendo: false });
           else reloj.set({ t: nt, reproduciendo: true });
         }
       }
       const r2 = reloj.get();
       // Nada arranca hasta que todas las pistas tienen su fotograma: así vídeo, voz y reloj salen juntos.
-      listo = motor.actualizar(p, medios.get(), r2.t, r2.reproduciendo && listo);
+      // (hacia atrás no hay sonido: se va buscando cada fotograma, como parado)
+      listo = motor.actualizar(p, medios.get(), r2.t, r2.reproduciendo && listo && marcha.get() > 0);
       // Para las pruebas sin ventana (AIFY_FILM_VISOR): si el visor ya enseña el instante pedido.
       (window as any).__visor = { listo: listo && motor.completo, t: r2.t, n: ((window as any).__visor?.n ?? 0) + 1 };
       raf = requestAnimationFrame(tick);
@@ -150,6 +154,7 @@ export function Visor() {
         </div>
         {/* Fuera del lienzo: con la vista «Baja» el lienzo va ampliado y la ampliaría con él. */}
         <VistaMedio />
+        <DosFotogramas />
         {!proyecto.clips.length && <div className="lienzo-vacio">Importa brutos y arrástralos a la línea de tiempo</div>}
       </div>
       <div className="visor-controles">
@@ -207,6 +212,7 @@ function Transporte({ total, fps }: { total: number; fps: number }) {
         <button title="Punto de edición siguiente (↓)" onClick={() => saltarEdicion(1)}>
           <Icono n="siguiente" />
         </button>
+        <MarchaVisor />
       </div>
     </>
   );

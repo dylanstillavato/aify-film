@@ -68,9 +68,9 @@ export function Biblioteca() {
                 (window as any).__arrastrandoMedio = id;
               }}
               onDragEnd={() => ((window as any).__arrastrandoMedio = undefined)}
-              onClick={() => m.tipo !== 'audio' && vistaMedio.set(id)}
+              onClick={() => vistaMedio.set(id)}
               onDoubleClick={() => anadirAlFinal(id)}
-              title={`${m.ruta}\n${m.ancho ? `${m.ancho}×${m.alto} · ${m.fps} fps · ` : ''}${m.codec}\nClic: verlo en el visor · Doble clic: añadir al final`}
+              title={`${m.ruta}\n${m.ancho ? `${m.ancho}×${m.alto} · ${m.fps} fps · ` : ''}${m.codec}\nClic: abrirlo en el monitor (I y O marcan un tramo; coma lo inserta y punto lo sobrescribe) · Doble clic: añadir al final`}
             >
               <div
                 className={`miniatura mini-${m.tipo}`}

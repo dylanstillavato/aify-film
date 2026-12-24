@@ -61,7 +61,7 @@ export function deslizable(c, pistas, medios) {
 }
 
 /** Clip de vídeo dueño del segundo `t` (pistas de vídeo de abajo arriba), como en textosSiguen. */
-function duenoEn(clips, pistas, t) {
+export function duenoEn(clips, pistas, t) {
   const pv = pistas.filter((x) => x.tipo === 'video').map((x) => x.id).reverse();
   for (const pid of pv) {
     const c = clips.find((x) => x.pista === pid && x.start - 1e-6 <= t && t < fin(x) - 1e-6);
