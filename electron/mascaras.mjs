@@ -16,61 +16,107 @@ const RENGLONES = 16;
  * Cuánto cubre el contorno cerrado `puntos` (px del lienzo) en cada píxel de la zona { x, y, w, h }, de 0 a
  * 255, con el borde alisado. `trazo` > 0 lo hace crecer esos px (con las puntas redondas); < 0, encoger.
  */
-export function rasterizar(puntos, trazo, zona) {
-  return aBytes(cobertura([puntos], trazo, zona));
-}
+export const rasterizar = (puntos, trazo, zona) => rasterizarMedia([puntos], trazo, zona);
 /** Como `rasterizar`, la media de varios contornos (los de una exposición, con desenfoque de movimiento). */
 export function rasterizarMedia(copias, trazo, zona) {
-  if (Math.abs(trazo) <= 0.05) return aBytes(cobertura(copias, 0, zona));
-  // (al crecer o encoger, cada uno por su cuenta)
-  const suma = new Float32Array(zona.w * zona.h);
-  for (const c of copias) cobertura([c], trazo, zona).forEach((v, i) => (suma[i] += v / copias.length));
-  return aBytes(suma);
+  const out = new Uint8Array(zona.w * zona.h);
+  // Solo se calcula el recuadro por el que pasa el contorno; el resto se queda a cero.
+  const m = Math.max(0, trazo) + 2;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const c of copias)
+    for (const q of c) {
+      if (q[0] < x0) x0 = q[0];
+      if (q[0] > x1) x1 = q[0];
+      if (q[1] < y0) y0 = q[1];
+      if (q[1] > y1) y1 = q[1];
+    }
+  const X = Math.max(zona.x, Math.floor(x0 - m));
+  const Y = Math.max(zona.y, Math.floor(y0 - m));
+  const w = Math.min(zona.x + zona.w, Math.ceil(x1 + m)) - X;
+  const h = Math.min(zona.y + zona.h, Math.ceil(y1 + m)) - Y;
+  if (!(w > 0 && h > 0)) return out;
+  let cubre;
+  if (Math.abs(trazo) <= 0.05) cubre = cobertura(copias, X, Y, w, h);
+  else {
+    // (al crecer o encoger, cada uno por su cuenta)
+    cubre = new Float32Array(w * h);
+    for (const c of copias) {
+      if (c.length < 3) continue;
+      const una = cobertura([c], X, Y, w, h);
+      crecer(una, c, trazo, X, Y, w, h);
+      for (let i = 0; i < una.length; i++) cubre[i] += una[i] / copias.length;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const de = y * w;
+    const a = (y + Y - zona.y) * zona.w + X - zona.x;
+    for (let x = 0; x < w; x++) out[a + x] = cubre[de + x] * 255 + 0.5;
+  }
+  return out;
 }
-const aBytes = (cubre) => Uint8Array.from(cubre, (v) => Math.round(v * 255));
-function cobertura(copias, trazo, { x: x0, y: y0, w, h }) {
+
+/**
+ * La media de lo que cubren los contornos (0-1), renglón a renglón (sin arrays ni objetos en los bucles de
+ * dentro: se hace para cada fotograma). Lo de en medio de cada tramo se apunta donde empieza y donde acaba, en
+ * `salto`, y se suma al final.
+ */
+function cobertura(copias, X, Y, w, h) {
   const cubre = new Float32Array(w * h);
-  // Lo de en medio de cada renglón se apunta solo donde empieza y donde acaba, y se suma al final.
   const salto = new Float64Array(w * h + 1);
   // Con muchos contornos hacen falta menos renglones de cada uno, repartidos: la media ya alisa los bordes.
   const n = Math.max(1, Math.min(RENGLONES / 2, 2 ** Math.floor(Math.log2(copias.length))));
   const cada = RENGLONES / n;
+  const peso = 1 / cada / copias.length;
   copias.forEach((puntos, i) => {
-    if (puntos.length < 3) return;
-    const corrido = (((i % n) + 0.5) / n) * (1 / cada);
-    const lados = [];
-    puntos.forEach(([ax, ay], j) => {
-      const [bx, by] = puntos[(j + 1) % puntos.length];
-      if (ay !== by) lados.push(ay < by ? { a: ay - y0, b: by - y0, x: ax - x0, m: (bx - ax) / (by - ay), s: 1 } : { a: by - y0, b: ay - y0, x: bx - x0, m: (bx - ax) / (by - ay), s: -1 });
-    });
-    lados.sort((p, q) => p.a - q.a);
-    let vivos = [];
-    let sig = 0;
-    const desde = Math.max(0, Math.floor((lados[0]?.a ?? 0) * cada) - 1);
-    const hasta = Math.min(h * cada, Math.ceil(Math.max(0, ...lados.map((l) => l.b)) * cada) + 1);
-    const peso = 1 / cada / copias.length;
-    for (let r = desde; r < hasta; r++) {
-      const y = r / cada + corrido;
-      while (sig < lados.length && lados[sig].a <= y) vivos.push(lados[sig++]);
-      vivos = vivos.filter((l) => l.b > y);
-      if (!vivos.length) continue;
-      const cruces = vivos.map((l) => [l.x + (y - l.a) * l.m, l.s]).sort((p, q) => p[0] - q[0]);
+    const N = puntos.length;
+    if (N < 3) return;
+    const corrido = ((i % n) + 0.5) / n / cada;
+    // Cruces de cada renglón con los lados, y hacia dónde va cada lado: listas seguidas, ordenadas por renglón.
+    const filas = Array.from({ length: h * cada }, () => null);
+    for (let j = 0; j < N; j++) {
+      const [ax, ay] = puntos[j];
+      const [bx, by] = puntos[(j + 1) % N];
+      if (ay === by) continue;
+      const s = ay < by ? 1 : -1;
+      const [y0, y1] = s > 0 ? [ay - Y, by - Y] : [by - Y, ay - Y];
+      const m = (bx - ax) / (by - ay);
+      const r0 = Math.max(0, Math.ceil((y0 - corrido) * cada));
+      const r1 = Math.min(filas.length - 1, Math.ceil((y1 - corrido) * cada) - 1);
+      for (let r = r0; r <= r1; r++) (filas[r] ??= []).push(ax - X + (r / cada + corrido + Y - ay) * m, s);
+    }
+    for (let r = 0; r < filas.length; r++) {
+      const l = filas[r];
+      if (!l) continue;
+      // (por inserción: casi siempre son dos)
+      for (let a = 2; a < l.length; a += 2) {
+        const x = l[a];
+        const s = l[a + 1];
+        let b = a - 2;
+        for (; b >= 0 && l[b] > x; b -= 2) {
+          l[b + 2] = l[b];
+          l[b + 3] = l[b + 1];
+        }
+        l[b + 2] = x;
+        l[b + 3] = s;
+      }
       const fila = Math.floor(r / cada) * w;
       let vueltas = 0;
       let ini = 0;
-      for (const [x, s] of cruces) {
-        if (vueltas === 0) ini = x;
-        vueltas += s;
+      for (let q = 0; q < l.length; q += 2) {
+        if (vueltas === 0) ini = l[q];
+        vueltas += l[q + 1];
         if (vueltas !== 0) continue;
-        const [a, b] = [Math.max(0, ini), Math.min(w, x)];
+        const a = ini > 0 ? ini : 0;
+        const b = l[q] < w ? l[q] : w;
         if (b <= a) continue;
-        const [i, j] = [Math.floor(a), Math.min(w - 1, Math.floor(b))];
-        if (i === j) cubre[fila + i] += (b - a) * peso;
+        const ia = Math.floor(a);
+        const ib = Math.min(w - 1, Math.floor(b));
+        if (ia === ib) cubre[fila + ia] += (b - a) * peso;
         else {
-          cubre[fila + i] += (i + 1 - a) * peso;
-          salto[fila + i + 1] += peso;
-          salto[fila + j] -= peso;
-          cubre[fila + j] += (b - j) * peso;
+          cubre[fila + ia] += (ia + 1 - a) * peso;
+          salto[fila + ia + 1] += peso;
+          salto[fila + ib] -= peso;
+          cubre[fila + ib] += (b - ib) * peso;
         }
       }
     }
@@ -78,35 +124,46 @@ function cobertura(copias, trazo, { x: x0, y: y0, w, h }) {
   let lleva = 0;
   for (let i = 0; i < cubre.length; i++) {
     lleva += salto[i];
-    cubre[i] = Math.min(1, Math.max(0, cubre[i] + lleva));
+    const v = cubre[i] + lleva;
+    cubre[i] = v > 1 ? 1 : v < 0 ? 0 : v;
   }
-  if (Math.abs(trazo) > 0.05 && copias[0].length > 2) crecer(cubre, copias[0], trazo, { x: x0, y: y0, w, h });
   return cubre;
 }
 
 /** El contorno crece o encoge `trazo` px: lo que queda a esa distancia de sus lados. */
-function crecer(cubre, puntos, trazo, { x: x0, y: y0, w, h }) {
+function crecer(cubre, puntos, trazo, X, Y, w, h) {
   const E = Math.abs(trazo);
   const R = E + 1;
-  const cerca = new Float32Array(w * h).fill(Infinity); // distancia al cuadrado
-  puntos.forEach(([px, py], i) => {
-    const [qx, qy] = puntos[(i + 1) % puntos.length];
-    const [ax, ay, dx, dy] = [px - x0, py - y0, qx - px, qy - py];
+  const cerca = new Float32Array(w * h).fill(1e9); // distancia al cuadrado
+  for (let i = 0; i < puntos.length; i++) {
+    const ax = puntos[i][0] - X;
+    const ay = puntos[i][1] - Y;
+    const dx = puntos[(i + 1) % puntos.length][0] - X - ax;
+    const dy = puntos[(i + 1) % puntos.length][1] - Y - ay;
     const L = dx * dx + dy * dy;
-    const [i0, i1] = [Math.max(0, Math.floor(Math.min(ax, ax + dx) - R)), Math.min(w - 1, Math.ceil(Math.max(ax, ax + dx) + R))];
-    const [j0, j1] = [Math.max(0, Math.floor(Math.min(ay, ay + dy) - R)), Math.min(h - 1, Math.ceil(Math.max(ay, ay + dy) + R))];
-    for (let y = j0; y <= j1; y++)
+    const i0 = Math.max(0, Math.floor(Math.min(ax, ax + dx) - R));
+    const i1 = Math.min(w - 1, Math.ceil(Math.max(ax, ax + dx) + R));
+    const j0 = Math.max(0, Math.floor(Math.min(ay, ay + dy) - R));
+    const j1 = Math.min(h - 1, Math.ceil(Math.max(ay, ay + dy) + R));
+    for (let y = j0; y <= j1; y++) {
+      const uy = y + 0.5 - ay;
       for (let x = i0; x <= i1; x++) {
-        const [ux, uy] = [x + 0.5 - ax, y + 0.5 - ay];
-        const u = L ? Math.min(1, Math.max(0, (ux * dx + uy * dy) / L)) : 0;
-        const d = (ux - u * dx) ** 2 + (uy - u * dy) ** 2;
-        if (d < cerca[y * w + x]) cerca[y * w + x] = d;
+        const ux = x + 0.5 - ax;
+        let u = L ? (ux * dx + uy * dy) / L : 0;
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const px = ux - u * dx;
+        const py = uy - u * dy;
+        const d = px * px + py * py;
+        const k = y * w + x;
+        if (d < cerca[k]) cerca[k] = d;
       }
-  });
+    }
+  }
   for (let i = 0; i < cubre.length; i++) {
     if (cerca[i] > R * R) continue;
     const d = Math.sqrt(cerca[i]);
-    cubre[i] = trazo > 0 ? Math.max(cubre[i], Math.min(1, E + 0.5 - d)) : Math.min(cubre[i], Math.max(0, d - E + 0.5));
+    if (trazo > 0) cubre[i] = Math.max(cubre[i], Math.min(1, E + 0.5 - d));
+    else cubre[i] = Math.min(cubre[i], Math.max(0, d - E + 0.5));
   }
 }
 
@@ -117,7 +174,7 @@ const TABLA = Uint32Array.from({ length: 256 }, (_, i) => {
 });
 function crc(b) {
   let c = 0xffffffff;
-  for (const x of b) c = TABLA[(c ^ x) & 255] ^ (c >>> 8);
+  for (let i = 0; i < b.length; i++) c = TABLA[(c ^ b[i]) & 255] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 /** Un PNG gris de 8 bits. */
@@ -184,7 +241,7 @@ export function ponerMascaras({ cuadros, min }, { W, H, fps, N, filtros, entrada
     const fd = fs.openSync(ruta, 'w');
     let antes = null;
     (quieta ? vs.slice(0, 1) : vs).forEach((x, j) => {
-      if (!antes || claves[j] !== claves[j - 1]) antes = pngGris(x.copias ? rasterizarMedia(x.copias, x.trazo, zona) : rasterizar(x.puntos, x.trazo, zona), zona.w, zona.h);
+      if (!antes || claves[j] !== claves[j - 1]) antes = pngGris(rasterizarMedia(x.copias ?? [x.puntos], x.trazo, zona), zona.w, zona.h);
       fs.writeSync(fd, antes);
     });
     fs.closeSync(fd);
