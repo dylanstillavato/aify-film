@@ -3,6 +3,7 @@
 // [in, finFuente(c)) de su medio (= [in, in + dur) a velocidad normal).
 
 import { sinBorde } from './bordes.mjs';
+import { alQuitar, curvaVelocidad, esCurvaNueva, insertarClave, integralPeso, limitarValor, MARGEN_SALTO, pesoCurva } from './curvas.mjs';
 
 /** Formatos de salida. */
 export const FORMATOS = {
@@ -635,10 +636,10 @@ export const PROPS_TEXTO = ['escala', 'x', 'y', 'giro', 'opacidad'];
 /** Todo lo que puede llevar keyframes: el encuadre, la opacidad (textos y gráficos), el recorte y la perspectiva, el volumen (audio) y la velocidad. */
 export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'opacidad', 'recorte', 'esquinas', 'volumen', 'velocidad'];
 const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, opacidad: 1, volumen: 1 };
-const suave = (u) => u * u * (3 - 2 * u);
 /** Cómo se llega a un keyframe desde el anterior: suave (entra y sale), lineal o frena (arranca rápido y frena al final). */
 export const CURVAS_CLAVE = ['suave', 'lineal', 'frena'];
-export const pesoCurva = (curva, u) => (curva === 'lineal' ? u : curva === 'frena' ? 1 - (1 - u) ** 3 : suave(u));
+/** Esas y las de los tiradores (Bézier) y mantener: shared/curvas.mjs. */
+export { pesoCurva };
 /** Dos keyframes a menos de esto (s del bruto) son el mismo. Al editar se usa medio fotograma: `medioFotograma(fps)`. */
 const MISMA = 1 / 120;
 export const medioFotograma = (fps) => Math.max(MISMA, 0.501 / (fps || 25));
@@ -691,7 +692,8 @@ export function valorEn(c, prop, fuente) {
     const b = ks[i + 1];
     if (fuente <= b.t) {
       const u = (fuente - a.t) / Math.max(1e-6, b.t - a.t);
-      return mezclar(v(a), v(b), pesoCurva(b.curva, u));
+      const r = mezclar(v(a), v(b), pesoCurva(b.curva, u, MARGEN_SALTO / Math.max(1e-6, b.t - a.t)));
+      return Array.isArray(b.curva) ? limitarValor(prop, r) : r;
     }
   }
   return v(ks[ks.length - 1]);
@@ -729,15 +731,15 @@ export function ponerClave(c, prop, fuente, v, tol = MISMA) {
   // para que haya movimiento desde ya (si el cabezal no está en el principio).
   const ini = c.in ?? 0;
   if (!ya && !ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
-  ks.push({ t: fuente, v, ...(ya?.curva ? { curva: ya.curva } : {}) });
-  ks.sort((a, b) => a.t - b.t);
-  return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: ks } };
+  const nueva = { t: fuente, v, ...(ya?.curva ? { curva: ya.curva } : {}) };
+  const lista = ya ? [...ks, nueva].sort((a, b) => a.t - b.t) : insertarClave(ks, nueva);
+  return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: lista } };
 }
 
 export function quitarClave(c, prop, fuente, tol = MISMA) {
   const ya = claveEn(c, prop, fuente, tol);
   const ks = (c.claves?.[prop] || []).filter((k) => k !== ya && Math.abs(k.t - fuente) > MISMA);
-  const claves = { ...(c.claves || {}), [prop]: ks };
+  const claves = { ...(c.claves || {}), [prop]: alQuitar(c.claves?.[prop] || [], ks) };
   if (!ks.length) delete claves[prop];
   return { ...c, claves: Object.keys(claves).length ? claves : undefined };
 }
@@ -904,7 +906,8 @@ export function quitarSeguirCara(c) {
 // `claves.velocidad` = [{ t: segundo del BRUTO, v: × (0,1 a 8), curva }], pegados al bruto como
 // los demás keyframes. Entre dos claves la velocidad pasa de una a otra con el tiempo DEL
 // MONTAJE (lineal o suave), así que el segundo del bruto es la integral de la velocidad:
-//   s(u) = s_i + ∫ v,  y entre dos claves Δu = Δs / media(v_i, v_i+1)  (lineal y suave: media 1/2).
+//   s(u) = s_i + ∫ v,  y entre dos claves Δu = Δs / media(v_i, v_i+1)  (lineal y suave: media 1/2;
+//   con tiradores o mantener, la integral de su curva).
 // Antes de la primera clave y después de la última, la velocidad de esa clave.
 // Modelo de duración (el de la velocidad constante): el clip conserva su tramo del bruto y su
 // duración en el montaje sigue a la curva, dur = ∫ ds / v. Cambiar la velocidad alarga o acorta
@@ -932,9 +935,10 @@ export const esRampa = (c) => !!c?.velocidad && c.velocidad.forma !== 'constante
 /** Factor de la velocidad constante del clip (1 si no tiene o si es una rampa). */
 export const factorConstante = (c) => (esConstante(c) ? limitarFactor(c.velocidad.factor) : 1);
 
-// Integral de la curva entre dos claves: g(w) = forma (0→1) y G(w) = ∫₀ʷ g (G(1) = 1/2 en las dos).
-const formaCurva = (curva, w) => (curva === 'lineal' ? w : w * w * (3 - 2 * w));
-const integralCurva = (curva, w) => (curva === 'lineal' ? (w * w) / 2 : w * w * w - (w * w * w * w) / 2);
+// Integral de la curva entre dos claves: g(w) = forma (0→1) y G(w) = ∫₀ʷ g (G(1) = 1/2 en lineal y
+// suave; con tiradores o mantener, la de shared/curvas.mjs).
+const formaCurva = (curva, w) => (esCurvaNueva(curva) ? pesoCurva(curva, w) : curva === 'lineal' ? w : w * w * (3 - 2 * w));
+export const integralCurva = (curva, w) => (esCurvaNueva(curva) ? integralPeso(curva, w) : curva === 'lineal' ? (w * w) / 2 : w * w * w - (w * w * w * w) / 2);
 
 /** Rampa de antes → claves de velocidad que dan el mismo tiempo (sobre el in y la dur del clip). */
 export function clavesDeRampa(vel, inicio, dur) {
@@ -975,11 +979,11 @@ function construirMapa(ks) {
     if (s.length && k.t - s[s.length - 1] < 1e-6) continue; // dos claves en el mismo sitio: vale la primera
     s.push(k.t);
     v.push(Math.max(0.01, k.v));
-    g.push(k.curva === 'lineal' ? 'lineal' : 'suave');
+    g.push(curvaVelocidad(k.curva));
   }
   if (!s.length) return null;
   const u = [0];
-  for (let i = 1; i < s.length; i++) u.push(u[i - 1] + (2 * (s[i] - s[i - 1])) / (v[i - 1] + v[i]));
+  for (let i = 1; i < s.length; i++) u.push(u[i - 1] + (esCurvaNueva(g[i]) ? (s[i] - s[i - 1]) / (v[i - 1] + (v[i] - v[i - 1]) * integralPeso(g[i], 1)) : (2 * (s[i] - s[i - 1])) / (v[i - 1] + v[i])));
   return { s, u, v, g };
 }
 
@@ -1248,10 +1252,10 @@ export function ponerClaveVelocidad(c, fuente, v, curva) {
   const ks = [...(x.claves?.velocidad || [])].filter((k) => Math.abs(k.t - fuente) > 1 / 120);
   const antes = (x.claves?.velocidad || []).find((k) => Math.abs(k.t - fuente) <= 1 / 120);
   if (!ks.length && !antes && fuente - x.in > 1 / 30) ks.push({ t: x.in, v: factorConstante(x), curva: 'suave' });
-  ks.push({ t: fuente, v: limitarFactor(v), curva: curva || antes?.curva || 'suave' });
-  ks.sort((a, b) => a.t - b.t);
+  const nueva = { t: fuente, v: limitarFactor(v), curva: curva || antes?.curva || 'suave' };
+  const lista = curva || antes ? [...ks, nueva].sort((a, b) => a.t - b.t) : insertarClave(ks, nueva, false);
   const { velocidad: _v, ...resto } = x;
-  return { ...resto, claves: { ...(x.claves || {}), velocidad: ks } };
+  return { ...resto, claves: { ...(x.claves || {}), velocidad: lista } };
 }
 
 /**
@@ -1261,7 +1265,7 @@ export function ponerClaveVelocidad(c, fuente, v, curva) {
 export function quitarClaveVelocidad(c, fuente, queda = 1) {
   const x = normalizarVelocidad(c);
   const ks = (x.claves?.velocidad || []).filter((k) => Math.abs(k.t - fuente) > 1 / 120);
-  if (ks.length) return { ...x, claves: { ...x.claves, velocidad: ks } };
+  if (ks.length) return { ...x, claves: { ...x.claves, velocidad: alQuitar(x.claves.velocidad, ks) } };
   const base = sinVelocidad(x);
   const k = limitarFactor(queda);
   return Math.abs(k - 1) < 1e-4 ? base : { ...base, velocidad: { forma: 'constante', factor: k } };
