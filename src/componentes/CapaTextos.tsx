@@ -17,10 +17,12 @@ import { esTitulo } from '../../shared/pistas.mjs';
 const cargadas = new Set<string>();
 /** Fuentes pedidas que aún no han llegado. */
 const cargando = new Set<Promise<unknown>>();
-/** Espera a todas las letras: la captura para exportar no puede fotografiar antes (saldría la de repuesto, y las palabras medidas con ella). */
+/** Espera a todas las letras (true si faltaba alguna: hay que volver a pintar): la captura para exportar no puede fotografiar antes (saldría la de repuesto, y las palabras medidas con ella). */
 export async function esperarFuentes() {
+  const faltaban = cargando.size > 0 || document.fonts.status === 'loading';
   while (cargando.size) await Promise.all(cargando);
   await document.fonts.ready;
+  return faltaban;
 }
 
 /** Carga con FontFace las fuentes de archivo de la plantilla (las del sistema ya están). */
