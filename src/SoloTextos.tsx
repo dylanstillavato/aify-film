@@ -55,6 +55,8 @@ function igualQueAntes() {
   );
 }
 
+const colorMarca = (k: number, provisional?: boolean) => `rgb(${k % 256}, ${Math.floor(k / 256) % 256}, ${provisional ? 8 : 7})`;
+
 export function SoloTextos() {
   const [estado, setEstado] = useState<{ p: Proyecto; t: number; k: number; foto: Foto; provisional?: boolean; otra?: number } | null>(null);
   useEffect(() => {
@@ -102,7 +104,11 @@ export function SoloTextos() {
             }),
         );
         await Promise.all(esperas);
-        flushSync(() => setEstado({ p: proyecto!, t, k, foto, otra: Math.random() }));
+        // Si no ha habido que esperar a nada, lo pintado ya vale: basta con poner la marca buena (pintar otra
+        // vez los rótulos de lienzo costaba el doble).
+        const marca = document.getElementById('marca-captura');
+        if (!otraVez && !esperas.length && marca) marca.style.background = colorMarca(k, false);
+        else flushSync(() => setEstado({ p: proyecto!, t, k, foto, otra: Math.random() }));
         // Igual que el anterior: no hay que esperar a que se pinte.
         if (igualQueAntes()) return void res('igual');
         requestAnimationFrame(() => res('nuevo'));
@@ -113,7 +119,7 @@ export function SoloTextos() {
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden' }}>
       <CapaTextos ancho={window.innerWidth} proyectoFijo={estado.p} tFijo={estado.t} pistas={foto.pistas} cromos={foto.cromos} sinTitulos={!foto.titulos} parte={foto.parte ?? undefined} capa={foto.capa ?? undefined} tinte={foto.parte === 'negativo'} />
-      <div style={{ position: 'fixed', left: 0, top: 0, width: 2, height: 2, background: `rgb(${estado.k % 256}, ${Math.floor(estado.k / 256) % 256}, ${estado.provisional ? 8 : 7})` }} />
+      <div id="marca-captura" style={{ position: 'fixed', left: 0, top: 0, width: 2, height: 2, background: colorMarca(estado.k, estado.provisional) }} />
     </div>
   );
 }
