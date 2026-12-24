@@ -12,6 +12,8 @@ import { DosFotogramas, MarchaVisor } from './Montaje';
 import { CapasNegativo, CapaTextos } from './CapaTextos';
 import { CapaPersona, FlashPersona } from './CapaPersona';
 import { MoverEnVisor } from './MoverEnVisor';
+import { CajaMascara } from './CajaMascara';
+import { CajaSeguir } from './SeguirPunto';
 import { CajaTransformar } from './CajaTransformar';
 import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
@@ -142,6 +144,8 @@ export function Visor() {
           <CamaraVisor lienzo={lienzo} />
           <MoverEnVisor />
           <CajaTransformar />
+          <CajaMascara />
+          <CajaSeguir />
           <GuiasCentro />
           {zonaSegura && proyecto.formato === '9:16' && (
             <div className="zona-segura" style={{ zIndex: 50 }}>

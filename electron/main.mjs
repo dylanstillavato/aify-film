@@ -20,6 +20,7 @@ import { FORMATOS, duracionProyecto, normalizarProyecto, rangosDe, tramosArriba 
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
 import { banderasCapas, conVentana, escenaDeTanda, fotosDeTanda, pideSilueta, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
 import { esTitulo } from '../shared/pistas.mjs';
+import { seguirPunto } from './seguimiento.mjs';
 import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
@@ -298,7 +299,7 @@ function motorTrozos() {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
   }
-  for (const f of ['incluidos.mjs', 'fondo.mjs', 'pila.mjs', '../shared/pila.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
+  for (const f of ['incluidos.mjs', 'fondo.mjs', 'pila.mjs', 'mascaras.mjs', 'borroso.mjs', '../shared/pila.mjs', '../shared/mascaras.mjs', '../shared/borroso.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
   try {
     h.update(fs.readdirSync(path.join(AQUI, '..', 'dist', 'assets')).sort().join(','));
   } catch {}
@@ -1112,6 +1113,35 @@ ipcMain.handle('medios:caras', async (_e, lista) => {
   );
 });
 ipcMain.handle('medios:trayectoriaCara', async (_e, medio, desde, dur) => trayectoriaCara(medio, desde, dur).catch(() => null));
+// Seguir un punto del vídeo (electron/seguimiento.mjs): uno a la vez, y se puede parar a mitad.
+let siguiendo = null;
+ipcMain.handle('medios:seguirPunto', async (_e, op) => {
+  if (siguiendo) throw new Error('Ya se está siguiendo un punto.');
+  const yo = (siguiendo = { fuera: false });
+  let ultimo = 0;
+  try {
+    const ruta = await proxy(op.medio);
+    return await seguirPunto(
+      { ...op, ruta },
+      {
+        cancelado: () => yo.fuera,
+        alProgreso: (hecho, total) => {
+          if (Date.now() - ultimo < 80 && hecho < total) return;
+          ultimo = Date.now();
+          enviar('seguir:progreso', { hecho, total });
+        },
+      },
+    );
+  } catch (e) {
+    if (yo.fuera) return null;
+    throw e;
+  } finally {
+    siguiendo = null;
+  }
+});
+ipcMain.handle('medios:seguirParar', async () => {
+  if (siguiendo) siguiendo.fuera = true;
+});
 ipcMain.handle('medios:priorizar', async (_e, clave) => priorizar(clave));
 ipcMain.handle('proyecto:leer', async (_e, ruta) => {
   const json = fs.readFileSync(ruta, 'utf8');

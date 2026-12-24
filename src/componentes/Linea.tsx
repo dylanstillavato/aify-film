@@ -886,7 +886,7 @@ const ClipVista = memo(function ClipVista(props: {
         {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
         {(hayPila(c) || hayFusion(c)) && (
-          <span className="marca-fx" title="Lleva efectos o un modo de fusión (Inspector)">
+          <span className="marca-fx" title="Lleva efectos, máscaras o un modo de fusión (Inspector)">
             fx
           </span>
         )}

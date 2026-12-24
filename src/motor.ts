@@ -17,6 +17,7 @@ import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from 
 import { audioDe, despertarAudio } from './audioPrevia';
 import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
 import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
+import { LienzoBorroso } from './borrosoVisor';
 import { marcha } from './marcha';
 import { crearGrupo, FondoVisor } from './fondoVisor';
 import { crearMarco, movido, vestirMarco, type Movido } from './movimientoVisor';
@@ -28,6 +29,7 @@ interface Ranura {
   el: HTMLMediaElement;
   marco: HTMLElement | null; // entrada, salida y zoom de la escena (src/movimientoVisor.ts)
   fondo?: FondoVisor | null; // fondo del clip (src/fondoVisor.ts)
+  borroso?: LienzoBorroso; // desenfoque de movimiento (src/borrosoVisor.ts)
   lut?: LienzoLut | null; // lienzo con el LUT en directo (vídeo con un look .cube)
   pila?: FiltroPila; // sus efectos, mientras dura un encadenado (cada lado lleva los suyos)
   clipId: string | null;
@@ -68,6 +70,7 @@ class MotorPista {
   lutImg: LienzoLut | null = null;
   marcoImg: HTMLElement | null = null;
   fondoImg: FondoVisor | null = null;
+  borrosoImg: LienzoBorroso | null = null;
   /** Envoltura de los medios de la pista: lleva el tratamiento del clip activo (filtro y viñeta). */
   envoltura: HTMLDivElement | null = null;
   vineta: HTMLDivElement | null = null;
@@ -411,6 +414,12 @@ class MotorPista {
     return true;
   }
 
+  /** Desenfoque de movimiento del clip de la ranura (lo que se ve ya está colocado). */
+  private desenfocar(r: Ranura, p: Proyecto, c: Clip, local: number, W: number, H: number) {
+    if (!c.obturador || !r.marco) return void r.borroso?.quitar();
+    (r.borroso ??= new LienzoBorroso(r.marco)).poner(p, c, p.medios[c.medio], this.lutVivo(c) && r.lut ? r.lut.canvas : (r.el as HTMLVideoElement), local, W, H);
+  }
+
   private buscar(r: Ranura, t: number) {
     if (r.el.seeking) r.objetivo = t;
     else r.el.currentTime = t;
@@ -482,9 +491,12 @@ class MotorPista {
           if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
           colocarMedio(this.img, enc, p.medios[activo.medio], W, H, brillo, activo.radio ? encuadreEn(activo, 0) : enc, mov?.M);
         }
+        if (activo.obturador && this.marcoImg) (this.borrosoImg ??= new LienzoBorroso(this.marcoImg)).poner(p, activo, p.medios[activo.medio], this.lutVivo(activo) && this.lutImg ? this.lutImg.canvas : this.img, t - activo.start, W, H);
+        else this.borrosoImg?.quitar();
       } else {
         vestirMarco(this.marcoImg, null, 0);
         this.fondoImg?.quitar();
+        this.borrosoImg?.quitar();
         this.img.style.opacity = '0';
         if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
       }
@@ -527,6 +539,7 @@ class MotorPista {
       }
       if (this.esVideo) {
         if (!this.mostrar(rActivo, activo!, oculta ? 0 : 1, extra ? '1' : '', encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo, movido(p, activo!, p.medios[activo!.medio], t - activo!.start, W, H), extra ? { p, t } : null)) listo = false;
+        this.desenfocar(rActivo, p, activo!, t - activo!.start, W, H);
       } else {
         el.muted = muda;
         // Fundidos de entrada y salida del clip.
@@ -568,6 +581,7 @@ class MotorPista {
           if (desvio > 1 / (2 * p.fps)) this.buscar(rExtra, esperadoB);
         }
         this.mostrar(rExtra, extra, oculta ? 0 : mezcla, '2', encuadreEn(extra, local), p.medios[extra.medio], W, H, 1, movido(p, extra, p.medios[extra.medio], local, W, H), { p, t });
+        this.desenfocar(rExtra, p, extra, local, W, H);
       }
     }
     if (this.esVideo) {
@@ -582,6 +596,7 @@ class MotorPista {
       if (r === rActivo || r === rExtra) continue;
       vestirMarco(r.marco, null, 0);
       r.fondo?.quitar();
+      r.borroso?.quitar();
       if (!r.el.paused) r.el.pause();
       if (this.esVideo) {
         (r.el as HTMLVideoElement).style.opacity = '0';

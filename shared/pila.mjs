@@ -4,6 +4,7 @@
 //
 // En el clip:
 //   pila:    [{ id, tipo, apagado?, v: { ajuste: valor } }], de arriba abajo en el orden en que se aplican
+//   mascaras: las que lo recortan o dicen dónde actúa cada efecto (shared/mascaras.mjs)
 //   fusion:  modo de fusión con lo que hay debajo (sin poner = normal)
 //   claves:  los keyframes de un ajuste van con los demás del clip, con el nombre «fx.tipo.id.ajuste»: así
 //            cortar, mover, copiar, cambiar la velocidad y el editor de curvas ya saben tratarlos.
@@ -13,6 +14,7 @@ import { FORMATOS, dimsGiradas, encuadreEn, fin, fuenteEn, localDeFuente, valorE
 import { libre } from './transformar.mjs';
 import { translucido } from './incluidos.mjs';
 import { seMueve } from './movimiento.mjs';
+import { ajustesDe, AJUSTES_MASCARA, hayMascaraClip, mascarasDe, puntosSanos } from './mascaras.mjs';
 
 const pct = (v) => `${Math.round(v * 100)} %`;
 const px = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')} px`;
@@ -53,11 +55,11 @@ export const cssFusion = (modo) => FUSIONES.find((x) => x.id === modo)?.css ?? '
 
 const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 const HEX = /^#[0-9a-f]{6}$/i;
-const ajusteDe = (tipo, k) => EFECTOS_PILA[tipo]?.ajustes.find((x) => x.k === k);
+const ajusteDe = (tipo, k) => (tipo === 'mascara' ? AJUSTES_MASCARA : EFECTOS_PILA[tipo]?.ajustes)?.find((x) => x.k === k);
 
 // ── Nombre de los keyframes de un ajuste ──────────────────────────────
 export const propFx = (e, k) => `fx.${e.tipo}.${e.id}.${k}`;
-/** { tipo, id, k, a (su ficha) } de un «fx.tipo.id.ajuste», o null. */
+/** { tipo, id, k, a (su ficha) } de un «fx.tipo.id.ajuste», o null. (Las máscaras, shared/mascaras.mjs, son «fx.mascara.id.ajuste»). */
 export function deProp(prop) {
   if (typeof prop !== 'string' || !prop.startsWith('fx.')) return null;
   const [, tipo, id, k] = prop.split('.');
@@ -66,27 +68,31 @@ export function deProp(prop) {
 }
 export const nombreFx = (prop) => {
   const d = deProp(prop);
-  return d ? `${d.a.n} (${EFECTOS_PILA[d.tipo].nombre.toLowerCase()})` : prop;
+  return d ? `${d.a.n} (${d.tipo === 'mascara' ? `máscara ${d.id.slice(1)}` : EFECTOS_PILA[d.tipo].nombre.toLowerCase()})` : prop;
 };
 export function limitarFx(prop, v) {
   const d = deProp(prop);
   return d ? lim(v, d.a.min, d.a.max) : v;
 }
+/** En qué lista del clip está lo que nombra un «fx.…». */
+const listaDe = (d) => (d.tipo === 'mascara' ? 'mascaras' : 'pila');
 /** Lo guardado en el efecto (sin mirar sus keyframes). */
 export function baseFx(c, prop) {
   const d = deProp(prop);
   if (!d) return undefined;
-  const v = c?.pila?.find((e) => e.id === d.id)?.v?.[d.k];
-  return Number.isFinite(v) ? v : d.a.de;
+  const v = c?.[listaDe(d)]?.find((e) => e.id === d.id)?.v?.[d.k];
+  return d.a.forma ? puntosSanos(v) : Number.isFinite(v) ? v : d.a.de;
 }
 /** El clip con ese ajuste cambiado (sin tocar sus keyframes). */
 export function ponerBaseFx(c, prop, v) {
   const d = deProp(prop);
-  if (!d || !c.pila) return c;
-  return { ...c, pila: c.pila.map((e) => (e.id === d.id ? { ...e, v: { ...e.v, [d.k]: v } } : e)) };
+  const l = d && listaDe(d);
+  if (!l || !c[l]) return c;
+  return { ...c, [l]: c[l].map((e) => (e.id === d.id ? { ...e, v: { ...e.v, [d.k]: v } } : e)) };
 }
-/** Los ajustes con keyframes posibles de la pila del clip. */
-export const propsFx = (c) => (c.pila || []).filter((e) => EFECTOS_PILA[e.tipo]).flatMap((e) => EFECTOS_PILA[e.tipo].ajustes.filter((a) => !a.color && !a.fijo).map((a) => propFx(e, a.k)));
+/** Los ajustes con keyframes posibles de la pila del clip y de sus máscaras. */
+export const propsFx = (c) => [...propsPila(c), ...mascarasDe(c).flatMap((m) => ajustesDe(m).map((a) => propFx({ tipo: 'mascara', id: m.id }, a.k)))];
+const propsPila = (c) => (c.pila || []).filter((e) => EFECTOS_PILA[e.tipo]).flatMap((e) => EFECTOS_PILA[e.tipo].ajustes.filter((a) => !a.color && !a.fijo).map((a) => propFx(e, a.k)));
 /** Los que ya los llevan, en el orden de la pila. */
 export const propsFxConClaves = (c) => propsFx(c).filter((k) => c.claves?.[k]?.length);
 
@@ -120,7 +126,8 @@ function nada(tipo, v) {
 
 /** Efectos encendidos del clip. */
 export const efectosDe = (c) => (Array.isArray(c?.pila) ? c.pila.filter((e) => e && !e.apagado && EFECTOS_PILA[e.tipo]) : []);
-export const hayPila = (c) => efectosDe(c).length > 0;
+/** ¿Lleva efectos o máscaras? (las dos cosas van en el mismo filtro). */
+export const hayPila = (c) => efectosDe(c).length > 0 || hayMascaraClip(c);
 /** ¿Cambia la pila con el tiempo? (keyframes, o grano, que es otro en cada fotograma). */
 export const pilaAnimada = (c) => efectosDe(c).some((e) => e.tipo === 'grano' || EFECTOS_PILA[e.tipo].ajustes.some((a) => c.claves?.[propFx(e, a.k)]?.length));
 
@@ -260,7 +267,7 @@ const tapados = new WeakMap(); // clip → { clave, r }
  */
 export function tapaLienzo(p, c, m) {
   const entero = m?.tipo === 'video' ? m.compuesto || SIN_ALFA.has(m.codec) : m?.incluido ? !translucido(m) && !esAjuste(m) : /\.jpe?g$/i.test(m?.ruta || '');
-  if (!entero || c.ventana || c.fondo || hayFusion(c) || !m.ancho) return false;
+  if (!entero || c.ventana || c.fondo || hayFusion(c) || hayMascaraClip(c) || !m.ancho) return false;
   const clave = `${p.formato}|${m.ancho}x${m.alto}|${p.fps}`;
   const ya = tapados.get(c);
   if (ya?.clave === clave) return ya.r && !seMueve(p, c);
@@ -278,17 +285,29 @@ export function tapaLienzo(p, c, m) {
 }
 
 // ── Editar la pila ────────────────────────────────────────────────────
-const conPila = (c, pila, claves = c.claves) => {
-  const { pila: _p, claves: _k, ...resto } = c;
-  return { ...resto, ...(pila.length ? { pila } : {}), ...(claves && Object.keys(claves).length ? { claves } : {}) };
+// (las máscaras de un efecto, `efecto: id`, van con él: al duplicarlo, copiarlo o quitarlo)
+const conPila = (c, pila, claves = c.claves, mascaras = c.mascaras) => {
+  const { pila: _p, claves: _k, mascaras: _m, ...resto } = c;
+  return { ...resto, ...(pila.length ? { pila } : {}), ...(mascaras?.length ? { mascaras } : {}), ...(claves && Object.keys(claves).length ? { claves } : {}) };
 };
-const sinClavesDe = (claves, e) => (claves ? Object.fromEntries(Object.entries(claves).filter(([k]) => !k.startsWith(`fx.${e.tipo}.${e.id}.`))) : claves);
+export const sinClavesDe = (claves, e) => (claves ? Object.fromEntries(Object.entries(claves).filter(([k]) => !k.startsWith(`fx.${e.tipo}.${e.id}.`))) : claves);
 /** Un id que no use ningún efecto del clip. */
-const idLibre = (pila) => {
+export const idLibre = (pila, letra = 'e') => {
   let n = pila.length + 1;
-  while (pila.some((e) => e.id === `e${n}`)) n++;
-  return `e${n}`;
+  while (pila.some((e) => e.id === `${letra}${n}`)) n++;
+  return `${letra}${n}`;
 };
+const deMascara = (m) => ({ tipo: 'mascara', id: m.id });
+/** Las máscaras del efecto `de` copiadas para el efecto `a`, con sus keyframes: { mascaras, claves } del clip entero. */
+function copiarMascaras(c, de, a, claves) {
+  const mascaras = [...(c.mascaras || [])];
+  for (const m of mascarasDe(c).filter((x) => x.efecto === de)) {
+    const n = { ...structuredClone(m), id: idLibre(mascaras, 'm'), efecto: a };
+    mascaras.push(n);
+    for (const x of ajustesDe(m)) if (c.claves?.[propFx(deMascara(m), x.k)]) claves[propFx(deMascara(n), x.k)] = structuredClone(c.claves[propFx(deMascara(m), x.k)]);
+  }
+  return mascaras;
+}
 /** El clip con un efecto más, al final (se aplica el último), con sus ajustes de fábrica. */
 export function anadirEfecto(c, tipo) {
   if (!EFECTOS_PILA[tipo]) return c;
@@ -297,7 +316,9 @@ export function anadirEfecto(c, tipo) {
 }
 export function quitarEfecto(c, id) {
   const e = c.pila?.find((x) => x.id === id);
-  return e ? conPila(c, c.pila.filter((x) => x !== e), sinClavesDe(c.claves, e)) : c;
+  if (!e) return c;
+  const suyas = mascarasDe(c).filter((m) => m.efecto === id);
+  return conPila(c, c.pila.filter((x) => x !== e), suyas.reduce((k, m) => sinClavesDe(k, deMascara(m)), sinClavesDe(c.claves, e)), c.mascaras?.filter((m) => !suyas.includes(m)));
 }
 /** Todos fuera, con sus keyframes. */
 export const quitarPila = (c) => (c.pila || []).reduce((x, e) => quitarEfecto(x, e.id), c);
@@ -318,7 +339,8 @@ export function duplicarEfecto(c, id) {
   const n = { ...structuredClone(e), id: idLibre(c.pila) };
   const claves = { ...c.claves };
   for (const a of EFECTOS_PILA[e.tipo].ajustes) if (c.claves?.[propFx(e, a.k)]) claves[propFx(n, a.k)] = structuredClone(c.claves[propFx(e, a.k)]);
-  return conPila(c, [...c.pila.slice(0, i + 1), n, ...c.pila.slice(i + 1)], claves);
+  const mascaras = copiarMascaras(c, id, n.id, claves);
+  return conPila(c, [...c.pila.slice(0, i + 1), n, ...c.pila.slice(i + 1)], claves, mascaras);
 }
 /**
  * Lo que se copia de una pila (`ids`: solo esos): cada efecto con sus keyframes en segundos desde el
@@ -327,21 +349,31 @@ export function duplicarEfecto(c, id) {
  * @param {string[] | null} [ids]
  */
 export function copiarEfectos(c, ids = null) {
+  const clavesDe = (e, ajustes) => Object.fromEntries(ajustes.filter((a) => c.claves?.[propFx(e, a.k)]?.length).map((a) => [a.k, c.claves[propFx(e, a.k)].map((k) => ({ ...structuredClone(k), t: localDeFuente(c, k.t) }))]));
   return (c.pila || [])
     .filter((e) => EFECTOS_PILA[e.tipo] && (!ids || ids.includes(e.id)))
-    .map((e) => ({
-      ...structuredClone(e),
-      claves: Object.fromEntries(EFECTOS_PILA[e.tipo].ajustes.filter((a) => c.claves?.[propFx(e, a.k)]?.length).map((a) => [a.k, c.claves[propFx(e, a.k)].map((k) => ({ ...structuredClone(k), t: localDeFuente(c, k.t) }))])),
-    }));
+    .map((e) => {
+      const mascaras = mascarasDe(c).filter((m) => m.efecto === e.id).map((m) => ({ ...structuredClone(m), claves: clavesDe(deMascara(m), ajustesDe(m)) }));
+      return { ...structuredClone(e), claves: clavesDe(e, EFECTOS_PILA[e.tipo].ajustes), ...(mascaras.length ? { mascaras } : {}) };
+    });
 }
 /** Pega efectos copiados al final de la pila del clip; sus keyframes, a la misma distancia del principio. */
 export function pegarEfectos(c, copia) {
   const pila = [...(c.pila || [])];
+  const mascaras = [...(c.mascaras || [])];
   const claves = { ...c.claves };
-  for (const { claves: ks, ...e } of copia) {
+  const ponerClaves = (n, ks) => {
+    for (const [k, l] of Object.entries(ks || {})) claves[propFx(n, k)] = l.map((x) => ({ ...structuredClone(x), t: Math.round(fuenteEn(c, x.t) * 1e6) / 1e6 }));
+  };
+  for (const { claves: ks, mascaras: ms = [], ...e } of copia) {
     const n = { ...structuredClone(e), id: idLibre(pila) };
     pila.push(n);
-    for (const [k, l] of Object.entries(ks || {})) claves[propFx(n, k)] = l.map((x) => ({ ...structuredClone(x), t: Math.round(fuenteEn(c, x.t) * 1e6) / 1e6 }));
+    ponerClaves(n, ks);
+    for (const { claves: kms, ...m } of ms) {
+      const x = { ...structuredClone(m), id: idLibre(mascaras, 'm'), efecto: n.id };
+      mascaras.push(x);
+      ponerClaves(deMascara(x), kms);
+    }
   }
-  return conPila(c, pila, claves);
+  return conPila(c, pila, claves, mascaras);
 }

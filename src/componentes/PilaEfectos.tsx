@@ -2,16 +2,18 @@
 // keyframes en cada ajuste), su modo de fusión y su opacidad. Lo que hace cada cosa, en src/pila.ts.
 import { useRef, useState } from 'react';
 import { EFECTOS_PILA, esAjuste, FUSIONES, fusionDe, hayDebajo, propFx } from '../../shared/pila.mjs';
-import { claveEn, fuenteEn, medioFotograma, valorEn } from '../../shared/modelo.mjs';
+import { borrosoDe, OBTURADOR_MAX, obturadorDe } from '../../shared/borroso.mjs';
+import { claveEn, FORMATOS, fuenteEn, medioFotograma, valorEn } from '../../shared/modelo.mjs';
 import { saltarClave } from '../acciones';
 import { useEstado, useReloj } from '../estado';
-import { alternarClaveAjuste, alternarOpacidad, cambiarAjuste, cambiarOpacidad, colorEfecto, conEfectos, copiaEfecto, copiarPila, cuantosCopiados, encenderEfecto, fueraEfecto, hayEfectosCopiados, ordenarEfecto, pegarPila, ponerEfecto, ponerFusion } from '../pila';
+import { alternarClaveAjuste, alternarOpacidad, cambiarAjuste, cambiarObturador, cambiarOpacidad, colorEfecto, conEfectos, copiaEfecto, copiarPila, cuantosCopiados, encenderEfecto, fueraEfecto, hayEfectosCopiados, ordenarEfecto, pegarPila, ponerEfecto, ponerFusion } from '../pila';
 import type { Clip, EfectoPila, Fusion, PropClave } from '../tipos';
 import { FilaColor } from './CamposGrafico';
 import { Icono } from './Iconos';
+import { EditorMascaras } from './Mascaras';
 import './pila-efectos.css';
 
-interface Ficha {
+export interface Ficha {
   k: string;
   n: string;
   de: any;
@@ -25,7 +27,7 @@ interface Ficha {
 const TIPOS = EFECTOS_PILA as unknown as Record<string, { nombre: string; ajustes: Ficha[]; ayuda?: string }>;
 
 /** Deslizador con el rombo de sus keyframes. */
-function Animable({ clip, prop, n, a, valor, poner, alternar }: { clip: Clip; prop: PropClave; n: string; a: Ficha; valor: number; poner: (v: number) => void; alternar?: () => void }) {
+export function Animable({ clip, prop, n, a, valor, poner, alternar }: { clip: Clip; prop: PropClave; n: string; a: Ficha; valor: number; poner: (v: number) => void; alternar?: () => void }) {
   const { t } = useReloj();
   const tol = medioFotograma(useEstado((e) => e.proyecto.fps));
   const enCabezal = !!claveEn(clip, prop, fuenteEn(clip, Math.min(clip.dur, Math.max(0, t - clip.start))), tol);
@@ -45,7 +47,7 @@ function Animable({ clip, prop, n, a, valor, poner, alternar }: { clip: Clip; pr
   );
 }
 
-const useLocal = (clip: Clip) => {
+export const useLocal = (clip: Clip) => {
   const { t } = useReloj();
   return Math.min(clip.dur, Math.max(0, t - clip.start));
 };
@@ -88,6 +90,7 @@ function Tarjeta({ clip, e, i, arrastre, alArrastrar }: { clip: Clip; e: EfectoP
             return <Animable key={a.k} clip={clip} prop={prop} n={a.n} a={a} valor={valor} poner={(v) => cambiarAjuste(clip, prop, v)} alternar={a.fijo ? undefined : () => alternarClaveAjuste(clip, prop)} />;
           })}
           {def.ayuda && <p className="ayuda">{def.ayuda}</p>}
+          <EditorMascaras clip={clip} efecto={e.id} />
         </>
       )}
     </div>
@@ -124,13 +127,42 @@ export function EditorFusion({ clip, texto = false }: { clip: Clip; texto?: bool
   );
 }
 
+/** Desenfoque de movimiento: encender y cuánto tiempo está abierto el obturador. */
+export function EditorObturador({ clip }: { clip: Clip }) {
+  const p = useEstado((e) => e.proyecto);
+  const m = p.medios[clip.medio];
+  const v = clip.obturador ?? 0;
+  const texto = !!(clip.texto || clip.grafico);
+  const noVale = v > 0 && !obturadorDe(clip);
+  const quieto = v > 0 && !noVale && !texto && !borrosoDe(p, clip, m, FORMATOS[p.formato].w, FORMATOS[p.formato].h);
+  return (
+    <div className="pila-efectos">
+      <label className="casilla" title="Difumina el clip en la dirección en la que se mueve, como una cámara: con sus keyframes de posición, zoom y giro, y al entrar y salir">
+        <input type="checkbox" checked={v > 0} onChange={(e) => cambiarObturador(clip, e.target.checked ? 180 : 0)} /> Desenfoque de movimiento
+      </label>
+      {v > 0 && (
+        <div className="fila-animable" data-obturador>
+          <label className="campo" title="Cuánto tiempo está abierto: 180° es medio fotograma, lo normal en cine. Doble clic: 180°">
+            <span>Obturador</span>
+            <input type="range" min={10} max={OBTURADOR_MAX} step={5} value={v} onChange={(e) => cambiarObturador(clip, Number(e.target.value))} onDoubleClick={() => cambiarObturador(clip, 180)} />
+            <span className="valor">{Math.round(v)}°</span>
+          </label>
+          <span className="sin-rombo" />
+        </div>
+      )}
+      {noVale && <p className="ayuda">Con perspectiva o con el fondo del clip no se puede: sale sin desenfocar.</p>}
+      {quieto && <p className="ayuda">Este clip no se mueve: ponle keyframes de posición, zoom o giro, o una entrada.</p>}
+    </div>
+  );
+}
+
 export function EditorEfectos({ clip }: { clip: Clip }) {
   const caja = useRef<HTMLDivElement>(null);
   const [arrastre, setArrastre] = useState<{ id: string; a: number } | null>(null);
   const cuantos = useEstado((e) => conEfectos(e.proyecto, clip).length);
   const ajuste = useEstado((e) => esAjuste(e.proyecto.medios[clip.medio]));
   const pila = clip.pila || [];
-  const animado = Object.keys(clip.claves || {}).some((k) => k.startsWith('fx.'));
+  const animado = Object.keys(clip.claves || {}).some((k) => k.startsWith('fx.') && !k.startsWith('fx.mascara.'));
 
   const arrastrar = (ev: React.PointerEvent, id: string) => {
     if (ev.button !== 0) return;
