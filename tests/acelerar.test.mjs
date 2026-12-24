@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { conChip, esPuntual, fichaDe, lecturaCorta, nombresFiltros, rutasVideo } from '../electron/acelerar.mjs';
-import { construirGrafo, dondeReduce, exportarTrozo, vinetaDeprisa } from '../electron/exportar.mjs';
+import { construirGrafo, dejaHueco, dondeReduce, exportarTrozo, vinetaDeprisa } from '../electron/exportar.mjs';
 import { soloVideos, turnos } from '../electron/trozos.mjs';
 import { FFMPEG, FFPROBE } from '../electron/binarios.mjs';
 
@@ -102,9 +102,10 @@ for (const [nombre, clip, vent] of [
   ['corte normal', {}, ventana],
   ['zoom con keyframes', { claves: { escala: [{ t: 1, v: 1, curva: 'lineal' }, { t: 3.5, v: 1.6, curva: 'suave' }] }, trato: { vineta: Math.PI / 5, vinetaPegada: true } }, ventana],
   ['más pequeño que el lienzo', { escala: 0.6, x: 0.1 }, ventana],
+  ['zoom que deja hueco', { claves: { escala: [{ t: 0.5, v: 0.5, curva: 'lineal' }, { t: 3, v: 1.2, curva: 'suave' }] }, trato: { vineta: Math.PI / 5, vinetaPegada: true } }, ventana],
   ['posición con keyframes', { claves: { x: [{ t: 1, v: 0, curva: 'lineal' }, { t: 3.5, v: 0.3, curva: 'suave' }] } }, ventana],
   ['velocidad con keyframes', { claves: rampa }, { fa: 40, fb: 55, a: 1.6, b: 2.2 }],
-  ['velocidad fija', { velocidad: 0.6 }, ventana],
+  ['velocidad fija', { velocidad: { forma: 'constante', factor: 0.6 } }, ventana],
   ['giro libre con keyframes', { claves: { giro: [{ t: 1, v: 0, curva: 'lineal' }, { t: 3.5, v: 20, curva: 'suave' }] } }, ventana],
 ])
   test(`mismos fotogramas y mismo color por los dos caminos: ${nombre}`, async () => {
@@ -125,6 +126,27 @@ for (const [nombre, clip, vent] of [
     const s = parecido(a, b);
     assert.ok(s > 0.98, `SSIM ${s}`); // un fotograma de más o de menos baja de 0,95
   });
+
+test('zoom animado que deja hueco: negro, no el borde estirado', async () => {
+  const p = proyecto({ look: null, trato: null, claves: { escala: [{ t: 0.5, v: 0.5, curva: 'lineal' }, { t: 3, v: 1.2, curva: 'lineal' }] } });
+  assert.equal(dejaHueco(p.clips[0], p.medios.m, { W: 1920, H: 1080, fps: 25 }), true);
+  const sinHueco = { ...p.clips[0], claves: { escala: [{ t: 0.5, v: 1, curva: 'lineal' }, { t: 3, v: 1.2, curva: 'lineal' }] } };
+  assert.equal(dejaHueco(sinHueco, p.medios.m, { W: 1920, H: 1080, fps: 25 }), false);
+  assert.equal(dejaHueco({ ...sinHueco, x: 0.1 }, p.medios.m, { W: 1920, H: 1080, fps: 25 }), true);
+  for (const despacio of ['0', '1']) {
+    process.env.AIFY_FILM_DESPACIO = despacio;
+    const f = path.join(tmp, 'hueco.mp4');
+    await exportarTrozo(p, { ventana: { fa: 0, fb: 3, a: 0, b: 0.12 }, salida: f, dirTmp: tmp }).promesa;
+    const luma = execFileSync(FFMPEG, ['-v', 'error', '-i', f, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1e8 });
+    const en = (x, y) => luma[y * 1920 + x];
+    // A la mitad de tamaño ocupa de 480 a 1440 y de 270 a 810.
+    for (const [x, y] of [[100, 100], [960, 200], [400, 540], [1500, 540], [960, 900]]) assert.ok(en(x, y) <= 2, `(${x}, ${y}) = ${en(x, y)}`);
+    let suma = 0;
+    for (let x = 500; x < 1420; x += 10) suma += en(x, 540);
+    assert.ok(suma / 92 > 30);
+  }
+  delete process.env.AIFY_FILM_DESPACIO;
+});
 
 test('la viñeta deprisa es la de ffmpeg', () => {
   const [a, b] = ['va.png', 'vb.png'].map((x) => path.join(tmp, x));

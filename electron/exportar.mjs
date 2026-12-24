@@ -575,7 +575,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
       ...filtrosGiro(c),
     ].filter(Boolean).join(',');
     const estados = estadosMedio(proyecto, c, m, { W, H, fps, desdeF: Math.round(local0 * fps), N: nf });
-    if (libre(c) || estados) {
+    if (libre(c) || estados || dejaHueco(c, m, { W, H, fps })) {
       // Transformación libre, entrada o salida: la silueta pasa por la misma geometría que el vídeo.
       const geo = estados ? geometriaMuestreada(c, m, { W, H, fps, gris: true, desde: local0, estados }) : geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})`, desde: local0 });
       if (!geo) {
@@ -681,6 +681,24 @@ export function dondeReduce(geo, area) {
   return -1;
 }
 
+/**
+ * Clip con el zoom animado que en algún momento no llega a tapar el lienzo. El camino del zoom recorta la
+ * parte del bruto que se ve, y donde no hay bruto `perspective` estira el borde; estos van por la
+ * transformación libre, que fuera de la imagen deja ver lo de debajo (negro en la pista de abajo).
+ */
+export function dejaHueco(c, m, { W, H, fps }) {
+  if (!(c.claves?.escala?.length > 1)) return false;
+  const g = dimsGiradas(m, c);
+  const cubrir = Math.max(W / g.ancho, H / g.alto);
+  const N = Math.max(1, Math.ceil(c.dur * fps - 1e-6));
+  for (let k = 0; k < N; k++) {
+    const e = encuadreEn(c, k / fps);
+    // Lo que sobra por cada lado menos lo que se ha movido (un píxel de margen por el redondeo a pares).
+    if ((g.ancho * cubrir * e.escala - W) / 2 - Math.abs(e.x) * W < -1 || (g.alto * cubrir * e.escala - H) / 2 - Math.abs(e.y) * H < -1) return true;
+  }
+  return false;
+}
+
 const CELDA_VINETA = 16;
 /**
  * La viñeta de ffmpeg (cos⁴ del ángulo por la distancia al centro) multiplicando por un mapa a 10 bits.
@@ -720,8 +738,8 @@ export function construirGrafo(proyecto, op = {}) {
   const prisa = op.prisa || null;
   const medio = (c) => proyecto.medios[c.medio];
   // Tratamiento del clip (viñeta, B/N, rojo, oscuro, cromático) como trozo de cadena con su coma.
-  const trato = (c) => {
-    const f = filtrosTratoDe(c);
+  const trato = (c, zoom) => {
+    const f = filtrosTratoDe(c, zoom);
     return f.length ? `${f.join(',')},` : '';
   };
   // `escalas` = lo que ha crecido la imagen en cada fotograma desde el principio del clip (viñeta pegada);
@@ -1029,7 +1047,17 @@ export function construirGrafo(proyecto, op = {}) {
       // Entrada, salida, «se queda atrás» o zoom de la escena (electron/movimiento.mjs): desde el
       // primer fotograma que sale de la cadena.
       const estados = estadosMedio(proyecto, c0, m, { W, H, fps, desdeF, N: finalF });
-      if (libre(c) || estados) {
+      // Lo que ha crecido la imagen desde el principio del clip, para la viñeta pegada: { zoom, escalas }.
+      const crecido = () => {
+        const v0 = valorEn(c, 'escala', c.in);
+        const t = lee && desdeF ? `(n/${fps}+${n(desdeF / fps)})` : `(n/${fps})`;
+        return {
+          zoom: `(${expresionClave(c, 'escala', 1).replace(/\bt\b/g, t)})/${n(v0)}`,
+          escalas: c.trato?.vinetaPegada ? Array.from({ length: finalF }, (_, j) => encuadreEn(c, (desdeF + j) / fps).escala / v0) : null,
+        };
+      };
+      const hueco_ = !libre(c) && !estados && dejaHueco(c, m, { W, H, fps });
+      if (libre(c) || estados || hueco_) {
         // Transformación libre: la misma matriz que la vista previa, con perspective.
         const margen = estados ? margenDesenfoque(estados) : 0;
         const geo = estados ? geometriaMuestreada(c0, m, { W, H, fps, desde: desdeF / fps, estados, margen }) : geometriaLibre(c, m, { W, H, fps, ...(lee ? { tiempo: `((in-1)/${fps}+${n(desdeF / fps)})`, desde: desdeF / fps } : {}) });
@@ -1050,7 +1078,7 @@ export function construirGrafo(proyecto, op = {}) {
           filtros.push(`[${a}][${msk}]alphamerge,${cadenaLibre.slice(marca + 1).join(',')}[${sc}]`);
         }
         filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
-        filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,${trato(c)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
+        filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,${trato(c, hueco_ ? crecido() : undefined)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
         return et;
       }
       const cubrir = Math.max(W / g.ancho, H / g.alto) * (c.escala ?? 1);
@@ -1099,7 +1127,7 @@ export function construirGrafo(proyecto, op = {}) {
                 ...colorYGeometria(c, look, negro, [`scale=${Sw}:${Sh}:flags=bicubic`]),
                 `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame`,
                 `scale=${W}:${H}:flags=bicubic`,
-                ...filtrosTratoDe(c, { zoom: `(${esc.replace(/\bt\b/g, `(n/${fps})`)})/${n(valorEn(c, 'escala', c.in))}`, escalas: c.trato?.vinetaPegada ? Array.from({ length: finalF }, (_, j) => encuadreEn(c, (desdeF + j) / fps).escala / valorEn(c, 'escala', c.in)) : null }),
+                ...filtrosTratoDe(c, crecido()),
                 `format=${pix}`,
                 // Deprisa, sin el fondo de debajo: el fotograma ya sale entero, del tamaño del lienzo.
                 ...(prisa ? ['setsar=1', 'tpad=stop_mode=clone:stop_duration=1', `trim=end_frame=${finalF}`, 'setpts=PTS-STARTPTS'] : [])].filter(Boolean).join(',') + (prisa ? `${tras}[${et}]` : `[${sc}]`),
