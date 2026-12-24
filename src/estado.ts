@@ -2,6 +2,7 @@
 // (el reloj cambia 60 veces por segundo y no debe repintar toda la app).
 
 import { useSyncExternalStore } from 'react';
+import { incluidosAlFormato } from '../shared/incluidos.mjs';
 import { proyectoVacio } from '../shared/modelo.mjs';
 import type { EstadoMedio, Palabra, Proyecto } from './tipos';
 
@@ -60,7 +61,8 @@ let futuro: Proyecto[] = [];
 /** Cambia el proyecto dejando un paso de deshacer. */
 export function cambiar(fn: (p: Proyecto) => Proyecto, extra: Partial<Estado> = {}) {
   const antes = almacen.get().proyecto;
-  const despues = fn(antes);
+  let despues = fn(antes);
+  if (despues.formato !== antes.formato) despues = incluidosAlFormato(despues) as Proyecto;
   if (despues === antes) return;
   pasado.push(antes);
   if (pasado.length > 300) pasado.shift();
@@ -73,6 +75,23 @@ export function marcarPaso() {
   pasado.push(almacen.get().proyecto);
   if (pasado.length > 300) pasado.shift();
   futuro = [];
+}
+// Un deslizador o un selector de color cambian el proyecto a cada píxel: con la misma pulsación del
+// ratón (o de la tecla) y sobre lo mismo, todo va en un solo paso de deshacer.
+let pulsacion = 0;
+let ultimoGesto = '';
+let trasGesto: Proyecto | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => pulsacion++, true);
+  window.addEventListener('keydown', (e) => !e.repeat && pulsacion++, true);
+}
+/** Como `cambiar`, pero lo que venga del mismo gesto (`que` = qué se está cambiando) no deja más pasos. */
+export function cambiarEnGesto(que: string, fn: (p: Proyecto) => Proyecto) {
+  const clave = `${pulsacion}|${que}`;
+  if (clave === ultimoGesto && almacen.get().proyecto === trasGesto) cambiarSinPaso(fn);
+  else cambiar(fn);
+  ultimoGesto = clave;
+  trasGesto = almacen.get().proyecto;
 }
 /** Un arrastre que ha acabado donde empezó no deja paso. */
 export const quitarPaso = () => void pasado.pop();

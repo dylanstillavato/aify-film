@@ -11,6 +11,7 @@ import { despremultiplicar } from '../shared/imagen.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
 import { exportar, leerLook, pintarCompuesto } from './exportar.mjs';
 import { crearTrozos } from './trozos.mjs';
+import { conArchivo, esElUltimo } from './incluidos.mjs';
 import * as higgsfield from './higgsfield.mjs';
 import * as byteplus from './byteplus.mjs';
 import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
@@ -193,6 +194,17 @@ function faltaArchivo(ruta) {
 
 async function prepararMedio(id, medio) {
   const avisar = (cambios) => enviar('medio:progreso', { id, ...cambios });
+  if (medio.incluido) {
+    // Color, degradado o textura: su PNG (electron/incluidos.mjs) hace también de miniatura.
+    try {
+      const { ruta } = conArchivo(medio, CACHE, id);
+      siFalta(ruta, () => esElUltimo(id, ruta) && prepararMedio(id, medio));
+      const url = servidor.url(ruta);
+      return avisar({ urlProxy: url, proxyPct: 1, error: undefined, tira: { url, n: 1, intervalo: 1e9, ancho: medio.ancho, alto: medio.alto } });
+    } catch (e) {
+      return avisar({ error: String(e.message || e).slice(0, 400) });
+    }
+  }
   if (medio.vozLimpia && fs.existsSync(medio.vozLimpia)) avisar({ urlVoz: servidor.url(medio.vozLimpia) });
   try {
     if (medio.compuesto) {
@@ -286,6 +298,7 @@ function motorTrozos() {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
   }
+  for (const f of ['incluidos.mjs', 'fondo.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
   try {
     h.update(fs.readdirSync(path.join(AQUI, '..', 'dist', 'assets')).sort().join(','));
   } catch {}
@@ -1052,7 +1065,7 @@ ipcMain.handle('medios:fotogramaLook', async (_e, medio, t, look) => {
   return r ? servidor.url(r) : null;
 });
 ipcMain.handle('medios:fotograma', async (_e, medio, t) => {
-  const r = await fotograma(medio, t).catch(() => null);
+  const r = await fotograma(conArchivo(medio, CACHE), t).catch(() => null);
   return r ? servidor.url(r) : null;
 });
 ipcMain.handle('medios:caras', async (_e, lista) => {

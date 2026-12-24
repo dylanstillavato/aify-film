@@ -14,6 +14,8 @@ export interface Medio {
   clave: string;
   /** Voz limpiada con IA (WAV aparte): la usan las pistas de audio en la vista previa y al exportar. */
   vozLimpia?: string;
+  /** Color, degradado o textura hecho por código, sin archivo (shared/incluidos.mjs). */
+  incluido?: Incluido;
   /** Clip unido: su «bruto» es este pequeño montaje (shared/compuestos.mjs), sin archivo propio. */
   compuesto?: { version: 1; formato: Formato; fps: number; origen: number; pistas: Pista[]; clips: Clip[]; medios: Record<string, Medio> };
 }
@@ -82,8 +84,37 @@ export interface Clip {
   transicion?: { entra?: Fundido; sale?: Fundido }; // vídeo: fundido en el corte con el clip de antes (o desde negro) y a negro al final (shared/transiciones.mjs)
   congelado?: boolean; // fotograma congelado: enseña todo el rato el fotograma del bruto en `in` («Congelar aquí», ⇧F)
   radio?: number; // vídeo o imagen: esquinas redondeadas (px del lienzo a 1080 en el lado corto), con la transformación (⌘T)
+  fondo?: FondoClip; // vídeo o imagen: con qué se rellena el lienzo donde no llega (shared/fondo.mjs)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
   desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
+}
+
+/** Fondo del clip: un color, un degradado o el propio plano ampliado y desenfocado. */
+export interface FondoClip {
+  tipo: 'desenfoque' | 'color' | 'degradado';
+  color?: string;
+  color2?: string; // degradado
+  forma?: 'lineal' | 'radial';
+  angulo?: number; // grados, como en CSS (180 = de arriba abajo)
+  desenfoque?: number; // px a 1080
+  oscurece?: number; // 0 igual … 1 negro
+  zoom?: number; // cuánto se amplía el propio plano (1 = lo justo para llenar)
+}
+
+/** Ajustes de un medio incluido (cada tipo usa los suyos: shared/incluidos.mjs, INCLUIDOS). */
+export interface Incluido {
+  tipo: 'color' | 'degradado' | 'grano' | 'papel' | 'ruido' | 'vineta' | 'destellos';
+  color?: string;
+  color2?: string;
+  forma?: 'lineal' | 'radial';
+  angulo?: number;
+  intensidad?: number;
+  tamano?: number;
+  contraste?: number;
+  abierta?: number; // viñeta: centro sin tocar
+  vivo?: boolean; // se mueve
+  semilla?: number;
+  opacidad?: number;
 }
 
 /** Palabra de un bloque colocada a mano: desplazamiento (fracción del lienzo), tamaño (×) y giro (grados) alrededor de su centro. */

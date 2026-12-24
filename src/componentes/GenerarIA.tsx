@@ -49,7 +49,7 @@ export function GenerarIA({ cerrar }: { cerrar: () => void }) {
     return () => clearInterval(i);
   }, [generando]);
 
-  const fotos = Object.entries(proyecto.medios).filter(([, m]) => m.tipo === 'imagen');
+  const fotos = Object.entries(proyecto.medios).filter(([, m]) => m.tipo === 'imagen' && !m.incluido);
   const sinCreditos = proveedor === 'higgsfield' && !!est?.sesion && coste != null && (est.creditos ?? 0) < coste;
   const lista = proveedor === 'byteplus' ? est?.byteplus.modelos || [] : est?.modelos || [];
 

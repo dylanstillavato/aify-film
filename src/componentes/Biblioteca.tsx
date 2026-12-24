@@ -3,6 +3,7 @@ import { anadirAlFinal, importar } from '../acciones';
 import { cambiar, useEstado, useMedios, vistaMedio } from '../estado';
 import { GenerarIA } from './GenerarIA';
 import { Icono } from './Iconos';
+import { GaleriaIncluidos } from './Incluidos';
 
 const dur = (s: number) => {
   const m = Math.floor(s / 60);
@@ -11,11 +12,11 @@ const dur = (s: number) => {
 
 export function Biblioteca() {
   const medios = useEstado((e) => e.proyecto.medios);
-  const usados = useEstado((e) => new Set(e.proyecto.clips.map((c) => c.medio)).size);
+  const usados = useEstado((e) => new Set(e.proyecto.clips.map((c) => c.medio).filter((id) => !e.proyecto.medios[id]?.incluido)).size);
   const est = useMedios();
   const [encima, setEncima] = useState(false);
   const [conIA, setConIA] = useState(false);
-  const lista = Object.entries(medios);
+  const lista = Object.entries(medios).filter(([, m]) => !m.incluido); // los incluidos, abajo
 
   const quitar = (id: string) =>
     cambiar((p) => {
@@ -99,6 +100,7 @@ export function Biblioteca() {
             </div>
           );
         })}
+        <GaleriaIncluidos />
       </div>
     </div>
   );

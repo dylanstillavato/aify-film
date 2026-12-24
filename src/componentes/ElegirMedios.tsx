@@ -240,7 +240,7 @@ function ElegirMedios({ tipo, cerrar }: { tipo: TipoGrafico; cerrar: () => void 
   const n = MEDIOS_EFECTO[tipo] || 1;
   const proyecto = almacen.get().proyecto;
   const estados = useMedios();
-  const lista = Object.entries(proyecto.medios).filter(([, m]) => m.tipo === 'video' || m.tipo === 'imagen');
+  const lista = Object.entries(proyecto.medios).filter(([, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !m.incluido);
   const [sel, setSel] = useState<string[]>([]);
   const nombre = LISTA.find((x) => x.tipo === tipo)?.nombre;
   const alternar = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : n === 1 ? [id] : s.length >= n ? s : [...s, id]));

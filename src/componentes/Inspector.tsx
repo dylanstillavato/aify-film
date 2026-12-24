@@ -26,6 +26,7 @@ import { curvaClaveEncuadre } from '../acciones';
 import { alternarClaveVelocidad, cambiarVelocidadCabezal, curvaClaveVelocidad, quitarClavesVelocidad } from '../acciones';
 import { irA } from '../estado';
 import { OrigenClip } from './Reemplazar';
+import { EditorFondo, EditorIncluido } from './Incluidos';
 import { EditorVentana } from './VentanaFlotante';
 import { EditorDesenfoque } from './EditorDesenfoque';
 import { congelarAqui, duracionCongelado, ponerDuracionCongelado } from '../acciones';
@@ -133,6 +134,7 @@ export function Inspector() {
         <OrigenClip clip={clip} />
         {pista.tipo === 'video' && (
           <>
+            <EditorIncluido clip={clip} />
             <h4>Encuadre{clips.length > 1 ? ` · ${clips.filter((c) => c.pista === clip.pista || proyecto.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length} clips` : ''}</h4>
             <div className="fila-giro">
               <button className="boton-sec" onClick={() => rotarSeleccion(-90)} title="Rotar a la izquierda (⌥⌘←)">
@@ -153,6 +155,7 @@ export function Inspector() {
             <EditorMovimiento clip={clip} />
             <EditorFundido clip={clip} />
             <Congelar clip={clip} fps={proyecto.fps} />
+            {!medio.incluido && <EditorFondo clip={clip} />}
             <EditorVentana clip={clip} />
             <EditorDesenfoque clip={clip} fps={proyecto.fps} />
             <p className="ayuda">El color (look, a mano y trato de cine) está en la pestaña Color, a la izquierda.</p>

@@ -32,6 +32,9 @@ import { encadenar, radioDe, radioEnLienzo, traslacion } from '../shared/transfo
 import { cortesQuietos, estadosMedio, filtrosMovimiento, margenDesenfoque, reducirAntes } from './movimiento.mjs';
 import { camaraDePista, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
 import { esTitulo, papelTexto } from '../shared/pistas.mjs';
+import { translucido } from '../shared/incluidos.mjs';
+import { A_BT709, archivoIncluido } from './incluidos.mjs';
+import { fondoDeClip, SIN_CLIP } from './fondo.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 // Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
@@ -571,7 +574,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
       ...filtrosGiro(c),
     ].filter(Boolean).join(',');
     const estados = estadosMedio(proyecto, c, m, { W, H, fps, desdeF: Math.round(local0 * fps), N: nf });
-    if (libre(c) || estados) {
+    if (libre(c) || estados || c.fondo) {
       // Transformación libre, entrada o salida: la silueta pasa por la misma geometría que el vídeo.
       const geo = estados ? geometriaMuestreada(c, m, { W, H, fps, gris: true, desde: local0, estados }) : geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})`, desde: local0 });
       if (!geo) {
@@ -708,7 +711,7 @@ export function construirGrafo(proyecto, op = {}) {
       return { ref: sub, pre: 'settb=AVTB,setpts=PTS-STARTPTS', inicio: s0 };
     }
     const ent = entrada(c, true);
-    return typeof ent === 'number' ? { ref: `${ent}:v`, pre: 'setpts=PTS-STARTPTS', inicio: c.in } : { ref: `${ent.i}:v`, pre: ent.pre, inicio: ent.inicio };
+    return typeof ent === 'number' ? { ref: `${ent}:v`, pre: m.incluido ? `setpts=PTS-STARTPTS,${A_BT709}` : 'setpts=PTS-STARTPTS', inicio: c.in } : { ref: `${ent.i}:v`, pre: ent.pre, inicio: ent.inicio };
   };
   /** Sonido de un clip: lo que va entre corchetes. */
   const entradaA = (c) => {
@@ -729,7 +732,7 @@ export function construirGrafo(proyecto, op = {}) {
       return { i: idx, pre: ev.pre, inicio: ev.inicio };
     }
     if (m.tipo === 'imagen') {
-      entradas.push(['-loop', '1', '-framerate', String(fps), '-t', n(c.dur), '-i', m.ruta]);
+      entradas.push(['-loop', '1', '-framerate', String(fps), '-t', n(c.dur), '-i', m.incluido ? archivoIncluido(m, op.dirTmp) : m.ruta]);
     } else {
       // Audio: la voz limpia con IA si la hay (mismo tiempo que el bruto).
       const fuente = m.vozLimpia && fs.existsSync(m.vozLimpia) ? m.vozLimpia : m.ruta;
@@ -944,16 +947,18 @@ export function construirGrafo(proyecto, op = {}) {
       // Entrada, salida, «se queda atrás» o zoom de la escena (electron/movimiento.mjs): desde el
       // primer fotograma que sale de la cadena.
       const estados = estadosMedio(proyecto, c0, m, { W, H, fps, desdeF: salto, N: finalF });
-      if (libre(c) || estados) {
+      // Fondo del clip (electron/fondo.mjs); los incluidos que dejan ver lo de debajo, tampoco sobre la pista opaca.
+      const fondoC = fondoDeClip(c0, m, { W, H, fps, N: finalF, pix, debajo: fondo, negro, estados, formato: proyecto.formato, entradas, sig: () => k++, dirTmp: op.dirTmp });
+      if (libre(c) || estados || fondoC || (base && translucido(m))) {
         // Transformación libre: la misma matriz que la vista previa, con perspective.
         const margen = estados ? margenDesenfoque(estados) : 0;
-        const geo = estados ? geometriaMuestreada(c0, m, { W, H, fps, desde: salto / fps, estados, margen }) : geometriaLibre(c, m, { W, H, fps });
+        const geo = (estados ? geometriaMuestreada(c0, m, { W, H, fps, desde: salto / fps, estados, margen }) : geometriaLibre(c, m, { W, H, fps })) || (fondoC && SIN_CLIP);
         if (!geo) {
           return null;
         }
         const { ref: i, pre, inicio } = entradaV(c);
         const [sc, bg] = [`lc${k++}`, `lb${k++}`];
-        const cadenaLibre = [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, ...(estados ? filtrosMovimiento(estados, { W, H, fps, margen, dirTmp: op.dirTmp }) : []), 'format=yuva420p'].filter(Boolean);
+        const cadenaLibre = [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), fondoC?.corte, ...geo, ...(estados ? filtrosMovimiento(estados, { W, H, fps, margen, dirTmp: op.dirTmp }) : []), 'format=yuva420p'].filter(Boolean);
         const marca = cadenaLibre.findIndex((x) => typeof x === 'object');
         if (marca < 0) filtros.push(`[${i}]${cadenaLibre.join(',')}[${sc}]`);
         else {
@@ -964,7 +969,7 @@ export function construirGrafo(proyecto, op = {}) {
           filtros.push(`color=c=white:s=${mk.w}x${mk.h}:r=${fps}:d=${n(1 / fps)},format=gray,geq=lum='${mk.mascara}',loop=loop=${finalF + 8}:size=1,settb=1/${fps},setpts=N[${msk}]`);
           filtros.push(`[${a}][${msk}]alphamerge,${cadenaLibre.slice(marca + 1).join(',')}[${sc}]`);
         }
-        filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
+        filtros.push(...(fondoC ? fondoC.filtros(bg) : [`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`]));
         filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,${trato(c)}format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`);
         return et;
       }

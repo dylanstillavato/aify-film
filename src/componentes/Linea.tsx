@@ -1,3 +1,5 @@
+import { colocarIncluido, reemplazarPorIncluido } from '../incluidos';
+import { soltarIncluido } from './Incluidos';
 import { TIPOS_GRAFICO } from './Graficos';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
@@ -357,7 +359,7 @@ export function Linea() {
   // ── Soltar medios (desde la biblioteca o desde el Finder) ──────
   const sobreCarril = (e: React.DragEvent, pista: Pista) => {
     if (pista.tipo === 'texto') return;
-    const id = e.dataTransfer.types.includes('x-medio') || e.dataTransfer.types.includes('x-ruta');
+    const id = e.dataTransfer.types.includes('x-medio') || e.dataTransfer.types.includes('x-ruta') || e.dataTransfer.types.includes('x-incluido');
     const archivos = e.dataTransfer.types.includes('Files');
     if (!id && !archivos) return;
     e.preventDefault();
@@ -389,6 +391,13 @@ export function Linea() {
     setFantasma(null);
     // ⌥ al soltar encima de un clip: se reemplaza su medio (y el de su sonido enlazado).
     const objetivo = pista && e.altKey ? clipBajo(e, pista) : null;
+    // Un color, un degradado o una textura de Medios › Incluidos.
+    const inc = soltarIncluido(e);
+    if (inc) {
+      if (objetivo && pista?.tipo === 'video') return reemplazarPorIncluido(inc, objetivo.id);
+      const p = almacen.get().proyecto;
+      return colocarIncluido(inc, !pista || pista.tipo === 'video' ? pista?.id ?? null : p.pistas.find((x) => x.tipo === 'video')?.id ?? null, f ? f.t : tiempoDe(e.clientX));
+    }
     if (objetivo) {
       const ruta = e.dataTransfer.getData('x-ruta');
       const id = e.dataTransfer.getData('x-medio');
@@ -632,7 +641,7 @@ export function Linea() {
             <div
               className={`carril carril-nueva${fantasma?.pista === '__nueva' ? ' sobre' : ''}`}
               onDragOver={(e) => {
-                if (!e.dataTransfer.types.some((x) => x === 'x-medio' || x === 'x-ruta' || x === 'Files')) return;
+                if (!e.dataTransfer.types.some((x) => x === 'x-medio' || x === 'x-ruta' || x === 'x-incluido' || x === 'Files')) return;
                 e.preventDefault();
                 setFantasma({ pista: '__nueva', t: Math.max(0, tiempoDe(e.clientX)), dur: 0 });
               }}

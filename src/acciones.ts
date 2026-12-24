@@ -64,7 +64,7 @@ export function prepararTodos(p: Proyecto) {
 export function pedirProxiesDeColor(p: Proyecto) {
   const pedidos = new Set<string>();
   for (const c of p.clips) {
-    if (!c.look || !c.medio) continue;
+    if (!c.look || !c.medio || p.medios[c.medio]?.incluido) continue;
     if (lookEnDirecto(c.look)) continue; // .cube: el LUT se pone en directo en la vista previa (src/lutVivo.ts)
     const k = `${c.medio}|${c.look}`;
     const st = medios.get()[c.medio];
@@ -109,44 +109,46 @@ function pistaVideoPrincipal(p: Proyecto) {
  * ahí ya hay algo, crea una pista nueva (encima si es vídeo, debajo si es audio).
  */
 export function colocar(medioId: string, pistaId: string | null, start: number, desde = 0, dur?: number, capaNueva = false) {
-  cambiar((p) => {
-    const m = p.medios[medioId];
-    if (!m) return p;
-    let pista = p.pistas.find((t) => t.id === pistaId);
-    const quiereVideo = m.tipo !== 'audio';
-    if (!pista || (pista.tipo === 'video') !== quiereVideo) {
-      pista = quiereVideo ? pistaVideoPrincipal(p) : p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica') || pistaVozPorDefecto(p);
+  cambiar((p) => conMedio(p, medioId, pistaId, start, desde, dur, capaNueva));
+}
+/** El proyecto con el medio puesto (lo mismo que `colocar`, sin tocar el estado). */
+export function conMedio(p: Proyecto, medioId: string, pistaId: string | null, start: number, desde = 0, dur?: number, capaNueva = false): Proyecto {
+  const m = p.medios[medioId];
+  if (!m) return p;
+  let pista = p.pistas.find((t) => t.id === pistaId);
+  const quiereVideo = m.tipo !== 'audio';
+  if (!pista || (pista.tipo === 'video') !== quiereVideo) {
+    pista = quiereVideo ? pistaVideoPrincipal(p) : p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica') || pistaVozPorDefecto(p);
+  }
+  if (!pista) return p;
+  const s = aFotograma(Math.max(0, start), p.fps);
+  const d = dur ?? Math.max(1 / p.fps, m.duracion - desde);
+  if (capaNueva && (pista.bloqueada || ocupada(p, pista.id, s, s + d))) {
+    // Primero una pista libre de ese tipo justo al lado; si no hay, una nueva.
+    const tipo = quiereVideo ? 'video' : 'audio';
+    const vecinas = p.pistas.filter((t) => t.tipo === tipo && !t.bloqueada && !ocupada(p, t.id, s, s + d));
+    const libre = vecinas.find((t) => t.id !== pistaVideoPrincipal(p)?.id);
+    if (libre) pista = libre;
+    else {
+      const r = nuevaPista(p, tipo, pista.id);
+      p = r.p as Proyecto;
+      pista = p.pistas.find((t) => t.id === r.id)!;
     }
-    if (!pista) return p;
-    const s = aFotograma(Math.max(0, start), p.fps);
-    const d = dur ?? Math.max(1 / p.fps, m.duracion - desde);
-    if (capaNueva && (pista.bloqueada || ocupada(p, pista.id, s, s + d))) {
-      // Primero una pista libre de ese tipo justo al lado; si no hay, una nueva.
-      const tipo = quiereVideo ? 'video' : 'audio';
-      const vecinas = p.pistas.filter((t) => t.tipo === tipo && !t.bloqueada && !ocupada(p, t.id, s, s + d));
-      const libre = vecinas.find((t) => t.id !== pistaVideoPrincipal(p)?.id);
-      if (libre) pista = libre;
-      else {
-        const r = nuevaPista(p, tipo, pista.id);
-        p = r.p as Proyecto;
-        pista = p.pistas.find((t) => t.id === r.id)!;
-      }
-    }
-    if (pista.bloqueada) return p;
-    const base: Clip = { id: nuevoId('c'), medio: medioId, pista: pista.id, start: s, in: desde, dur: d, volumen: 1, escala: 1, x: 0, y: 0 };
-    // El color de la plantilla entra solo en los vídeos (no en fotos ni audio).
-    if (m.tipo === 'video' && p.look) base.look = p.look;
-    let clips = sobrescribir(p.clips, pista.id, s, s + d);
-    const nuevos: Clip[] = [base];
-    const voz = pistaVozPorDefecto(p);
-    if (m.tipo === 'video' && m.audio && pista.id === pistaVideoPrincipal(p)?.id && voz && !voz.bloqueada) {
-      const enlace = nuevoId('e');
-      base.enlace = enlace;
-      clips = sobrescribir(clips, voz.id, s, s + d);
-      nuevos.push({ ...base, id: nuevoId('c'), pista: voz.id, enlace });
-    }
-    return { ...p, clips: [...clips, ...nuevos] };
-  });
+  }
+  if (pista.bloqueada) return p;
+  const base: Clip = { id: nuevoId('c'), medio: medioId, pista: pista.id, start: s, in: desde, dur: d, volumen: 1, escala: 1, x: 0, y: 0 };
+  // El color de la plantilla entra solo en los vídeos (no en fotos ni audio).
+  if (m.tipo === 'video' && p.look) base.look = p.look;
+  let clips = sobrescribir(p.clips, pista.id, s, s + d);
+  const nuevos: Clip[] = [base];
+  const voz = pistaVozPorDefecto(p);
+  if (m.tipo === 'video' && m.audio && pista.id === pistaVideoPrincipal(p)?.id && voz && !voz.bloqueada) {
+    const enlace = nuevoId('e');
+    base.enlace = enlace;
+    clips = sobrescribir(clips, voz.id, s, s + d);
+    nuevos.push({ ...base, id: nuevoId('c'), pista: voz.id, enlace });
+  }
+  return { ...p, clips: [...clips, ...nuevos] };
 }
 
 /** Añade el medio al final de la pista principal (o de su pista de audio). */
@@ -1257,7 +1259,7 @@ export function seleccionarMismoBruto() {
 }
 
 /** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
-const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'color', 'trato', 'volumen', 'fundidoEntra', 'fundidoSale', 'radio', 'ventana'] as const;
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'color', 'trato', 'volumen', 'fundidoEntra', 'fundidoSale', 'radio', 'ventana', 'fondo'] as const;
 let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
 export function copiarAjustes() {
   const p = proy();
@@ -1324,7 +1326,7 @@ export async function brollConIA() {
   const rotComun = rots.sort((a, b) => rots.filter((x) => x === b).length - rots.filter((x) => x === a).length)[0] ?? 0;
   const tx = textos.get();
   const candidatos = Object.entries(p.medios)
-    .filter(([id, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !hablados.has(id))
+    .filter(([id, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !m.incluido && !hablados.has(id))
     .filter(([, m]) => m.tipo === 'imagen' || (tx[m.clave]?.length ?? 0) < 6) // con mucha voz, es otra toma a cámara
     .slice(0, 40)
     .map(([id, m], i) => ({ id: `b${i + 1}`, medioId: id, medio: m, rot: p.clips.find((c) => c.medio === id)?.rot ?? (m.tipo === 'imagen' ? 0 : rotComun) }));

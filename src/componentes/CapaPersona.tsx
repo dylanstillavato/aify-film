@@ -200,6 +200,33 @@ function pintarVineta(g: CanvasRenderingContext2D, W: number, H: number, paradas
   g.restore();
 }
 
+/** Los medios incluidos (grano, viñeta, luz…) que se ven en `t` en las pistas de encima del clip `c`, de abajo arriba. */
+function incluidosEncima(p: Proyecto, c: Clip, t: number, capas: Map<string, HTMLDivElement>) {
+  const out: { x: Clip & { _mov?: { M: number[]; W: number } }; op: number; img: HTMLImageElement; m: Proyecto['medios'][string] }[] = [];
+  for (const pista of p.pistas.slice(0, p.pistas.findIndex((q) => q.id === c.pista)).reverse()) {
+    if (pista.tipo !== 'video' || pista.oculta) continue;
+    const x = p.clips.find((q) => q.pista === pista.id && t >= q.start && t < fin(q));
+    const m = x && p.medios[x.medio];
+    if (!x || !m?.incluido) continue;
+    const img = capas.get(pista.id)?.querySelector<HTMLImageElement>('img.capa-medio');
+    if (!img?.complete || !img.naturalWidth) continue;
+    const mov = movimientoDe(p, x, t);
+    out.push({ x: { ...encuadreEn(x, t - x.start), ...(mov ? { _mov: mov } : {}) }, op: mov?.op ?? 1, img, m });
+  }
+  return out;
+}
+/** Los pone sobre lo ya pintado (solo donde lo hay): la persona recortada sale con ellos, como en la exportación. */
+function ponerIncluidos(g: CanvasRenderingContext2D, W: number, H: number, lista: ReturnType<typeof incluidosEncima>) {
+  for (const { x, op, img, m } of lista) {
+    g.save();
+    g.filter = colorNeutro(x.color) ? 'none' : `url(#color-${x.id})`;
+    g.globalCompositeOperation = 'source-atop';
+    g.globalAlpha = op;
+    conColocacion(g, W, H, x, m.ancho, m.alto, (dw, dh) => g.drawImage(img, -dw / 2, -dh / 2, dw, dh));
+    g.restore();
+  }
+}
+
 /**
  * En el visor: la persona de la escena de una tanda (el vídeo de arriba de los que tiene debajo), por
  * delante de lo que va detrás de ella. `z` = nivel de la persona; `zFondo`, el del plano repintado con
@@ -260,7 +287,8 @@ export function CapaPersona({ capas, tanda, z, zFondo }: { capas: React.MutableR
       if (fc) fc.dataset.camara = c.pista;
       // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
       const tr = tratoDe(capas.current.get(c.pista));
-      const clave = `${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}|${c.radio ?? 0}${mov ? JSON.stringify(mov) : ''}`;
+      const encima = incluidosEncima(escenaDeTanda(p, mia), c, t, capas.current);
+      const clave = `${encima.map((e) => `${e.img.src}${e.op}${JSON.stringify(e.x)}`).join()}${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}|${c.radio ?? 0}${mov ? JSON.stringify(mov) : ''}`;
       if (clave === ultimo) return;
       ultimo = clave;
       // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:
@@ -276,12 +304,14 @@ export function CapaPersona({ capas, tanda, z, zFondo }: { capas: React.MutableR
         if (!mov || (mov.op > 0.999 && mov.blur <= 0.05)) {
           conColocacion(gf, W, H, c, v.vw, v.vh, (dw, dh) => gf.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
           pintarVineta(gf, W, H, tr.paradas);
+          ponerIncluidos(gf, W, H, encima);
         }
       }
       cv.style.opacity = mov && mov.op < 0.999 ? String(mov.op) : '';
       g.clearRect(0, 0, W, H);
       pintarPersona(g, W, H, c, v.el, v.vw, v.vh, s, v.t);
       pintarVineta(g, W, H, tr.paradas);
+      ponerIncluidos(g, W, H, encima);
       pintado = true;
     };
     requestAnimationFrame(paso);

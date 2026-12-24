@@ -32,6 +32,7 @@ import {
 } from '../acciones';
 import { almacen } from '../estado';
 import { abrirReemplazar } from '../reemplazo';
+import { ponerFondo, verEntero } from '../incluidos';
 
 type Item = { t: string; atajo?: string; fn: () => void; off?: boolean } | '-';
 
@@ -51,6 +52,7 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
   // El sonido enlazado va con su vídeo: se cuentan los vídeos (o, si no hay, los audios).
   const nVideo = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length;
   const nReemplazar = nVideo || nMedia;
+  const deVideo = sel.find((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'video' && !p.medios[c.medio]?.incluido);
 
   useLayoutEffect(() => {
     const r = caja.current!.getBoundingClientRect();
@@ -77,6 +79,7 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
           { t: 'Voltear en horizontal', fn: () => voltearSeleccion('H') },
           { t: 'Voltear en vertical', fn: () => voltearSeleccion('V') },
           { t: 'Llenar el lienzo (zoom 100 %)', fn: () => editarSeleccion({ escala: 1, x: 0, y: 0 }) },
+          ...(deVideo ? [{ t: 'Ver entero (sin llenar el lienzo)', fn: () => verEntero(deVideo) }, deVideo.fondo ? { t: 'Quitar el fondo del clip', fn: () => ponerFondo(deVideo, null) } : { t: 'Rellenar el fondo con el clip desenfocado', fn: () => ponerFondo(deVideo, { tipo: 'desenfoque' }) }] : []),
           { t: 'Restablecer encuadre y giro', fn: restablecerEncuadre },
           '-',
         ] as Item[])
