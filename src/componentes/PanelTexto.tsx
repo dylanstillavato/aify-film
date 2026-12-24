@@ -113,7 +113,7 @@ export function PanelTexto() {
           } else if (e.key === 'Escape') setSel(null);
         }}
       >
-        {!ws.length && <div className="vacio">Pon el bruto en V1 (su voz va a A1) y pulsa Transcribir.</div>}
+        {!ws.length && <div className="vacio">Pon el bruto en la pista de vídeo (su voz va a la de audio) y pulsa Transcribir.</div>}
         {parrafos.map((par, k) => (
           <p key={k}>
             {par.map((i) => (

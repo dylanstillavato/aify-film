@@ -1709,7 +1709,7 @@ export const MOMENTOS_SFX: { id: MomentoSfx; nombre: string; ayuda: string; cat:
   { id: 'textos', nombre: 'Textos', ayuda: 'Cada bloque de subtítulos que entra', cat: 'click', bajo: 8, on: true },
   { id: 'claves', nombre: 'Palabras clave', ayuda: 'Bloques con una palabra destacada (clave, enorme o mega)', cat: 'marcado', bajo: 5, on: true },
   { id: 'dinero', nombre: 'Dinero', ayuda: 'Cifras con €, $, «euros», «mil» o «millones», contadores de dinero y emojis 💰💶💸🤑', cat: 'caja', bajo: 4, on: true },
-  { id: 'cortes', nombre: 'Cortes', ayuda: 'Cada corte entre clips de la persona hablando (V1), sin b-roll encima', cat: 'woosh', bajo: 9, on: false },
+  { id: 'cortes', nombre: 'Cortes', ayuda: 'Cada corte entre clips de la persona hablando (el vídeo principal), sin b-roll encima', cat: 'woosh', bajo: 9, on: false },
   { id: 'brollEntra', nombre: 'Entrada de b-roll', ayuda: 'Cuando aparece un plano de recurso', cat: 'woosh', bajo: 5, on: true },
   { id: 'brollSale', nombre: 'Salida de b-roll', ayuda: 'Cuando se va el plano de recurso y vuelve la persona', cat: 'woosh', bajo: 7, on: false },
   { id: 'fotos', nombre: 'Fotos', ayuda: 'Imágenes que aparecen en pantalla', cat: 'flash', bajo: 5, on: true },

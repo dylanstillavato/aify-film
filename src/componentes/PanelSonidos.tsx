@@ -98,7 +98,7 @@ export function PanelSonidos() {
       )}
       {!grupos.length && <div className="vacio">No encuentro la librería de sonidos (resources/sold-out/_kit/sfx/libreria-camilo).</div>}
       <input className="buscar" placeholder="Buscar sonido" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
-      <p className="ayuda">Arrástralo a A2/A3, o «+» para ponerlo en el cabezal (música en A2, efectos en A3).</p>
+      <p className="ayuda">Arrástralo a una pista de audio, o «+» para ponerlo en el cabezal (la música y los efectos, cada uno en su pista).</p>
       {grupos.map((g) => {
         const lista = g.archivos.filter((a) => !f || a.nombre.toLowerCase().includes(f));
         if (!lista.length) return null;

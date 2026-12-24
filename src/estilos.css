@@ -727,15 +727,25 @@ input[type='range'] {
 .fila.moviendo {
   opacity: 0.45;
 }
-.fila.hueco-arriba {
-  box-shadow: 0 -2px 0 var(--acento);
-}
+.fila.hueco-arriba,
 .fila.hueco-abajo {
-  box-shadow: 0 2px 0 var(--acento);
+  position: relative;
 }
-.fila.hueco-arriba .cab,
-.fila.hueco-abajo .cab {
-  box-shadow: inherit;
+.fila.hueco-arriba::after,
+.fila.hueco-abajo::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 15; /* encima de los clips y de la cabecera, debajo de la regla */
+  height: 3px;
+  background: var(--acento);
+  pointer-events: none;
+}
+.fila.hueco-abajo::after {
+  top: auto;
+  bottom: 0;
 }
 
 /* ── Columnas con pestañas ── */

@@ -468,9 +468,9 @@ export function Linea() {
               const r = await brollArriba().finally(quitar);
               setAvisoLinea(
                 !r.hablados
-                  ? 'No encuentro clips con alguien hablando a cámara en V1.'
+                  ? 'No encuentro clips con alguien hablando a cámara en el vídeo principal.'
                   : !r.broll
-                    ? 'En todos los clips de V1 sale alguien hablando: no hay B-roll que subir.'
+                    ? 'En todos los clips del vídeo principal sale alguien hablando: no hay B-roll que subir.'
                     : `${r.hablados} clips con alguien hablando abajo, ${r.broll} B-rolls arriba. ⌘Z para deshacer.`,
               );
               setTimeout(() => setAvisoLinea(null), 5000);
