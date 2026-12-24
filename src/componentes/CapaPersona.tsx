@@ -32,6 +32,8 @@ export function alLlegarSilueta(f: () => void) {
 // Para las pruebas sin ventana: siluetas que aún no han llegado.
 if (typeof window !== 'undefined') (window as any).__siluetasPendientes = () => pendientes.size;
 
+export const haySiluetasPendientes = () => pendientes.size > 0;
+
 export async function esperarSiluetas() {
   while (pendientes.size) await Promise.all([...pendientes]);
 }

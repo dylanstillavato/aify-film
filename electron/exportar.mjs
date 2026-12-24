@@ -6,8 +6,8 @@
 // Audio: cada clip de audio es otra entrada con su volumen y su retraso; se mezcla sin
 // normalizar. La copia limpia (Biblioteca) sale del mismo render: misma imagen, solo pistas «voz».
 //
-// Calidad de Instagram (memoria feedback_export_quality_instagram): libx264 a 16 Mbps fijos,
-// high, bt709 marcado con x264-params, AAC 256k a 48 kHz. Nunca CRF.
+// Calidad de Instagram (memoria feedback_export_quality_instagram): libx264 a 16 Mbps fijos (faster: a
+// esos bitrates, el mismo SSIM que medium con la mitad de CPU), high, bt709 marcado con x264-params, AAC 256k a 48 kHz. Nunca CRF.
 
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -32,6 +32,7 @@ import { encadenar, radioDe, radioEnLienzo, traslacion } from '../shared/transfo
 import { cortesQuietos, estadosMedio, filtrosMovimiento, margenDesenfoque, reducirAntes } from './movimiento.mjs';
 import { camaraDePista, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
 import { esTitulo, papelTexto } from '../shared/pistas.mjs';
+import { conChip, esPuntual, fichasDe, lecturaCorta } from './acelerar.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 // Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
@@ -73,8 +74,9 @@ export const MARGEN_PREVIA = 0.001;
  * Antes se suponía que el primer fotograma leído estaba justo en el `in` (y no en el principio del
  * fotograma que lo contiene) y `fps` redondeaba al más cercano: con velocidad, o con un bruto de
  * otros fps (25 en un montaje de 30), la exportación iba muchas veces un fotograma por delante.
+ * `desdeF` = fotograma del clip que sale el primero (al leer solo un tramo del bruto).
  */
-export function tiempoVideo(c, inicio, fps) {
+export function tiempoVideo(c, inicio, fps, desdeF = 0) {
   // Congelado: el primer fotograma que llega (el que contiene `in`, como la vista previa), repetido.
   if (c.congelado) return `trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop=${Math.max(1, Math.round(c.dur * fps) + 4)}:size=1,settb=1/${fps},setpts=N`;
   const d = inicio - MARGEN_PREVIA;
@@ -94,6 +96,8 @@ export function tiempoVideo(c, inicio, fps) {
       tol: 2e-5,
     });
   }
+  // Desde el fotograma `desdeF` del clip (lecturaCorta): ese pasa a ser el 0.
+  if (desdeF) e = `${e}-${f9(desdeF / fps)}`;
   return `settb=AVTB,setpts='max(0,${e})/TB',fps=${fps}:round=up`;
 }
 
@@ -662,6 +666,43 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
   return tira;
 }
 
+/**
+ * Posición del filtro de una geometría que deja la imagen con menos píxeles de los que entran (`area`):
+ * el `scale` detrás de su `crop`. −1 si no se reduce: entonces el color sale más barato sobre el bruto.
+ */
+export function dondeReduce(geo, area) {
+  let entra = area;
+  for (let i = 0; i < geo.length; i++) {
+    const m = typeof geo[i] === 'string' && geo[i].match(/^(crop|scale)=(\d+):(\d+)/);
+    if (!m) break;
+    if (m[1] === 'crop') entra = m[2] * m[3];
+    else return m[2] * m[3] < entra * 0.98 ? i : -1;
+  }
+  return -1;
+}
+
+const CELDA_VINETA = 16;
+/**
+ * La viñeta de ffmpeg (cos⁴ del ángulo por la distancia al centro) multiplicando por un mapa a 10 bits.
+ * El filtro `vignette` va píxel a píxel en un solo hilo y era lo más lento de la cadena. El mapa se
+ * calcula en una rejilla de 16 px con una celda de sobra por lado y se amplía: es tan suave que no se
+ * nota (error < 0,2 niveles de 255). `escalas` = zoom de cada fotograma si va pegada a la imagen.
+ */
+export function vinetaDeprisa(angulo, { W, H, fps, id, escalas = null }) {
+  const c = CELDA_VINETA;
+  const [gw, gh] = [Math.ceil(W / c) + 4, Math.ceil(H / c) + 4];
+  const a = escalas ? `${f9(angulo)}/(${expresionSerie(escalas, 'N', 1e-4)})` : f9(angulo);
+  // Centro de la celda (X, Y) en px del lienzo: al ampliar, el píxel x cae en (x + 0,5)/16 − 0,5.
+  const px = (v, lado) => `((${v}-2)*${c}+${(c - 1) / 2}-${lado / 2})`;
+  const lum = `65535*pow(cos(clip(${a},0,PI/2)*min(1,hypot(${px('X', W)},${px('Y', H)})/${f9(Math.hypot(W / 2, H / 2))})),4)`;
+  return (
+    `format=gbrp10le,setsar=1,settb=1/${fps},setpts=N[${id}v];` +
+    `nullsrc=s=${gw}x${gh}:r=${fps}:d=${n((escalas ? escalas.length : 1) / fps)},format=gray16le,geq=lum='${lum}',` +
+    `scale=${gw * c}:${gh * c}:flags=bicubic,crop=${W}:${H}:${2 * c}:${2 * c},format=gbrp10le,setsar=1,settb=1/${fps},setpts=N[${id}m];` +
+    `[${id}v][${id}m]blend=all_mode=multiply`
+  );
+}
+
 export function construirGrafo(proyecto, op = {}) {
   // Las rampas de velocidad de antes, como claves de velocidad (mismo tiempo).
   proyecto = { ...proyecto, clips: proyecto.clips.map(normalizarVelocidad) };
@@ -675,17 +716,39 @@ export function construirGrafo(proyecto, op = {}) {
   const fr = (x) => Math.round(x * fps + 1e-6);
   const entradas = []; // arrays de args
   const filtros = [];
+  // Exportar deprisa (electron/acelerar.mjs): { fichas } de los brutos. Sin él, el grafo de siempre.
+  const prisa = op.prisa || null;
   const medio = (c) => proyecto.medios[c.medio];
   // Tratamiento del clip (viñeta, B/N, rojo, oscuro, cromático) como trozo de cadena con su coma.
   const trato = (c) => {
-    const f = filtrosTrato(c.trato, { W, id: `tr${k++}` });
+    const f = filtrosTratoDe(c);
     return f.length ? `${f.join(',')},` : '';
+  };
+  // `escalas` = lo que ha crecido la imagen en cada fotograma desde el principio del clip (viñeta pegada);
+  // `tam` = [ancho, alto] de la imagen que llega (la viñeta es de la imagen, no del lienzo).
+  const filtrosTratoDe = (c, { zoom = null, escalas = null, tam = [W, H] } = {}) => {
+    const id = `tr${k++}`;
+    if (!prisa || !c.trato?.vineta || (c.trato.vinetaPegada && zoom && !escalas)) return filtrosTrato(c.trato, { W, id, zoom });
+    const { vineta, ...resto } = c.trato;
+    return [vinetaDeprisa(vineta, { W: tam[0], H: tam[1], fps, id, escalas: c.trato.vinetaPegada ? escalas : null }), ...filtrosTrato(resto, { W, id, zoom })];
+  };
+  // Color de un clip y su geometría en el orden que toca: al exportar deprisa, si la imagen se reduce,
+  // el look y el color van detrás de reducirla (menos píxeles y a 10 bits).
+  const colorYGeometria = (c, look, negro, geo) => {
+    const color = [look, ...filtrosColor(c.color)].filter(Boolean);
+    const j = prisa && color.length && esPuntual(look) ? dondeReduce(geo, medio(c).ancho * medio(c).alto) : -1;
+    if (j < 0) return [...color, ...negro, ...filtrosGiro(c), ...geo];
+    // Un .cube da igual a cuántos bits; un .ffgraph puede llevar números a la escala del bruto.
+    const formato = !c.look || c.look.endsWith('.cube') ? 'gbrp10le' : prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
+    // (exact: en 4:2:0, crop redondea a pares y la imagen se corría una fracción de píxel)
+    const antes = geo.slice(0, j + 1).map((x) => (x.startsWith('crop=') ? `${x}:exact=1` : x));
+    return [...filtrosGiro(c), ...antes, `format=${formato}`, ...color, ...negro, ...geo.slice(j + 1)];
   };
 
   // Clip unido (compuesto): su montaje de dentro va metido en este grafo (entradas renumeradas y
   // etiquetas con prefijo); de vídeo, solo el tramo [s0, s1) de su montaje que hace falta.
   const montarCompuesto = (m, opc) => {
-    const g = construirGrafo(proyectoCompuesto(m), { ...opc, dirTmp: op.dirTmp, limpia: op.limpia });
+    const g = construirGrafo(proyectoCompuesto(m), { ...opc, dirTmp: op.dirTmp, limpia: op.limpia, prisa });
     const off = entradas.length;
     entradas.push(...g.entradas);
     const pref = `cp${k++}_`;
@@ -696,18 +759,22 @@ export function construirGrafo(proyecto, op = {}) {
     );
     return `${pref}${opc.soloAudio ? 'aout' : 'vout'}`;
   };
-  /** Vídeo de un clip: { ref (lo que va entre corchetes), pre (lo primero de su cadena) }. */
-  const entradaV = (c) => {
+  /**
+   * Vídeo de un clip: { ref (lo que va entre corchetes), pre (lo primero de su cadena) }. `lee` = solo un
+   * tramo del bruto, { desde, dura } (lecturaCorta); sin él, el del clip entero.
+   */
+  const entradaV = (c, lee = null) => {
     const m = medio(c);
+    const [desde, dura] = lee ? [lee.desde, lee.dura] : [c.in, largoFuente(c)];
     if (m.compuesto) {
-      const s0 = Math.max(0, Math.floor(c.in * fps + 1e-6) / fps);
-      const s1 = Math.max(s0 + 1 / fps, Math.ceil((c.in + largoFuente(c)) * fps - 1e-6) / fps + 1 / fps);
+      const s0 = Math.max(0, Math.floor(desde * fps + 1e-6) / fps);
+      const s1 = Math.max(s0 + 1 / fps, Math.ceil((desde + dura) * fps - 1e-6) / fps + 1 / fps);
       const sub = montarCompuesto(m, { ventana: { a: s0, b: s1 }, soloVideo: true });
       // El montaje de dentro empieza en s0 (el fotograma que contiene el `in`); tiempoVideo lo lleva
       // a su sitio (settb: el montaje de dentro sale en 1/fps y el remapeo necesita más resolución).
       return { ref: sub, pre: 'settb=AVTB,setpts=PTS-STARTPTS', inicio: s0 };
     }
-    const ent = entrada(c, true);
+    const ent = entrada(c, true, lee);
     return typeof ent === 'number' ? { ref: `${ent}:v`, pre: 'setpts=PTS-STARTPTS', inicio: c.in } : { ref: `${ent.i}:v`, pre: ent.pre, inicio: ent.inicio };
   };
   /** Sonido de un clip: lo que va entre corchetes. */
@@ -719,12 +786,12 @@ export function construirGrafo(proyecto, op = {}) {
     filtros.push(`[${sub}]atrim=start=${n(c.in)}:duration=${n(largoFuente(c))},asetpts=PTS-STARTPTS[${et}]`);
     return et;
   };
-  const entrada = (c, deVideo = false) => {
+  const entrada = (c, deVideo = false, lee = null) => {
     const m = medio(c);
     const idx = entradas.length;
     // Con velocidad constante se lee el tramo entero del bruto (dur·factor).
     if (deVideo && m.tipo !== 'imagen') {
-      const ev = entradaVideo(m.ruta, c.in, c.congelado ? 3 / (m.fps || fps) : largoFuente(c), m.fps);
+      const ev = lee ? entradaVideo(m.ruta, lee.desde, lee.dura, m.fps) : entradaVideo(m.ruta, c.in, c.congelado ? 3 / (m.fps || fps) : largoFuente(c), m.fps);
       entradas.push(ev.args);
       return { i: idx, pre: ev.pre, inicio: ev.inicio };
     }
@@ -923,7 +990,24 @@ export function construirGrafo(proyecto, op = {}) {
       let tras = '';
       let finalF = N; // fotogramas que salen de la cadena del clip
       let salto = 0;
-      if (corteF > 0 || N < entero) {
+      let lee = null; // tramo del bruto que se lee (lecturaCorta); sin él, el clip entero
+      let desdeF = 0; // fotograma del clip en el primero que sale de la cadena
+      const mf = medio(c0);
+      const pasoFijo = mf.compuesto ? fps : mf.tipo === 'imagen' ? 0 : prisa?.fichas.get(mf.ruta)?.fija ? mf.fps : 0;
+      if (prisa && pasoFijo > 0 && !c0.congelado && !congela && (corteF > 0 || N < entero)) {
+        // Solo lo que se ve en el trozo; los keyframes y los fundidos cuentan desde `desdeF`.
+        lee = lecturaCorta({
+          corte: corteF, N, entero, fpsFuente: pasoFijo, fps, inicioClip: c0.in,
+          entraNegro: c0._entraNegro, saleNegro: c0._saleNegro,
+          segundoEn: (q) => fuenteEn(c0, q / fps),
+        });
+        desdeF = lee.primero;
+        negro.length = 0;
+        if (c0._entraNegro && desdeF < c0._entraNegro) negro.push(`fade=t=in:s=0:n=${c0._entraNegro}`);
+        if (c0._saleNegro) negro.push(`fade=t=out:s=${entero - c0._saleNegro - desdeF}:n=${c0._saleNegro}`);
+        finalF = corteF + N - desdeF;
+        if (corteF > desdeF) tras = `,trim=start_frame=${corteF - desdeF}:end_frame=${finalF},setpts=PTS-STARTPTS`;
+      } else if (corteF > 0 || N < entero) {
         if (enteroSiempre(c0) || negro.length || congela) {
           tras = `,trim=start_frame=${corteF}:end_frame=${corteF + N},setpts=PTS-STARTPTS`;
           finalF = entero;
@@ -933,6 +1017,7 @@ export function construirGrafo(proyecto, op = {}) {
           // otro punto de un bruto a 29,97 cambiaba qué fotograma se repetía).
           c = { ...c0, dur: (corteF + N + 1) / fps };
           salto = corteF;
+          desdeF = corteF;
         }
       }
       const m = medio(c);
@@ -943,17 +1028,17 @@ export function construirGrafo(proyecto, op = {}) {
       const g = dimsGiradas(m, c); // girado 90°: ancho y alto intercambiados
       // Entrada, salida, «se queda atrás» o zoom de la escena (electron/movimiento.mjs): desde el
       // primer fotograma que sale de la cadena.
-      const estados = estadosMedio(proyecto, c0, m, { W, H, fps, desdeF: salto, N: finalF });
+      const estados = estadosMedio(proyecto, c0, m, { W, H, fps, desdeF, N: finalF });
       if (libre(c) || estados) {
         // Transformación libre: la misma matriz que la vista previa, con perspective.
         const margen = estados ? margenDesenfoque(estados) : 0;
-        const geo = estados ? geometriaMuestreada(c0, m, { W, H, fps, desde: salto / fps, estados, margen }) : geometriaLibre(c, m, { W, H, fps });
+        const geo = estados ? geometriaMuestreada(c0, m, { W, H, fps, desde: desdeF / fps, estados, margen }) : geometriaLibre(c, m, { W, H, fps, ...(lee ? { tiempo: `((in-1)/${fps}+${n(desdeF / fps)})`, desde: desdeF / fps } : {}) });
         if (!geo) {
           return null;
         }
-        const { ref: i, pre, inicio } = entradaV(c);
+        const { ref: i, pre, inicio } = entradaV(c, lee);
         const [sc, bg] = [`lc${k++}`, `lb${k++}`];
-        const cadenaLibre = [pre, tiempoVideo(c, inicio, fps), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c), ...geo, ...(estados ? filtrosMovimiento(estados, { W, H, fps, margen, dirTmp: op.dirTmp }) : []), 'format=yuva420p'].filter(Boolean);
+        const cadenaLibre = [pre, tiempoVideo(c, inicio, fps, lee ? desdeF : 0), congela, salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null, ...colorYGeometria(c, look, negro, geo), ...(estados ? filtrosMovimiento(estados, { W, H, fps, margen, dirTmp: op.dirTmp }) : []), 'format=yuva420p'].filter(Boolean);
         const marca = cadenaLibre.findIndex((x) => typeof x === 'object');
         if (marca < 0) filtros.push(`[${i}]${cadenaLibre.join(',')}[${sc}]`);
         else {
@@ -981,15 +1066,18 @@ export function construirGrafo(proyecto, op = {}) {
         // Clip fuera del lienzo: no se ve nada.
         return null;
       }
-      const { ref: i, pre, inicio } = entradaV(c);
-      const remapeo = tiempoVideo(c, inicio, fps);
+      const { ref: i, pre, inicio } = entradaV(c, lee);
+      const remapeo = tiempoVideo(c, inicio, fps, lee ? desdeF : 0);
       if (tieneClaves(c)) {
         // Zoom y posición con keyframes: se escala cada fotograma a su tamaño y se coloca encima
         // de un fondo del lienzo (overlay recorta lo que sale).
         const cubrir0 = Math.max(W / g.ancho, H / g.alto);
-        const esc = expresionClave(c, 'escala', 1);
-        const ex = expresionClave(c, 'x', 0);
-        const ey = expresionClave(c, 'y', 0);
+        // (los keyframes van en segundos del clip y la cadena puede empezar más tarde: lecturaCorta)
+        const dt = lee && desdeF ? n(desdeF / fps) : null;
+        const clave = (prop, base) => (dt ? expresionClave(c, prop, base).replace(/\bt\b/g, `(t+${dt})`) : expresionClave(c, prop, base));
+        const esc = clave('escala', 1);
+        const ex = clave('x', 0);
+        const ey = clave('y', 0);
         const [sc, bg] = [`kc${k++}`, `kb${k++}`];
         if (c.claves?.escala?.length > 1) {
           // Zoom animado: overlay no admite que el tamaño cambie a mitad (se quedaba con el del
@@ -1007,13 +1095,16 @@ export function construirGrafo(proyecto, op = {}) {
           const B = `(${A}+${H}/(${e}))`;
           filtros.push(
             `[${i}]` +
-              [pre, remapeo, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
-                `scale=${Sw}:${Sh}:flags=bicubic`,
+              [pre, remapeo, congela,
+                ...colorYGeometria(c, look, negro, [`scale=${Sw}:${Sh}:flags=bicubic`]),
                 `perspective=x0='${L}':y0='${A}':x1='${R}':y1='${A}':x2='${L}':y2='${B}':x3='${R}':y3='${B}':sense=source:interpolation=cubic:eval=frame`,
                 `scale=${W}:${H}:flags=bicubic`,
-                ...filtrosTrato(c.trato, { W, id: `tr${k++}`, zoom: `(${esc.replace(/\bt\b/g, `(n/${fps})`)})/${n(valorEn(c, 'escala', c.in))}` }),
-                `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
+                ...filtrosTratoDe(c, { zoom: `(${esc.replace(/\bt\b/g, `(n/${fps})`)})/${n(valorEn(c, 'escala', c.in))}`, escalas: c.trato?.vinetaPegada ? Array.from({ length: finalF }, (_, j) => encuadreEn(c, (desdeF + j) / fps).escala / valorEn(c, 'escala', c.in)) : null }),
+                `format=${pix}`,
+                // Deprisa, sin el fondo de debajo: el fotograma ya sale entero, del tamaño del lienzo.
+                ...(prisa ? ['setsar=1', 'tpad=stop_mode=clone:stop_duration=1', `trim=end_frame=${finalF}`, 'setpts=PTS-STARTPTS'] : [])].filter(Boolean).join(',') + (prisa ? `${tras}[${et}]` : `[${sc}]`),
           );
+          if (prisa) return et;
           filtros.push(`color=c=${fondo}:s=${W}x${H}:r=${fps}:d=${n((finalF + 2) / fps)},format=${pix},setsar=1[${bg}]`);
           filtros.push(
             `[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=${pix},setsar=1,trim=end_frame=${finalF},setpts=PTS-STARTPTS${tras}[${et}]`,
@@ -1037,14 +1128,12 @@ export function construirGrafo(proyecto, op = {}) {
         remapeo,
         congela,
         salto ? `trim=start_frame=${salto},setpts=PTS-STARTPTS` : null,
-        look,
-        ...filtrosColor(c.color),
-        ...negro,
-        ...filtrosGiro(c),
-        // Recortar en el bruto lo que se verá y escalar solo eso (un b-roll con zoom no pasa por 4K).
-        `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
-        `scale=${Math.floor(cw / 2) * 2}:${Math.floor(ch / 2) * 2}:flags=lanczos`,
-        ...filtrosTrato(c.trato, { W, id: `tr${k++}` }),
+        ...colorYGeometria(c, look, negro, [
+          // Recortar en el bruto lo que se verá y escalar solo eso (un b-roll con zoom no pasa por 4K).
+          `crop=${Math.max(2, Math.floor(cw / cubrir))}:${Math.max(2, Math.floor(ch / cubrir))}:${Math.floor(cx / cubrir)}:${Math.floor(cy / cubrir)}`,
+          `scale=${Math.floor(cw / 2) * 2}:${Math.floor(ch / 2) * 2}:flags=lanczos`,
+        ]),
+        ...filtrosTratoDe(c, { tam: [Math.floor(cw / 2) * 2, Math.floor(ch / 2) * 2] }),
         `format=${pix}`,
         `pad=${W}:${H}:${Math.max(0, px)}:${Math.max(0, py)}:color=${fondo}`,
         'setsar=1',
@@ -1524,41 +1613,48 @@ const BT709 = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace'
 const CODIF_VIDEO = (fps, rapido) =>
   rapido
     ? // Codificador por hardware del Mac: 4-5 veces más rápido en este equipo; para largos de YouTube.
-      ['-c:v', 'h264_videotoolbox', '-profile:v', 'high', '-b:v', '16M', '-maxrate', '20M', '-bufsize', '32M', '-pix_fmt', 'yuv420p', ...BT709, '-r', String(fps)]
+      ['-c:v', 'h264_videotoolbox', '-allow_sw', '1', '-profile:v', 'high', '-b:v', '16M', '-maxrate', '20M', '-bufsize', '32M', '-pix_fmt', 'yuv420p', ...BT709, '-r', String(fps)]
     : [
-        '-c:v', 'libx264', '-preset', 'medium', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+        '-c:v', 'libx264', '-preset', 'faster', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
         '-b:v', '16M', '-maxrate', '20M', '-bufsize', '32M',
         '-x264-params', 'colorprim=bt709:transfer=bt709:colormatrix=bt709',
         '-r', String(fps),
       ];
 // La copia limpia es de archivo: hardware, 12 Mbps.
-const CODIF_LIMPIA = (fps) => ['-c:v', 'h264_videotoolbox', '-profile:v', 'high', '-b:v', '12M', '-pix_fmt', 'yuv420p', ...BT709, '-r', String(fps)];
+const CODIF_LIMPIA = (fps) => ['-c:v', 'h264_videotoolbox', '-allow_sw', '1', '-profile:v', 'high', '-b:v', '12M', '-pix_fmt', 'yuv420p', ...BT709, '-r', String(fps)];
 const CODIF_AUDIO = ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'];
 
 /** Argumentos de ffmpeg para una salida (`limpia` = copia de Biblioteca). */
-export function argsFfmpeg(proyecto, { salida, scriptGrafo, rapido = false, limpia = false, extras = null }) {
-  const g = construirGrafo(proyecto, { limpia, dirTmp: path.dirname(scriptGrafo), extras });
+export function argsFfmpeg(proyecto, { salida, scriptGrafo, rapido = false, limpia = false, extras = null, prisa = null }) {
+  const g = construirGrafo(proyecto, { limpia, dirTmp: path.dirname(scriptGrafo), extras, prisa });
   fs.writeFileSync(scriptGrafo, g.grafo);
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
-  for (const e of g.entradas) args.push(...e);
+  for (const e of prisa ? conChip(g.entradas, prisa.fichas) : g.entradas) args.push(...e);
   args.push(...argsGrafo(scriptGrafo), '-map', '[vout]', '-map', '[aout]');
   args.push(...(limpia ? CODIF_LIMPIA(proyecto.fps) : CODIF_VIDEO(proyecto.fps, rapido)), ...CODIF_AUDIO);
   args.push('-t', n(g.total), '-movflags', '+faststart', salida);
   return { args, total: g.total };
 }
 
+// Avisos de ffmpeg cuando el chip no puede con un vídeo a mitad.
+const FALLO_CHIP = /hardware accelerator failed|hwaccel initialisation|vt decoder cb|Error submitting packet to decoder|Error while decoding/i;
+
+/** Lanza ffmpeg. Al acabar bien devuelve { fotogramas, errores }: los escritos y el final de sus avisos. */
 function pasada(args, total, onProgreso, alHijo) {
   const hijo = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] });
   alHijo(hijo);
   let errores = '';
+  let fotogramas = 0;
   hijo.stdout.on('data', (b) => {
+    const f = String(b).match(/frame=\s*(\d+)/g);
+    if (f) fotogramas = Number(f[f.length - 1].split('=')[1]);
     const m = String(b).match(/out_time_us=(\d+)/g);
     if (m && onProgreso) onProgreso(Math.min(1, Number(m[m.length - 1].split('=')[1]) / 1e6 / total));
   });
   hijo.stderr.on('data', (b) => (errores = (errores + String(b)).slice(-6000)));
   return new Promise((res, rej) => {
     hijo.on('close', (codigo, senal) => {
-      if (codigo === 0) res();
+      if (codigo === 0) res({ fotogramas, errores });
       // ffmpeg atrapa SIGTERM y sale con 255: si lo hemos parado nosotros, es una cancelación.
       else if (senal || hijo.killed) rej(Object.assign(new Error('Exportación cancelada'), { senal, errores: errores.slice(-2500) }));
       else rej(new Error(`ffmpeg terminó con código ${codigo}.\n${errores.slice(-2500)}`));
@@ -1586,8 +1682,17 @@ export function exportar(proyecto, { salida, salidaLimpia, onProgreso, rapido = 
       await pasada(a.args, a.total, (x) => onProgreso?.(x * peso), (h) => (hijo = h));
     }
     if (salidaLimpia && !cancelado) {
-      const b = argsFfmpeg(proyecto, { salida: salidaLimpia, scriptGrafo: path.join(tmp, 'grafo-limpio.txt'), limpia: true });
-      await pasada(b.args, b.total, (x) => onProgreso?.(peso + x * (1 - peso)), (h) => (hijo = h));
+      const limpia = async (prisa) => {
+        const b = argsFfmpeg(proyecto, { salida: salidaLimpia, scriptGrafo: path.join(tmp, 'grafo-limpio.txt'), limpia: true, prisa });
+        const r = await pasada(b.args, b.total, (x) => onProgreso?.(peso + x * (1 - peso)), (h) => (hijo = h));
+        if (prisa && FALLO_CHIP.test(r.errores)) throw new Error(r.errores.slice(-400));
+      };
+      const deprisa = process.env.AIFY_FILM_DESPACIO === '1' ? null : { fichas: await fichasDe(proyecto) };
+      await limpia(deprisa).catch((e) => {
+        if (!deprisa || cancelado) throw e;
+        console.error('[exportar] la copia limpia se repite por el camino de siempre:', e.message.slice(0, 400));
+        return limpia(null);
+      });
     }
     fs.rmSync(tmp, { recursive: true, force: true });
     return { salida, salidaLimpia };
@@ -1607,36 +1712,65 @@ export function exportar(proyecto, { salida, salidaLimpia, onProgreso, rapido = 
 // Cada trozo es [a, b) del montaje, solo vídeo, con el mismo codificador que el final: se
 // pegan sin recodificar (concat con -c copy) y el audio se mezcla entero aparte.
 
-/** Exporta el vídeo (sin audio) de un trozo a `salida`. Devuelve { promesa, cancelar }. */
-export function exportarTrozo(proyecto, { ventana, salida, rapido = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
-  const g = construirGrafo(proyecto, { dirTmp, extras, ventana, soloVideo: true });
+/**
+ * Exporta el vídeo (sin audio) de un trozo a `salida`. Devuelve { promesa, cancelar }.
+ * Primero deprisa (electron/acelerar.mjs: el chip descodifica, se lee solo lo que se ve y el color va
+ * después de reducir). Si algo falla o no salen todos los fotogramas, se repite por el camino de
+ * siempre sin que haya que hacer nada. AIFY_FILM_DESPACIO=1 va directo al de siempre.
+ */
+export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpia = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
   const script = path.join(dirTmp, `grafo-${ventana.fa}.txt`);
-  // Más rápido: los brutos HEVC los descodifica el chip y el LUT se aplica ya a 1080, no a 4K.
-  const aprisa = process.env.AIFY_FILM_APRISA === '1';
-  const LUT = String.raw`(lut3d=file='(?:[^']|'\\'')*')`;
-  const grafo = aprisa
-    ? g.grafo.replace(new RegExp(LUT + String.raw`,(crop=[\d:.]+,scale=\d+:\d+:flags=\w+)`, 'g'), '$2,$1').replace(new RegExp(LUT + String.raw`,(scale=\d+:\d+:flags=\w+)`, 'g'), '$2,$1')
-    : g.grafo;
-  fs.writeFileSync(script, grafo);
-  const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
-  for (const e of g.entradas) args.push(...(aprisa && /DJI_\d+_\d+_D\.MP4$/i.test(String(e[e.length - 1])) ? ['-hwaccel', 'videotoolbox', ...e] : e));
-  args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido || aprisa));
-  args.push('-frames:v', String(ventana.fb - ventana.fa), '-video_track_timescale', String(proyecto.fps * 1000), salida);
+  const total = ventana.b - ventana.a;
+  const N = ventana.fb - ventana.fa;
   let hijo = null;
-  const promesa = pasada(args, g.total, onProgreso, (h) => {
-    hijo = h;
-    if (prioridadBaja) {
+  let cancelado = false;
+  const pasadaTrozo = async (prisa) => {
+    const g = construirGrafo(proyecto, { dirTmp, extras, ventana, soloVideo: true, limpia, prisa });
+    fs.writeFileSync(script, g.grafo);
+    const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
+    const entradas = prisa ? conChip(g.entradas, prisa.fichas) : g.entradas;
+    // (para probar la vuelta atrás: AIFY_FILM_ROMPER=1 estropea solo el camino rápido)
+    if (prisa && process.env.AIFY_FILM_ROMPER === '1') args.push('-hwaccel_de_mentira', '1');
+    for (const e of entradas) args.push(...e);
+    args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido));
+    args.push('-frames:v', String(N), '-video_track_timescale', String(proyecto.fps * 1000), salida);
+    const r = await pasada(args, total, onProgreso, (h) => {
+      hijo = h;
+      if (cancelado) h.kill('SIGTERM');
+      if (prioridadBaja) {
+        try {
+          os.setPriority(h.pid, 15);
+        } catch {}
+      }
+    });
+    // El chip puede fallar a mitad y ffmpeg acabar «bien» con fotogramas de menos o rotos.
+    if (prisa && (r.fotogramas !== N || (entradas.some((e) => e.includes('-hwaccel')) && FALLO_CHIP.test(r.errores)))) throw new Error(`${r.fotogramas} de ${N} fotogramas. ${r.errores.slice(-400)}`);
+  };
+  const promesa = (async () => {
+    if (process.env.AIFY_FILM_DESPACIO !== '1') {
       try {
-        os.setPriority(h.pid, 15);
-      } catch {}
+        const prisa = { fichas: await fichasDe(proyecto) };
+        if (cancelado) throw new Error('Exportación cancelada');
+        return await pasadaTrozo(prisa);
+      } catch (e) {
+        if (cancelado || e.message.includes('cancelada')) throw e;
+        console.error(`[trozos] ${ventana.a}-${ventana.b} s: deprisa ha fallado y se repite por el camino de siempre. ${e.message.slice(0, 400)}`);
+      }
     }
-  });
-  return { promesa, cancelar: () => hijo?.kill('SIGTERM') };
+    await pasadaTrozo(null);
+  })();
+  return {
+    promesa,
+    cancelar: () => {
+      cancelado = true;
+      hijo?.kill('SIGTERM');
+    },
+  };
 }
 
 /** Mezcla de audio del montaje entero (AAC) en `salida`. */
-export function exportarAudio(proyecto, { salida, dirTmp, onProgreso, alHijo }) {
-  const g = construirGrafo(proyecto, { dirTmp, soloAudio: true });
+export function exportarAudio(proyecto, { salida, dirTmp, limpia = false, onProgreso, alHijo }) {
+  const g = construirGrafo(proyecto, { dirTmp, soloAudio: true, limpia });
   const script = path.join(dirTmp, 'grafo-audio.txt');
   fs.writeFileSync(script, g.grafo);
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];

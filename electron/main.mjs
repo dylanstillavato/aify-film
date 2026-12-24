@@ -281,7 +281,7 @@ const banderasDe = new WeakMap();
 function motorTrozos() {
   if (trozos) return trozos;
   const h = crypto.createHash('sha1');
-  for (const f of ['exportar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs', '../shared/animar-texto.mjs', '../shared/capas.mjs', '../shared/pistas.mjs', '../shared/detras.mjs']) {
+  for (const f of ['exportar.mjs', 'acelerar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs', '../shared/animar-texto.mjs', '../shared/capas.mjs', '../shared/pistas.mjs', '../shared/detras.mjs']) {
     try {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
@@ -426,24 +426,31 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, foto, ventana = nul
       ultimo = im;
       pintados++;
     });
-    win.webContents.setFrameRate(60);
+    // Lo más alto que admite: la foto llega un par de refrescos después de pintar.
+    win.webContents.setFrameRate(240);
     let serie = 0;
-    // Espera al fotograma que lleva su número de serie en el píxel (0,0) y borra la marca.
-    const pintar = async (t) => {
+    // Espera al fotograma que lleva su número de serie en el píxel (0,0) y borra la marca. 'igual' = la
+    // capa no ha cambiado desde la llamada anterior (src/SoloTextos.tsx): vale la foto que ya hay.
+    const pintar = async (t, conFoto = true) => {
       serie++;
       const k = serie;
-      await win.webContents.executeJavaScript(`window.__pintar(${t}, ${k})`);
+      const como = await win.webContents.executeJavaScript(`window.__pintar(${t}, ${k})`);
+      if (como === 'igual' && !conFoto) return 'igual';
       // Hasta 10 s: el primer fotograma de un trozo (siluetas, fuentes y lienzos por estrenar)
       // tardaba más de 1,6 s en llegar y salía vacío (sin los subtítulos de detrás de la cabeza).
       const hasta = Date.now() + 10000;
+      let visto = -1;
       for (let i = 0; Date.now() < hasta || i < 400; i++) {
-        win.webContents.invalidate();
+        if (i % 4 === 0) win.webContents.invalidate();
         await new Promise((r) => setTimeout(r, 4));
         const im = ultimo;
-        if (!im) continue;
-        const b = im.toBitmap();
+        if (!im || visto === pintados) continue;
+        visto = pintados;
+        // La marca se mira en un recorte de un píxel: copiar entero cada pintado (8 MB) costaba más que la foto.
+        const marca = im.crop({ x: 0, y: 0, width: 1, height: 1 }).toBitmap();
         // BGRA
-        if (b[2] === k % 256 && b[1] === Math.floor(k / 256) % 256 && b[0] === 7) {
+        if (marca[2] === k % 256 && marca[1] === Math.floor(k / 256) % 256 && marca[0] === 7) {
+          const b = im.toBitmap();
           const ancho = im.getSize().width;
           for (const y of [0, 1, 2]) for (const x of [0, 1, 2]) b.fill(0, (y * ancho + x) * 4, (y * ancho + x) * 4 + 4);
           return { b, size: im.getSize() };
@@ -454,8 +461,14 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, foto, ventana = nul
     await pintar(0);
     await pintar(0);
     const vacio = Buffer.alloc(W * H * 4);
-    const escribir = (b) => new Promise((res) => (ff.stdin.write(b) ? res() : ff.stdin.once('drain', res)));
+    // Mientras ffmpeg guarda un fotograma se va pintando el siguiente (como mucho cuatro esperando).
+    const escribir = (b) => {
+      if (ff.stdin.write(b) || ff.stdin.writableLength < 4 * b.length) return null;
+      return new Promise((res) => ff.stdin.once('drain', res));
+    };
     const n = f1 - f0;
+    let foto_ = null; // la última foto escrita
+    let fotos = 0;
     for (let f = f0; f < f1; f++) {
       const t = f / fps;
       const activo = subs.some((c) => t >= c.start && t < c.start + c.dur);
@@ -464,21 +477,28 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, foto, ventana = nul
         continue;
       }
       const t1 = Date.now();
-      const r = await pintar(t);
+      const r = await pintar(t, !foto_);
+      if (r === 'igual') {
+        await escribir(foto_);
+        continue;
+      }
+      fotos++;
       if (process.env.AIFY_FILM_LOG && (f === f0 || !r || Date.now() - t1 > 2000)) console.log(`[capas] fotograma ${f}: ${r ? 'ok' : 'sin pintar'} en ${Date.now() - t1} ms`);
       if (!r) {
+        foto_ = null;
         await escribir(vacio);
         continue;
       }
       let bmp = r.b;
       if (r.size.width !== W || r.size.height !== H) bmp = nativeImage.createFromBitmap(bmp, r.size).resize({ width: W, height: H, quality: 'best' }).toBitmap();
       if (bmp.length === vacio.length) despremultiplicar(bmp);
-      await escribir(bmp.length === vacio.length ? bmp : vacio);
+      foto_ = bmp.length === vacio.length ? bmp : null;
+      await escribir(foto_ ?? vacio);
       if (f % 15 === 0) alProgreso?.((f - f0) / n);
     }
     ff.stdin.end();
     await cerrado;
-    if (process.env.AIFY_FILM_LOG) console.log(`[capas] ${path.basename(salida)}: ${n} fotogramas en ${((Date.now() - tCaptura) / 1000).toFixed(1)} s`);
+    if (process.env.AIFY_FILM_LOG) console.log(`[capas] ${path.basename(salida)}: ${n} fotogramas (${fotos} fotos) en ${((Date.now() - tCaptura) / 1000).toFixed(1)} s`);
     return salida;
   } finally {
     win.destroy();
@@ -572,7 +592,20 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
         actual = exportar(proyecto, { salida, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: (0.25 + pct * 0.75) * parteFinal, paso: 'Exportando' }) });
         await actual.promesa;
       }
-      if (salidaLimpia && !cancelado) {
+      // La copia limpia: en los largos, por trozos (los que no llevan textos ya están hechos); si no, en una pasada.
+      let limpiaHecha = false;
+      if (salidaLimpia && !cancelado && op.rapido) {
+        actual = motorTrozos().exportarLimpia(proyecto, { salida: salidaLimpia, rapido: true, onProgreso: (pct) => enviar('exportar:progreso', { pct: parteFinal + pct * (1 - parteFinal), paso: 'Copia limpia' }) });
+        try {
+          const r = await actual.promesa;
+          console.log(`[trozos] copia limpia con ${r.reutilizados} de ${r.total} trozos del final`);
+          limpiaHecha = true;
+        } catch (e) {
+          if (cancelado || String(e.message).includes('cancelada')) throw e;
+          console.error('[trozos] copia limpia en una pasada:', e.message.slice(0, 600));
+        }
+      }
+      if (salidaLimpia && !limpiaHecha && !cancelado) {
         actual = exportar(proyecto, { salida: null, salidaLimpia, onProgreso: (pct) => enviar('exportar:progreso', { pct: parteFinal + pct * (1 - parteFinal), paso: 'Copia limpia' }) });
         await actual.promesa;
       }
@@ -1190,6 +1223,23 @@ async function exportarSinVentana(rutaTrabajo) {
   const t0 = Date.now();
   const { exportarTrozo, exportarAudio, unirTrozos } = await import('./exportar.mjs');
   try {
+    // `comoApp`: el motor de trozos de la app tal cual (varios a la vez, audio y unión), con su caché aparte;
+    // con `salidaLimpia`, también la copia limpia.
+    if (tr.comoApp) {
+      const rapido = tr.rapido ?? proyecto.formato === '16:9';
+      const motor = crearTrozos({ dirCache: path.join(dir, 'cache'), firma: 'prueba', banderas: banderasCapas, prepararCapas });
+      try {
+        await motor.exportar(proyecto, { salida: tr.salida, rapido }).promesa;
+        console.log(`[sin ventana] ${tr.salida} (${duracionProyecto(proyecto).toFixed(2)} s) en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+        if (tr.salidaLimpia) {
+          const l = await motor.exportarLimpia(proyecto, { salida: tr.salidaLimpia, rapido }).promesa;
+          console.log(`[sin ventana] copia limpia con ${l.reutilizados} de ${l.total} trozos del final (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+        }
+      } finally {
+        motor.apagar();
+      }
+      return;
+    }
     // Solo unos fotogramas sueltos (`tiempos: [s…]`, a `carpeta`/e<segundo>.png): para comparar la
     // exportación con el visor sin exportar los trozos enteros (con `conservar`, deja las capas en TMPDIR).
     if (tr.tiempos) {
