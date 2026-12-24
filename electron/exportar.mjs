@@ -1550,7 +1550,8 @@ export function construirGrafo(proyecto, op = {}) {
     const op_ = opacidadPorFotogramas(c, desdeF, N, fps, opacidadEn);
     const [a, b, rgb, capa, r] = [`aj${k++}`, `aj${k++}`, `aj${k++}`, `aj${k++}`, `aj${k++}`];
     const de = fIni - fr(A);
-    filtros.push(`[${et}]settb=1/${fps},setpts=N,split[${a}][${b}]`);
+    // (en YUV antes de nada: con un texto por debajo llega en un RGB hecho con otra matriz)
+    filtros.push(`[${et}]format=yuv420p,settb=1/${fps},setpts=N,split[${a}][${b}]`);
     filtros.push(`[${b}]trim=start_frame=${de}:end_frame=${de + N},setpts=PTS-STARTPTS,${aRgb(false)}[${rgb}]`);
     const puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco: true });
     filtros.push(`[${puesta}]${op_ ? `format=gbrap10le,${op_.filtro(dePila)},` : ''}${aVideo(op_ ? 'yuva420p' : 'yuv420p')},trim=end_frame=${N},settb=1/${fps},setpts=N+${de}[${capa}]`);

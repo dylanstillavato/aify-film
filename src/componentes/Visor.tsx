@@ -218,7 +218,7 @@ function CapaAjuste({ pista, z }: { pista: string; z: number }) {
   return <div ref={ref} data-ajuste={pista} style={{ position: 'absolute', inset: 0, zIndex: z, pointerEvents: 'none' }} />;
 }
 
-/** Niveles que ocupa una tanda: plano repintado, detrás, persona y delante. */
+/** Niveles que ocupa una tanda: efectos de la escena, detrás, persona y delante. */
 const NIVELES_TANDA = 4;
 const suscribirTodo = (f: () => void) => {
   const [a, b] = [almacen.suscribir(f), reloj.suscribir(f)];
@@ -246,7 +246,7 @@ function TandaVisor({ tanda, z, fotos, primera, ancho, capas }: { tanda: Tanda; 
   return (
     <>
       {paso(fotos.base, z + 1)}
-      {fotos.persona && <CapaPersona capas={capas} tanda={tanda} z={z + 2} zFondo={primera ? z : undefined} />}
+      {fotos.persona && <CapaPersona capas={capas} tanda={tanda} z={z + 2} conFondo={primera} />}
       {conEfecto && <FlashPersona capas={capas} tanda={tanda} z={fotos.persona ? z + 2 : z} />}
       {paso(fotos.delante, z + 3)}
     </>

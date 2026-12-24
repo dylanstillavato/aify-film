@@ -275,13 +275,14 @@ export function mezclaFusion(abajo, arriba, tramos, { fps, filtros, sig }) {
   const hay = tramos.some((t) => t.modo === 'normal');
   const especiales = tramos.filter((t) => t.modo !== 'normal');
   let cur = nueva();
-  filtros.push(`[${abajo}]settb=1/${fps},setpts=N[${cur}]`);
+  // (en YUV: lo que sale de poner un texto encima va en un RGB hecho con otra matriz, y vuelve a la suya)
+  filtros.push(`[${abajo}]format=yuv420p,settb=1/${fps},setpts=N[${cur}]`);
   const copias = Array.from({ length: especiales.length + (hay ? 1 : 0) }, nueva);
   filtros.push(`[${arriba}]settb=1/${fps},setpts=N${copias.length > 1 ? `,split=${copias.length}` : ''}${copias.map((x) => `[${x}]`).join('')}`);
   if (hay) {
     const r = nueva();
     const zonas = tramos.filter((t) => t.modo === 'normal').map((t) => `between(n,${t.a},${t.b - 1})`).join('+');
-    filtros.push(`[${cur}][${copias.pop()}]overlay=0:0:format=auto:eof_action=pass:enable='${zonas}'[${r}]`);
+    filtros.push(`[${cur}][${copias.pop()}]overlay=0:0:format=auto:eof_action=pass:enable='${zonas}',format=yuv420p[${r}]`);
     cur = r;
   }
   especiales.forEach(({ a, b, modo }, i) => {
@@ -296,7 +297,7 @@ export function mezclaFusion(abajo, arriba, tramos, { fps, filtros, sig }) {
     filtros.push(`[${al}]alphaextract${suma ? ",lut=y='255*gt(val,0)'" : ''}[${m}]`);
     filtros.push(`[${bg}][${cc}]${MEZCLAS[modo]}[${x}]`);
     filtros.push(`[${x}][${m}]alphamerge,${aVideo('yuva420p')},settb=1/${fps},setpts=N+${a}[${y}]`);
-    filtros.push(`[${base}][${y}]overlay=0:0:format=auto:eof_action=pass[${r}]`);
+    filtros.push(`[${base}][${y}]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[${r}]`);
     cur = r;
   });
   return cur;
