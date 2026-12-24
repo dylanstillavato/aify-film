@@ -24,3 +24,8 @@
 .mascara .campos-mascara input { width: 50px; background: #1c1c20; color: #e4e4e7; border: 1px solid #333; border-radius: 6px; padding: 2px 5px; font: inherit; font-size: 12px; }
 .mascara .fila-modo { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a1a1aa; }
 .mascara .fila-modo select { flex: 1; min-width: 0; background: #2a2a2e; color: #e8e8ea; border: 1px solid #3a3a40; border-radius: 6px; padding: 3px 6px; font: inherit; }
+
+/* Seguir un punto (SeguirPunto.tsx) */
+.caja-mascara .mira { position: absolute; width: 15px; height: 15px; pointer-events: none; background: linear-gradient(#ffd84a 0 0) center / 1.5px 100% no-repeat, linear-gradient(#ffd84a 0 0) center / 100% 1.5px no-repeat; }
+.seguir-punto .aviso { color: #ffb547; }
+.seguir-punto .fila-seguir { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }

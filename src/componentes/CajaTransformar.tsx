@@ -42,6 +42,7 @@ import { esRotuloDocumental } from './Documental';
 import { pivoteTexto } from './Graficos';
 import { edicion } from '../mascaras';
 import { movido } from '../movimientoVisor';
+import { eligiendo } from '../seguir';
 import type { Clip, Proyecto } from '../tipos';
 
 type Caja = { x: number; y: number; w: number; h: number };
@@ -309,8 +310,9 @@ export function CajaTransformar() {
   const [pantalla, setPantalla] = useState(1); // px de pantalla por px del lienzo (vista media o baja)
   const [teclas, setTeclas] = useState({ cmd: false });
   useSyncExternalStore(palabrasSel.suscribir, palabrasSel.get);
-  // Editando una máscara, el visor es suyo (CajaMascara.tsx).
-  const conMascara = useSyncExternalStore(edicion.suscribir, () => !!edicion.get());
+  // Editando una máscara o eligiendo el punto a seguir, el visor es suyo (CajaMascara.tsx, SeguirPunto.tsx).
+  const editando = useSyncExternalStore(edicion.suscribir, () => !!edicion.get());
+  const conMascara = useSyncExternalStore(eligiendo.suscribir, eligiendo.get) || editando;
   const clip = t >= 0 && !conMascara ? elegido(t) : null;
   const tipo = clip ? tipoTransformable(proyecto, clip) : null;
 

@@ -284,6 +284,13 @@ function expresionClaveBruto(c, prop) {
 }
 
 /**
+ * El encuadre va fotograma a fotograma: lo pegado a un punto del vídeo (shared/seguimiento.mjs), que con las
+ * posiciones a píxeles pares de `overlay` temblaría encima de lo que sigue, y lo que lleva más keyframes de los
+ * que admite una expresión de ffmpeg (100 «if» uno dentro de otro).
+ */
+const porMuestras = (c) => !!c.siguePunto || ['escala', 'x', 'y', 'giro'].some((k) => c.claves?.[k]?.length > 90);
+
+/**
  * Transformación libre (giro libre, estirado, perspectiva, recorte) de un clip de vídeo o imagen:
  * filtros que van detrás del giro y los volteos (filtrosGiro) y dejan un fotograma W×H con
  * transparencia (o gris con negro fuera, `gris`, para la máscara de la persona). Se recorta del
@@ -293,7 +300,7 @@ function expresionClaveBruto(c, prop) {
  * segundos desde el principio del clip; por defecto in/fps). null = no se ve nada en el lienzo.
  */
 export function geometriaLibre(c, m, { W, H, fps, gris = false, tiempo = null, desde = 0 }) {
-  if (tieneClavesLibres(c)) return geometriaMuestreada(c, m, { W, H, fps, gris, desde });
+  if (tieneClavesLibres(c) || porMuestras(c)) return geometriaMuestreada(c, m, { W, H, fps, gris, desde });
   const g = dimsGiradas(m, c);
   const animado = tieneClaves(c);
   const pad = 2;
@@ -591,7 +598,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
       ...filtrosGiro(c),
     ].filter(Boolean).join(',');
     const estados = estadosMedio(proyecto, c, m, { W, H, fps, desdeF: Math.round(local0 * fps), N: nf });
-    if (libre(c) || estados || c.fondo || dejaHueco(c, m, { W, H, fps })) {
+    if (libre(c) || estados || c.fondo || porMuestras(c) || dejaHueco(c, m, { W, H, fps })) {
       // Transformación libre, entrada o salida: la silueta pasa por la misma geometría que el vídeo.
       const geo = estados ? geometriaMuestreada(c, m, { W, H, fps, gris: true, desde: local0, estados }) : geometriaLibre(c, m, { W, H, fps, gris: true, tiempo: `((in-1)/${fps}+${n(local0)})`, desde: local0 });
       if (!geo) {
@@ -1114,7 +1121,7 @@ export function construirGrafo(proyecto, op = {}) {
       };
       // Fondo del clip (electron/fondo.mjs); los incluidos que dejan ver lo de debajo, tampoco sobre la pista opaca.
       const fondoC = fondoDeClip(c0, m, { W, H, fps, N: finalF, pix, debajo: fondo, negro, estados, formato: proyecto.formato, entradas, sig: () => k++, dirTmp: op.dirTmp });
-      const hueco_ = !libre(c) && !estados && dejaHueco(c, m, { W, H, fps });
+      const hueco_ = !libre(c) && !estados && (porMuestras(c) || dejaHueco(c, m, { W, H, fps }));
       if (libre(c) || estados || hueco_ || fondoC || (base && translucido(m))) {
         // Transformación libre: la misma matriz que la vista previa, con perspective.
         const margen = estados ? margenDesenfoque(estados) : 0;

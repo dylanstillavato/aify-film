@@ -29,6 +29,7 @@ import { OrigenClip } from './Reemplazar';
 import { partesDe } from '../../shared/capas.mjs';
 import { esAjuste } from '../../shared/pila.mjs';
 import { EditorMascaras } from './Mascaras';
+import { EditorSeguir } from './SeguirPunto';
 import { EditorEfectos, EditorFusion } from './PilaEfectos';
 import { EditorFondo, EditorIncluido } from './Incluidos';
 import { EditorVentana } from './VentanaFlotante';
@@ -168,6 +169,7 @@ export function Inspector() {
             <EditorFusion clip={clip} />
             <EditorMascaras clip={clip} />
             <EditorEfectos clip={clip} />
+            <EditorSeguir clip={clip} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && !clip.congelado && <Velocidad clip={clip} video />}
             <EditorMovimiento clip={clip} />

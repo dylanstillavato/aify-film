@@ -87,11 +87,25 @@ export interface Clip {
   fondo?: FondoClip; // vídeo o imagen: con qué se rellena el lienzo donde no llega (shared/fondo.mjs)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
   pila?: EfectoPila[]; // efectos apilables, en el orden en que se aplican, después de todo lo demás (shared/pila.mjs)
+  siguePunto?: boolean; // pegado a un punto del vídeo: al exportar se coloca a fracciones de píxel (shared/seguimiento.mjs)
   mascaras?: Mascara[]; // recortan el clip o dicen dónde actúa cada efecto (shared/mascaras.mjs)
   fusion?: Fusion; // cómo se mezcla con lo que tiene debajo (sin poner = normal)
   desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
 }
 
+/** Un punto del vídeo en un fotograma del clip: dónde está (partes del bruto derecho), cuánto ha crecido y girado (radianes) y cuánto se parece. */
+export interface PuntoSeguido {
+  k: number;
+  x: number;
+  y: number;
+  s: number;
+  g: number;
+  r: number;
+}
+export interface Perdido {
+  k: number;
+  motivo: string;
+}
 /** Punto de una pluma, en su caja (0 = el centro), con sus tiradores de llegada (a) y de salida (b). */
 export interface PuntoPluma {
   x: number;
@@ -450,6 +464,10 @@ declare global {
       caras(lista: { medio: Medio; in: number; dur: number }[]): Promise<({ fotos: number; conCara: number; area: number; max: number } | null)[]>;
       /** Dónde está la cara mayor en el tramo (rectángulo, no quién es), unas 4 veces por segundo. */
       trayectoriaCara(medio: Medio, desde: number, dur: number): Promise<({ t: number; cx: number; cy: number; w: number; h: number } | null)[] | null>;
+      /** Sigue un punto de un clip (electron/seguimiento.mjs). null = parado antes de tener nada. */
+      seguirPunto(op: { clip: Clip; medio: Medio; fps: number; k0: number; x: number; y: number; radio: number; sentidos: ('delante' | 'atras')[]; desde?: number; hasta?: number }): Promise<{ puntos: PuntoSeguido[]; perdido: { delante?: Perdido; atras?: Perdido }; pega: '' | 'raya' | 'liso' } | null>;
+      seguirParar(): Promise<void>;
+      alProgresoSeguir(fn: (d: { hecho: number; total: number }) => void): () => void;
       alProgresoCaras(fn: (d: { hecho: number; total: number }) => void): () => void;
       frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;
       proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;
