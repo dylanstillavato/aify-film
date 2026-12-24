@@ -3,7 +3,7 @@
 // lo que se ve en la vista previa (desenfoques, degradados, brillo).
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { CapaTextos } from './componentes/CapaTextos';
+import { CapaTextos, esperarFuentes } from './componentes/CapaTextos';
 import { esperarSiluetas } from './componentes/CapaPersona';
 import type { Proyecto } from './tipos';
 
@@ -47,6 +47,8 @@ export function SoloTextos() {
         // principal espera al que lleva la marca buena (azul 7) y no fotografía el de sin silueta.
         flushSync(() => setEstado({ p: proyecto!, t, k, foto, provisional: true }));
         await esperarSiluetasPedidas();
+        // Y las letras: sin esto, el primer fotograma podía salir en Helvetica.
+        await esperarFuentes();
         // Sigue «provisional» hasta que estén también las imágenes y los vídeos: si no, el proceso
         // principal podía fotografiar un pintado con la marca buena y sin el logo aún dibujado.
         flushSync(() => setEstado({ p: proyecto!, t, k, foto, provisional: true, otra: Math.random() }));

@@ -15,6 +15,13 @@ import { conLadoForzado } from '../../shared/detras.mjs';
 import { esTitulo } from '../../shared/pistas.mjs';
 
 const cargadas = new Set<string>();
+/** Fuentes pedidas que aún no han llegado. */
+const cargando = new Set<Promise<unknown>>();
+/** Espera a todas las letras: la captura para exportar no puede fotografiar antes (saldría la de repuesto, y las palabras medidas con ella). */
+export async function esperarFuentes() {
+  while (cargando.size) await Promise.all(cargando);
+  await document.fonts.ready;
+}
 
 /** Carga con FontFace las fuentes de archivo de la plantilla (las del sistema ya están). */
 function useFuentes(estilos: EstiloTexto[]) {
@@ -24,13 +31,19 @@ function useFuentes(estilos: EstiloTexto[]) {
       const f = e.archivoFuente;
       if (!f || cargadas.has(f) || f.endsWith('.ttc') || (f.startsWith('/System/') && !f.endsWith('/SFNS.ttf'))) continue;
       cargadas.add(f);
-      window.film2.urlFuente(f).then((url) => {
-        if (!url) return;
-        new FontFace(e.fuente, `url("${url}")`).load().then((ff) => {
-          (document.fonts as any).add(ff);
-          repintar((x) => x + 1);
-        }, () => {});
-      });
+      const pedida = window.film2
+        .urlFuente(f)
+        .then((url) => (url ? new FontFace(e.fuente, `url("${url}")`).load() : null))
+        .then(
+          (ff) => {
+            if (!ff) return;
+            (document.fonts as any).add(ff);
+            repintar((x) => x + 1);
+          },
+          () => {},
+        )
+        .finally(() => cargando.delete(pedida));
+      cargando.add(pedida);
     }
   }, [estilos.map((e) => e.archivoFuente).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 }
