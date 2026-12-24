@@ -1003,18 +1003,18 @@ export function construirGrafo(proyecto, op = {}) {
     const pieza = (c0, fIni, fFin) => {
       const N = fFin - fIni;
       const desdeF = fIni - fr(c0.start);
-      if (!hayPila(c0) && !conOpacidad(c0)) {
+      const suelta = hayPila(c0) || conOpacidad(c0);
+      const opaco = suelta && tapaLienzo(proyecto, c0, medio(c0));
+      const efectos = suelta ? pilaPorFotogramas(c0, desdeF, N, fps, opaco) : [];
+      const op_ = suelta ? opacidadPorFotogramas(c0, desdeF, N, fps, opacidadEn) : null;
+      if (!efectos.length && !op_) {
         const et = piezaBase(c0, fIni, fFin);
         return et && despuesDeClip(c0, et, N, desdeF, base, pix);
       }
-      const opaco = tapaLienzo(proyecto, c0, medio(c0));
       const [b, f, x] = opaco ? [base, fondo, pix] : [false, 'black@0', 'yuva420p'];
       let et = piezaBase(c0, fIni, fFin, b, f, x);
       if (!et) return et;
       et = despuesDeClip(c0, et, N, desdeF, b, x);
-      const efectos = pilaPorFotogramas(c0, desdeF, N, fps, opaco);
-      const op_ = opacidadPorFotogramas(c0, desdeF, N, fps, opacidadEn);
-      if (!efectos.length && !op_) return et;
       const [rgb, fin_] = [`pf${k++}`, `pf${k++}`];
       filtros.push(`[${et}]${aRgb(!opaco)}[${rgb}]`);
       const puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco });
