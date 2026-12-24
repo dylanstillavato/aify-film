@@ -3,11 +3,12 @@
 // No toca el montaje hasta entonces. Esc o «Volver al montaje» para salir.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { timecode } from '../../shared/modelo.mjs';
+import { nombrePista } from '../../shared/pistas.mjs';
 import { colocar } from '../acciones';
 import { almacen, medios, reloj, useEstado, vistaMedio } from '../estado';
 import { formatoMarcha, siguienteMarcha } from '../marcha';
 import { acabarArrastreTramo, destino, empezarArrastreTramo, foco, marcasOrigen, monitor, pistasDestino, ponerDesdeMonitor, ponerMarca, quitarMarcas, tramoAbierto } from '../montaje';
-import type { Medio, Pista } from '../tipos';
+import type { Medio } from '../tipos';
 
 export function VistaMedio() {
   const id = useSyncExternalStore(vistaMedio.suscribir, vistaMedio.get);
@@ -19,14 +20,6 @@ export function VistaMedio() {
     return () => window.removeEventListener('keydown', tecla);
   }, [id]);
   return id && m ? <MonitorOrigen key={id} id={id} m={m} /> : null;
-}
-
-/** Nombre de la pista en los desplegables (si no tiene uno suyo, «Vídeo 1», «Audio 2»…). */
-function nombreDe(p: { pistas: Pista[] }, t: Pista) {
-  if (t.nombre) return t.nombre;
-  const iguales = p.pistas.filter((x) => x.tipo === t.tipo);
-  const i = iguales.indexOf(t);
-  return t.tipo === 'audio' ? `Audio ${i + 1}` : `Vídeo ${iguales.length - i}`;
 }
 
 function MonitorOrigen({ id, m }: { id: string; m: Medio }) {
@@ -211,7 +204,7 @@ function MonitorOrigen({ id, m }: { id: string; m: Medio }) {
         {m.tipo !== 'audio' && (
           <select value={van.video ?? ''} onChange={alElegir('video')} title="Pista de vídeo a la que va">
             {pistas.filter((t) => t.tipo === 'video').map((t) => (
-              <option key={t.id} value={t.id}>{nombreDe({ pistas }, t)}</option>
+              <option key={t.id} value={t.id}>{nombrePista({ pistas }, t)}</option>
             ))}
             {conSonido && <option value="">Sin vídeo</option>}
           </select>
@@ -219,7 +212,7 @@ function MonitorOrigen({ id, m }: { id: string; m: Medio }) {
         {conSonido && (
           <select value={van.audio ?? ''} onChange={alElegir('audio')} title="Pista de audio a la que va su sonido, enlazado con el vídeo">
             {pistas.filter((t) => t.tipo === 'audio').map((t) => (
-              <option key={t.id} value={t.id}>{nombreDe({ pistas }, t)}</option>
+              <option key={t.id} value={t.id}>{nombrePista({ pistas }, t)}</option>
             ))}
             {m.tipo !== 'audio' && <option value="">Sin sonido</option>}
           </select>

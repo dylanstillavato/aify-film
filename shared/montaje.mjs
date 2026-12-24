@@ -9,6 +9,7 @@
 //
 // El sonido o el vídeo enlazado va siempre con su clip; las pistas con candado no se tocan.
 import { aFotograma, enlazados, fin, fuenteEn, localDeFuente, normalizarVelocidad, nuevoId, partir, repararEnlaces, sobrescribir, textosSiguen } from './modelo.mjs';
+import { nombrePista, papelTexto } from './pistas.mjs';
 import { duenoEn, moverFuente } from './reemplazar.mjs';
 import { clipAntes, clipDespues } from './transiciones.mjs';
 
@@ -20,7 +21,7 @@ const cuadro = (t, fps) => (Math.abs(aFotograma(t, fps) - t) < 1e-5 ? aFotograma
 const pistaDe = (p, c) => p.pistas.find((t) => t.id === c.pista);
 const editable = (p, c) => !!pistaDe(p, c) && !pistaDe(p, c).bloqueada;
 const esTexto = (p, c) => pistaDe(p, c)?.tipo === 'texto';
-const esSubtitulo = (p, c) => esTexto(p, c) && !c.grafico && (c.papel ?? pistaDe(p, c).papel) === 'subtitulo';
+const esSubtitulo = (p, c) => esTexto(p, c) && !c.grafico && papelTexto(p, c) === 'subtitulo';
 const clipsDe = (p, pistas) => p.clips.filter((c) => pistas.some((t) => t.id === c.pista));
 const enSuPista = (p, c) => p.clips.filter((x) => x.pista === c.pista);
 /** Fotos, textos y congelados se estiran sin límite: no tienen bruto que se acabe. */
@@ -423,7 +424,7 @@ export function ponerTramo(p, { medio, entra = 0, sale, t, modo, pista = null, p
   const destinos = [video, audio].filter(Boolean);
   if (!destinos.length) return { error: 'Elige en qué pista va.' };
   const candado = destinos.find((x) => x.bloqueada);
-  if (candado) return { error: `La pista ${candado.nombre ? `«${candado.nombre}» ` : ''}tiene el candado puesto.` };
+  if (candado) return { error: `La pista «${nombrePista(p, candado)}» tiene el candado puesto.` };
   const D = Math.min(sale ?? m.duracion, m.tipo === 'imagen' ? Infinity : m.duracion) - entra;
   const dur = Math.max(1, Math.floor(D * p.fps + 1e-3)) / p.fps;
   // En un corte de esas pistas que no caiga justo en un fotograma, el corte (si no, quedaría una esquirla).
