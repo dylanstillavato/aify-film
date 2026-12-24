@@ -28,9 +28,9 @@ function libres(dir) {
 // libre (contando lo que ya ocupa) y, por debajo de 1,5 GB libres, no se adelantan trozos.
 const MINIMO_LIBRE = 1.5 * 1024 ** 3;
 const ESPERA = 6000; // ms sin tocar nada antes de ponerse a exportar por detrás
-// Al exportar: mientras dos trozos fotografían sus textos, otros dos hacen su vídeo (ni la cadena de
-// filtros de un ffmpeg ni una ventana de captura llenan el procesador). Con poca memoria, uno y uno. Por
-// detrás, mientras editas, siempre uno.
+// Al exportar: mientras un trozo fotografía sus textos, otros dos hacen su vídeo (la cadena de filtros de
+// un ffmpeg no llena el procesador; dos ventanas de captura a la vez sí se estorban y tardan el doble cada
+// una). Con poca memoria, un vídeo cada vez. Por detrás, mientras editas, un solo trozo.
 const VIDEOS_A_LA_VEZ = os.totalmem() > 12 * 1024 ** 3 && os.cpus().length >= 4 ? 2 : 1;
 
 /** Deja pasar `n` a la vez; los demás esperan por orden. */
@@ -218,7 +218,7 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
    * se cancela, se paran los demás. `alEmpezar` recibe la función que lo para todo.
    */
   async function variosALaVez(trabajos, { alEmpezar, onProgreso, alAcabarUno }) {
-    const [enCapas, enVideo] = [turnos(VIDEOS_A_LA_VEZ), turnos(VIDEOS_A_LA_VEZ)];
+    const [enCapas, enVideo] = [turnos(1), turnos(VIDEOS_A_LA_VEZ)];
     const vivos = new Map(); // tarea → lo que lleva hecho (0..1)
     let hechos = 0;
     let fallo = null;
@@ -248,7 +248,7 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
       }
     };
     avisar();
-    await Promise.all(Array.from({ length: 2 * VIDEOS_A_LA_VEZ }, obrero));
+    await Promise.all(Array.from({ length: VIDEOS_A_LA_VEZ + 1 }, obrero));
     if (fallo) throw fallo;
   }
 

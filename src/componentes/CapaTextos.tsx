@@ -1,5 +1,6 @@
 import { CromosVentana } from './VentanaFlotante';
 import { GraficoEnPantalla } from './Graficos';
+import { esperarTambien } from './CapaPersona';
 import { efectoPersona } from './Efectos';
 import { esRotuloDocumental } from './Documental';
 import { emojiNegativo } from './Objetos';
@@ -24,13 +25,19 @@ function useFuentes(estilos: EstiloTexto[]) {
       const f = e.archivoFuente;
       if (!f || cargadas.has(f) || f.endsWith('.ttc') || (f.startsWith('/System/') && !f.endsWith('/SFNS.ttf'))) continue;
       cargadas.add(f);
-      window.film2.urlFuente(f).then((url) => {
-        if (!url) return;
-        new FontFace(e.fuente, `url("${url}")`).load().then((ff) => {
-          (document.fonts as any).add(ff);
-          repintar((x) => x + 1);
-        }, () => {});
-      });
+      // (la captura de la exportación espera a que lleguen: si no, los primeros fotogramas de un trozo
+      // salían con otra letra)
+      esperarTambien(
+        window.film2
+          .urlFuente(f)
+          .then(async (url) => {
+            if (!url) return;
+            const ff = await new FontFace(e.fuente, `url("${url}")`).load();
+            (document.fonts as any).add(ff);
+            repintar((x) => x + 1);
+          })
+          .catch(() => {}),
+      );
     }
   }, [estilos.map((e) => e.archivoFuente).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 }
