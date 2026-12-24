@@ -17,7 +17,9 @@ import {
   sobrescribir,
   unirRangos,
   valorEn,
+  nuevaPista,
 } from './modelo.mjs';
+import { esTitulo, nombrePista, papelTexto, pistaDePapel } from './pistas.mjs';
 
 /** Efectos de un clic que se pueden poner desde el chat (los que no piden fotos ni logos). */
 export const EFECTOS_CHAT = {
@@ -59,6 +61,8 @@ const s1 = (t) => `${(Math.round(t * 10) / 10).toString().replace('.', ',')} s`;
 const pistaDe = (p, id) => p.pistas.find((t) => t.id === id);
 const libre = (p, c) => !pistaDe(p, c.pista)?.bloqueada;
 const papelDe = (pista) => (pista?.tipo === 'video' ? 'video' : pista?.papel || pista?.tipo);
+/** Papel de un clip: el de su pista o, en los textos y gráficos, el suyo (pueden estar en cualquier pista). */
+const papelClip = (p, c) => (esTexto(p, c) ? (c.grafico ? 'grafico' : papelTexto(p, c)) : papelDe(pistaDe(p, c.pista)));
 const esAudio = (p, c) => pistaDe(p, c.pista)?.tipo === 'audio';
 const esTexto = (p, c) => pistaDe(p, c.pista)?.tipo === 'texto';
 
@@ -80,7 +84,7 @@ function objetivos(p, op, { soloAudio = false } = {}) {
     cs = p.clips.filter((c) => c.pista === op.pista);
   } else if (op.papel) {
     if (!PAPELES.includes(op.papel)) throw error(`«${op.papel}» no es un tipo de pista (vale: ${PAPELES.join(', ')}).`);
-    cs = p.clips.filter((c) => papelDe(pistaDe(p, c.pista)) === op.papel);
+    cs = p.clips.filter((c) => papelClip(p, c) === op.papel);
   } else throw error('Falta a qué clips se aplica: «ids», «pista» o «papel».');
   if (soloAudio) cs = cs.filter((c) => esAudio(p, c));
   const sinBloquear = cs.filter((c) => libre(p, c));
@@ -154,11 +158,8 @@ function pistaGraficos(p, a, b) {
   const graficas = p.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'grafico');
   const hueco = graficas.find((t) => !t.bloqueada && !p.clips.some((c) => c.pista === t.id && c.start < b - 1e-6 && fin(c) > a + 1e-6));
   if (hueco) return [p, hueco.id];
-  let n = 1;
-  while (p.pistas.some((t) => t.id === `g${n}`)) n++;
-  const id = `g${n}`;
-  const nombre = graficas.length ? `Gráficos ${graficas.length + 1}` : 'Gráficos';
-  return [{ ...p, pistas: [{ id, tipo: 'texto', nombre, papel: 'grafico', oculta: false, bloqueada: false }, ...p.pistas] }, id];
+  const r = nuevaPista(p, 'texto', null, 'grafico');
+  return [r.p, r.id];
 }
 
 const pistasLibres = (p) => new Set(p.pistas.filter((t) => !t.bloqueada).map((t) => t.id));
@@ -321,9 +322,8 @@ const OPS = {
     if (op.papel !== 'subtitulo' && op.papel !== 'titulo') throw error('«posicionTexto» necesita «papel»: «subtitulo» o «titulo».');
     if (!num(op.y) || op.y < 0.05 || op.y > 0.95) throw error('«y» va de 0,05 (arriba) a 0,95 (abajo).');
     const y = Math.round(op.y * 1000) / 1000;
-    const pistas = new Set(p.pistas.filter((t) => t.tipo === 'texto' && t.papel === op.papel).map((t) => t.id));
     // Los tramos con estilo propio también se mueven (si no, no se vería el cambio en ellos).
-    const clips = p.clips.map((c) => (pistas.has(c.pista) && c.estilo ? { ...c, estilo: { ...c.estilo, posicionY: y } } : c));
+    const clips = p.clips.map((c) => (c.texto && !c.grafico && c.estilo && papelClip(p, c) === op.papel ? { ...c, estilo: { ...c.estilo, posicionY: y } } : c));
     const estilos = { ...p.estilos, [op.papel]: { ...p.estilos[op.papel], posicionY: y } };
     const donde = y < 0.4 ? 'arriba' : y > 0.6 ? 'abajo' : 'en el centro';
     return [{ ...p, estilos, clips }, `Pone los ${op.papel === 'titulo' ? 'títulos' : 'subtítulos'} ${donde} (altura ${String(y).replace('.', ',')})`];
@@ -331,12 +331,23 @@ const OPS = {
 
   titulo(p, op) {
     if (typeof op.texto !== 'string' || !op.texto.trim()) throw error('«titulo» necesita «texto».');
-    const pista = p.pistas.find((t) => t.tipo === 'texto' && t.papel === 'titulo');
-    if (!pista) throw error('El proyecto no tiene pista de títulos.');
+    let pista = pistaDePapel(p, 'titulo');
+    if (!pista) {
+      const r = nuevaPista(p, 'texto', null, 'titulo');
+      p = r.p;
+      pista = pistaDe(p, r.id);
+    }
     if (pista.bloqueada) throw error('La pista de títulos está bloqueada.');
     const start = aFotograma(num(op.start) ? Math.max(0, op.start) : 0, p.fps);
     const dur = aFotograma(num(op.dur) && op.dur > 0.2 ? Math.min(op.dur, 30) : p.estilos.titulo?.duracion || 2.5, p.fps);
     const texto = op.texto.trim().slice(0, 200);
+    // Sustituye el título que haya ahí; si en ese hueco hay otra cosa (un gráfico, un subtítulo), va en
+    // otra pista, encima, para no pisarla.
+    if (p.clips.some((c) => c.pista === pista.id && (c.grafico || !esTitulo(p, c)) && c.start < start + dur - 1e-3 && fin(c) > start + 1e-3)) {
+      const r = nuevaPista(p, 'texto', pista.id, 'titulo');
+      p = r.p;
+      pista = pistaDe(p, r.id);
+    }
     const clips = sobrescribir(p.clips, pista.id, start, start + dur);
     return [{ ...p, clips: [...clips, { id: nuevoId('c'), medio: '', pista: pista.id, start, in: 0, dur, texto }] }, `Pone el título «${texto}» del ${s1(start)} al ${s1(start + dur)}`];
   },
@@ -433,12 +444,12 @@ export function resumenLinea(p, { seleccion = [], t = 0, palabras = [], maxClips
   const lineas = [`Montaje ${p.formato}, ${p.fps} fps, dura ${r2(total)} s. Cabezal en ${r2(t)} s.`];
   lineas.push(`Selección: ${seleccion.length ? seleccion.join(', ') : '(nada)'}`);
   lineas.push(`Subtítulos a altura ${p.estilos?.subtitulo?.posicionY ?? 0.68}, títulos a ${p.estilos?.titulo?.posicionY ?? 0.22} (0 arriba, 1 abajo).`);
-  lineas.push('Pistas (de arriba abajo) y sus clips [id start-fin ...]:');
+  lineas.push('Pistas (de arriba abajo; en pantalla, lo de arriba tapa lo de abajo) y sus clips [id start-fin ...]:');
   let quedan = maxClips;
   for (const pista of p.pistas) {
     const cs = p.clips.filter((c) => c.pista === pista.id).sort((a, b) => a.start - b.start);
     const marcas = [pista.bloqueada && 'bloqueada', pista.oculta && 'oculta', pista.muda && 'muda'].filter(Boolean).join(', ');
-    lineas.push(`- ${pista.id} «${pista.nombre}» (${papelDe(pista)}${marcas ? `, ${marcas}` : ''}): ${cs.length} clip${cs.length === 1 ? '' : 's'}`);
+    lineas.push(`- ${pista.id} «${nombrePista(p, pista)}» (${papelDe(pista)}${marcas ? `, ${marcas}` : ''}): ${cs.length} clip${cs.length === 1 ? '' : 's'}`);
     // Si hay muchos, van primero los seleccionados y los cercanos al cabezal.
     const orden = cs.length > quedan ? [...cs].sort((a, b) => Number(sel.has(b.id)) - Number(sel.has(a.id)) || Math.abs(a.start - t) - Math.abs(b.start - t)).slice(0, Math.max(0, quedan)) : cs;
     const elegidos = new Set(orden.map((c) => c.id));

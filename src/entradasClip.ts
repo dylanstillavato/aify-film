@@ -4,6 +4,7 @@
 // Los subtítulos en bloque ya entran palabra a palabra: ahí la miniatura cambia esa entrada
 // (`clip.anim`) y su «se queda atrás» (`clip.profundidad`). La tarjeta flotante tiene su entrada
 // propia: «Desenfocado» y «Fundido» cambian la suya. Todo lo demás va en `clip.movimiento`.
+import { esTitulo } from '../shared/pistas.mjs';
 import { puedeSeguirEscena } from '../shared/animar-texto.mjs';
 import { cfgEntrada, ponerAtras, ponerEntrada } from '../shared/entradas.mjs';
 import { cfgProfundidad, PROFUNDIDAD } from '../shared/profundidad.mjs';
@@ -28,7 +29,7 @@ const ANIM: Record<TipoEntrada, { entra: Entrada; sale: Salida }> = {
 /** Subtítulo que entra palabra a palabra (en bloque o suelto, con el estilo de bloques). */
 export function porPalabras(p: Proyecto, c: Clip) {
   const pista = p.pistas.find((t) => t.id === c.pista);
-  return pista?.tipo === 'texto' && pista.papel !== 'titulo' && !c.grafico && !!(c.estilo ?? p.estilos.subtitulo).bloques;
+  return pista?.tipo === 'texto' && !esTitulo(p, c) && !c.grafico && !!(c.estilo ?? p.estilos.subtitulo).bloques;
 }
 const esTarjeta = (c: Clip) => c.grafico?.tipo === 'tarjetaflotante';
 const esMedio = (p: Proyecto, c: Clip) => tipoTransformable(p, c) === 'medio';

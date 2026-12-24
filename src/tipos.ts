@@ -22,7 +22,9 @@ export interface Pista {
   id: string;
   tipo: 'video' | 'audio' | 'texto';
   papel?: 'voz' | 'musica' | 'sfx' | 'subtitulo' | 'titulo' | 'grafico';
-  nombre: string;
+  nombre?: string; // solo si se lo ha puesto el usuario; si no, el automático («Vídeo 1»: shared/pistas.mjs)
+  uso?: 'sfx-textos' | 'sfx-video'; // pista que rellena @Film (los sonidos de los textos o del vídeo)
+  esVoz?: boolean; // suena la voz aunque su papel sea otro (proyectos de antes: se sabía por el nombre)
   oculta?: boolean;
   muda?: boolean;
   bloqueada?: boolean;
@@ -33,6 +35,7 @@ export interface Clip {
   anim?: AnimTexto;
   efecto?: EfectoTexto; // palabra suelta: sombra o resplandor // cómo entra y cómo sale (si no, la de siempre)
   estilo?: EstiloTexto; // plantilla propia de este tramo de subtítulos (si no, la del proyecto)
+  papel?: 'subtitulo' | 'titulo' | 'grafico'; // textos: si su papel no es el de la pista en la que está (de él sale su estilo)
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
   detras?: boolean; // a mano: true = entero detrás de la persona, false = delante (sin poner = lo de su estilo o efecto)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va

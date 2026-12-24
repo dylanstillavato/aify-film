@@ -3,6 +3,7 @@
 // con palabra destacada. Como los subtítulos, todo depende solo del tiempo local del clip, así
 // que la exportación (que fotografía esta capa) sale igual que la vista previa.
 import type { Clip, Grafico, Proyecto, TipoGrafico } from '../tipos';
+import { esTitulo } from '../../shared/pistas.mjs';
 import { Objeto, OBJETOS } from './Objetos';
 import { Efecto, esEfecto } from './Efectos';
 import { TarjetaFlotante } from './TarjetaFlotante';
@@ -391,7 +392,7 @@ export function pivoteTexto(p: Proyecto, c: Clip): { x: number; y: number } {
     const x = c.grafico.tipo === 'pildora' ? Number(String(c.grafico.datos.x || '0').replace(',', '.')) || 0 : 0;
     return { x: 0.5 + x / 100, y: c.grafico.y ?? TIPOS_GRAFICO[c.grafico.tipo]?.y ?? 0.5 };
   }
-  const titulo = p.pistas.find((t) => t.id === c.pista)?.papel === 'titulo';
+  const titulo = esTitulo(p, c);
   const e = c.estilo ?? (titulo ? p.estilos.titulo : p.estilos.subtitulo);
   if (!titulo && e.bloques) return { x: 0.5, y: c.diseno ? c.diseno.y : e.suelta?.y ?? e.posicionY ?? 0.48 };
   return { x: 0.5, y: e.posicionY };

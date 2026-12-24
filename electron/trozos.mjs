@@ -41,6 +41,16 @@ export function ventanas(p) {
   return out;
 }
 
+/**
+ * Las pistas de imagen con algo en el trozo, de arriba abajo: su orden es el de las capas, así que
+ * cambiarlo (o subir un clip a otra pista) cambia la huella. Las vacías no cuentan: añadir una pista o
+ * mover una que ahí no tiene nada no rehace el trozo. Tampoco cuentan el nombre ni el candado.
+ */
+const pistasEnHuella = (pv) => {
+  const usadas = new Set(pv.clips.map((c) => c.pista));
+  return pv.pistas.filter((t) => t.tipo !== 'audio' && usadas.has(t.id)).map(({ nombre, bloqueada, uso, ...t }) => t);
+};
+
 /** El proyecto con solo lo que puede verse en el trozo (y un segundo de margen a cada lado). */
 export function proyectoVentana(p, v) {
   const audio = new Set(p.pistas.filter((t) => t.tipo === 'audio').map((t) => t.id));
@@ -90,7 +100,7 @@ export function huella(pv, v, { rapido, firma, banderas }) {
     look: pv.look,
     estilos: pv.estilos,
     modoSubtitulos: pv.modoSubtitulos,
-    pistas: pv.pistas.filter((t) => t.tipo !== 'audio').map(({ nombre, bloqueada, ...t }) => t),
+    pistas: pistasEnHuella(pv),
     clips,
     medios,
     looks,

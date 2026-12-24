@@ -325,6 +325,15 @@ input[type='range'] {
   overflow: hidden;
   box-shadow: 0 0 0 1px #222;
 }
+/* Todas las capas del montaje, con sus niveles aparte de los de la interfaz del visor (caja de
+   transformar, zona segura). El fondo negro, para que el negativo tenga con qué mezclarse. */
+.pila-capas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  isolation: isolate;
+  background: #000;
+}
 .capa {
   position: absolute;
   inset: 0;
@@ -700,6 +709,33 @@ input[type='range'] {
 }
 .cab-texto .cab-nombre {
   color: #c9b8ff;
+}
+/* Misma pista y mismo alto para textos y gráficos: solo el color del clip dice qué es. */
+.clip-texto.clip-grafico {
+  background: #7a4a1e;
+  border-color: #e0954a;
+}
+
+/* ── Recolocar pistas arrastrando la cabecera ── */
+.cab:not(.esquina, .cab-nueva) {
+  cursor: grab;
+  touch-action: none;
+}
+.cab .cab-nombre {
+  user-select: none;
+}
+.fila.moviendo {
+  opacity: 0.45;
+}
+.fila.hueco-arriba {
+  box-shadow: 0 -2px 0 var(--acento);
+}
+.fila.hueco-abajo {
+  box-shadow: 0 2px 0 var(--acento);
+}
+.fila.hueco-arriba .cab,
+.fila.hueco-abajo .cab {
+  box-shadow: inherit;
 }
 
 /* ── Columnas con pestañas ── */
@@ -1450,11 +1486,16 @@ button.accion:hover {
   padding: 1px 4px;
 }
 .cab.cab-nueva {
-  flex-direction: row;
-  justify-content: flex-start;
-  align-items: center;
-  padding-top: 0;
-  padding-bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: center;
+  gap: 3px 4px;
+  padding: 0 6px;
+}
+.cab.cab-nueva button {
+  padding: 2px 4px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 /* ── Galería de subtítulos ── */
 .galeria-subtitulos h4 {

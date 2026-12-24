@@ -14,6 +14,7 @@
 // da para todo el clip; si no, empieza en 0. Si el medio nuevo es más corto que lo que necesita
 // el clip, el clip se acorta (no se pisa nada ni se deja un tramo en negro).
 import { aFotograma, fin, finFuente, fuenteEn, localDeFuente, normalizarVelocidad } from './modelo.mjs';
+import { papelTexto } from './pistas.mjs';
 
 const r6 = (x) => Math.round(x * 1e6) / 1e6 + 0; // (sin -0)
 const PROPS_CARA = new Set(['escala', 'x', 'y']);
@@ -97,12 +98,13 @@ export function deslizar(clips, ids, d, { pistas, medios, fps = 30, conEnlazados
   let out = clips.map((c) => ahora.get(c.id) || c);
 
   // Subtítulos sobre un vídeo deslizado: van con lo que se dice.
-  const pistasSub = new Set(pistas.filter((t) => t.tipo === 'texto' && t.papel === 'subtitulo').map((t) => t.id));
-  if (!pistasSub.size) return { clips: out, d };
+  const pistasTexto = new Set(pistas.filter((t) => t.tipo === 'texto').map((t) => t.id));
+  const esSub = (c) => pistasTexto.has(c.pista) && !c.grafico && papelTexto({ pistas }, c) === 'subtitulo';
+  if (!clips.some(esSub)) return { clips: out, d };
   const quitar = new Set();
   const cambios = new Map();
   for (const s of clips) {
-    if (!pistasSub.has(s.pista)) continue;
+    if (!esSub(s)) continue;
     const dueno = duenoEn(clips, pistas, s.start);
     const nuevo = dueno && ahora.get(dueno.id);
     if (!nuevo) continue;

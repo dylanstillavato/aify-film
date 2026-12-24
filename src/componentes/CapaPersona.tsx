@@ -1,7 +1,8 @@
 // La persona por delante de los subtítulos: se dibuja encima del texto el vídeo que se ve,
 // recortado con su silueta (Vision de macOS, en caché por medio y giro). No reconoce a nadie.
-import { detrasAMano } from '../../shared/detras.mjs';
-import { efectoPersona, intensidadFlash } from './Efectos';
+import { escenaDeTanda, pideSilueta } from '../../shared/capas.mjs';
+import type { Tanda } from '../../shared/capas.mjs';
+import { intensidadFlash } from './Efectos';
 import { useEffect, useRef } from 'react';
 import { fin, encuadreEn, colorNeutro, FORMATOS } from '../../shared/modelo.mjs';
 import { movido } from '../movimientoVisor';
@@ -172,12 +173,6 @@ export function pintarPersona(g: CanvasRenderingContext2D, W: number, H: number,
   g.globalCompositeOperation = 'source-over';
 }
 
-/** ¿Este subtítulo tiene alguna parte detrás de la persona? (Lo mismo decide la exportación.) */
-export function detrasDeLaPersona(p: { estilos: { subtitulo: { detras?: boolean } } }, c: { texto?: string; delante?: boolean; estilo?: { detras?: boolean }; diseno?: { lineas: { delante?: boolean }[] } }) {
-  if (!(c.estilo ?? p.estilos.subtitulo).detras || !c.texto || !c.diseno) return false;
-  return c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
-}
-
 /**
  * El trato de la pista (B/N, matriz, cromático y viñeta), que el motor pone en la envoltura del
  * vídeo: la capa de la persona va por encima y tiene que salir igual (en la exportación la persona
@@ -205,8 +200,14 @@ function pintarVineta(g: CanvasRenderingContext2D, W: number, H: number, paradas
   g.restore();
 }
 
-/** En el visor: la persona del clip de arriba, por delante de los subtítulos. */
-export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>> }) {
+/**
+ * En el visor: la persona de la escena de una tanda (el vídeo de arriba de los que tiene debajo), por
+ * delante de lo que va detrás de ella. `z` = nivel de la persona; `zFondo`, el del plano repintado con
+ * su mismo fotograma (solo en la tanda de abajo: en las demás taparía los textos que hay entre medias).
+ */
+export function CapaPersona({ capas, tanda, z, zFondo }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; tanda: Tanda; z: number; zFondo?: number }) {
+  const suya = useRef(tanda);
+  suya.current = tanda;
   const lienzo = useRef<HTMLCanvasElement>(null);
   const fondo = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -220,12 +221,11 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       if (!cv) return;
       const p = almacen.get().proyecto;
       const t = reloj.get().t;
-      // Todas las pistas de subtítulos que se ven, no solo la primera (la intro puede llevar varias).
-      const subs = new Set(p.pistas.filter((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta).map((x) => x.id));
+      const mia = suya.current;
       // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
       // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
-      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && x.detras !== false && ((subs.has(x.pista) && detrasDeLaPersona(p, x)) || (efectoPersona(x.grafico) && !p.pistas.find((q) => q.id === x.pista)?.oculta) || detrasAMano(p, x)));
-      const c0 = hayTexto ? clipArriba(p, t) : null;
+      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && pideSilueta(p, mia, x));
+      const c0 = hayTexto ? clipArriba(escenaDeTanda(p, mia), t) : null;
       // Con keyframes, el encuadre de este instante.
       const mov = c0 ? movimientoDe(p, c0, t) : null;
       const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}), ...(c0.radio ? { _ref: encuadreEn(c0, 0) } : {}) } : null;
@@ -240,21 +240,24 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
         cv.height = H;
       }
       const g = cv.getContext('2d')!;
-      const fc = fondo.current!;
-      if (fc.width !== W || fc.height !== H) {
+      const fc = fondo.current;
+      if (fc && (fc.width !== W || fc.height !== H)) {
         fc.width = W;
         fc.height = H;
       }
-      const gf = fc.getContext('2d')!;
+      const gf = fc?.getContext('2d') ?? null;
       if (!c || !s || !v) {
         if (pintado) {
           g.clearRect(0, 0, W, H);
-          gf.clearRect(0, 0, W, H);
+          gf?.clearRect(0, 0, W, H);
         }
         pintado = false;
         ultimo = '';
         return;
       }
+      // La cámara (CamaraVisor) la mueve con la pista de su plano.
+      cv.dataset.camara = c.pista;
+      if (fc) fc.dataset.camara = c.pista;
       // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
       const tr = tratoDe(capas.current.get(c.pista));
       const clave = `${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}|${c.radio ?? 0}${mov ? JSON.stringify(mov) : ''}`;
@@ -262,16 +265,18 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       ultimo = clave;
       // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:
       // así los dos van a la vez y no se ve la persona doble cuando se mueve.
-      gf.clearRect(0, 0, W, H);
       // Con el mismo color manual que el vídeo de debajo.
       // Y con el trato de la pista encima (B/N, viñeta…), como la envoltura del motor.
-      const filtro = unirFiltros(colorNeutro(c.color) ? '' : `url(#color-${c.id})`, tr.filtro, mov && mov.blur > 0.05 ? `blur(${((mov.blur * W) / mov.W).toFixed(2)}px)` : '');
-      gf.filter = filtro;
-      g.filter = filtro;
       // Mientras el clip entra o sale (borroso o transparente) no se pinta otra vez el fondo encima.
-      if (!mov || (mov.op > 0.999 && mov.blur <= 0.05)) {
-        conColocacion(gf, W, H, c, v.vw, v.vh, (dw, dh) => gf.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
-        pintarVineta(gf, W, H, tr.paradas);
+      const filtro = unirFiltros(colorNeutro(c.color) ? '' : `url(#color-${c.id})`, tr.filtro, mov && mov.blur > 0.05 ? `blur(${((mov.blur * W) / mov.W).toFixed(2)}px)` : '');
+      g.filter = filtro;
+      if (gf) {
+        gf.clearRect(0, 0, W, H);
+        gf.filter = filtro;
+        if (!mov || (mov.op > 0.999 && mov.blur <= 0.05)) {
+          conColocacion(gf, W, H, c, v.vw, v.vh, (dw, dh) => gf.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
+          pintarVineta(gf, W, H, tr.paradas);
+        }
       }
       cv.style.opacity = mov && mov.op < 0.999 ? String(mov.op) : '';
       g.clearRect(0, 0, W, H);
@@ -286,8 +291,8 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
   }, [capas]);
   return (
     <>
-      <canvas ref={fondo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 39, pointerEvents: 'none' }} />
-      <canvas ref={lienzo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 41, pointerEvents: 'none' }} />
+      {zFondo !== undefined && <canvas ref={fondo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: zFondo, pointerEvents: 'none' }} />}
+      <canvas ref={lienzo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: z, pointerEvents: 'none' }} />
     </>
   );
 }
@@ -339,8 +344,10 @@ function formaSilueta(persona: HTMLCanvasElement, W: number, H: number, est: Ret
   return B.canvas;
 }
 
-/** Flash en la persona: la silueta de quien sale, en blanco, con la intensidad del fogonazo. */
-export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; z: number }) {
+/** Flash en la persona y siluetas de una tanda: la silueta de quien sale en su escena, en blanco, con la intensidad del fogonazo. */
+export function FlashPersona({ capas, tanda, z }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; tanda: Tanda; z: number }) {
+  const suya = useRef(tanda);
+  suya.current = tanda;
   const lienzo = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let vivo = true;
@@ -352,14 +359,15 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
       if (!cv) return;
       const p = almacen.get().proyecto;
       const t = reloj.get().t;
-      const ocultas = new Set(p.pistas.filter((x) => x.oculta).map((x) => x.id));
+      const mia = suya.current;
+      const suyos = p.clips.filter((x) => x.grafico && mia.pistas.includes(x.pista));
       let a = 0;
-      for (const x of p.clips) if (x.grafico?.tipo === 'flashpersona' && !ocultas.has(x.pista)) a = Math.max(a, intensidadFlash(t - x.start, x.dur));
+      for (const x of suyos) if (x.grafico!.tipo === 'flashpersona') a = Math.max(a, intensidadFlash(t - x.start, x.dur));
       // Silueta en negro / parpadeo (vlog documental): fondo a negro por su factor y silueta en blanco 242.
-      const enSil = siluetaClipEn(p.clips.filter((x) => x.grafico && EFECTOS_SILUETA.includes(x.grafico.tipo) && !ocultas.has(x.pista)), t, p.fps);
+      const enSil = siluetaClipEn(suyos.filter((x) => EFECTOS_SILUETA.includes(x.grafico!.tipo)), t, p.fps);
       const sil = enSil?.r ?? null;
       const conSil = !!sil && (sil.silueta || sil.fondo < 1);
-      const c0 = a > 0.01 || conSil ? clipArriba(p, t) : null;
+      const c0 = a > 0.01 || conSil ? clipArriba(escenaDeTanda(p, mia), t) : null;
       const mov = c0 ? movimientoDe(p, c0, t) : null;
       const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}), ...(c0.radio ? { _ref: encuadreEn(c0, 0) } : {}) } : null;
       const s = c ? silueta(p, c) : null;
@@ -370,6 +378,7 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
         pintado = false;
         return;
       }
+      cv.dataset.camara = c.pista;
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       const W = Math.round(cv.clientWidth * dpr);
       const H = Math.round(cv.clientHeight * dpr);

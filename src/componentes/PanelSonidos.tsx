@@ -70,7 +70,7 @@ export function PanelSonidos() {
           const r = await sfxDelVideo();
           setPoniendo(false);
           setHechos(r.ok ? r.puestos : []);
-          setAvisoSfx(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo» (se rehace entera cada vez; ⌘Z para deshacer).${r.vaciados ? ` Los ${r.vaciados} de «SFX textos» se han quitado para no duplicar.` : ''}${r.parones ? ` ${r.parones} parones de música.` : ''}` : r.motivo);
+          setAvisoSfx(r.ok ? `${r.puestos.length} sonidos en su pista de audio (se rehace entera cada vez; ⌘Z para deshacer).${r.vaciados ? ` Los ${r.vaciados} de los textos se han quitado para no duplicar.` : ''}${r.parones ? ` ${r.parones} parones de música.` : ''}` : r.motivo);
         }}
       >
         {poniendo ? 'Poniendo sonidos…' : 'SFX del vídeo'}

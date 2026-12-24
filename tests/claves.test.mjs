@@ -158,7 +158,8 @@ test('texto detrás de la persona también en clips con keyframes y velocidad co
   const medio = { tipo: 'video', clave: 'k', ruta: '/x.mp4', ancho: 1080, alto: 1920, fps: 30 };
   const siluetas = { 'k-r0': { ruta: '/x.raw', w: 144, h: 256, fps: 15, n: 300 } };
   const grafo = (clip) => {
-    const p = { ...base, formato: '9:16', fps: 30, medios: { m: medio }, clips: [clip] };
+    const texto = { id: 's', pista: 't1', medio: '', start: 1.5, dur: 2.5, in: 0, texto: 'hola', detras: true };
+    const p = { ...base, formato: '9:16', fps: 30, medios: { m: medio }, clips: [clip, texto] };
     return construirGrafo(p, { extras: { persona: { tramos: [{ clip, a: 1.5, b: 4 }], siluetas } } }).grafo;
   };
   const c = { id: 'c', pista, medio: 'm', start: 0, dur: 5, in: 2, escala: 1.5, x: 0, y: 0 };
