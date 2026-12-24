@@ -103,14 +103,12 @@ export function primitivasPila(efectos, { W, H, k, cuadro = 0, opaco = false, gr
       const im = pon('feImage', { href: foto(uri(svg)), preserveAspectRatio: 'none' });
       cur = pon('feComposite', { in: im, in2: cur, operator: 'atop' });
     } else if (tipo === 'grano') {
-      // La baldosa repetida por todo el lienzo y corrida a su sitio de este fotograma (cuatro copias: al
-      // correrla se queda sin cubrir una tira por cada lado).
+      // La baldosa, puesta en su sitio de este fotograma, y repetida por todo el lienzo desde ahí.
       const T = v.tamano * K;
       const L = LADO_GRANO * T;
-      const [ox, oy] = sitioGrano(cuadro).map((x) => Math.round(x * T));
-      const im = pon('feImage', { href: foto(grano), x: 0, y: 0, width: f(L * k), height: f(L * k), preserveAspectRatio: 'none' });
-      const todo = pon('feTile', { in: im });
-      const suelo = pon('feMerge', {}, [[-ox, -oy], [L - ox, -oy], [-ox, L - oy], [L - ox, L - oy]].map((d) => `<feMergeNode in="${mover(todo, d)}" />`).join(''));
+      const [x, y] = sitioGrano(cuadro).map((o) => L - Math.round(o * T));
+      const im = pon('feImage', { href: foto(grano), x: f((x % L) * k), y: f((y % L) * k), width: f(L * k), height: f(L * k), preserveAspectRatio: 'none' });
+      const suelo = pon('feTile', { in: im });
       const q = pesoGrano(v);
       const r = color(sumar(opaco ? cur : color(cur, [...IGUAL, TAPADO]), suelo, 1, q, (-q * 128) / 255), [...IGUAL, TAPADO]);
       cur = opaco ? r : dentroDe(r, cur);

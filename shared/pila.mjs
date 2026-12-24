@@ -200,8 +200,8 @@ export const cromaticaPx = (v, K) => desplaza(v.cantidad * K, v.angulo);
 /** Pixelar: lado del bloque en px enteros del lienzo. */
 export const bloquePx = (v, K) => Math.max(2, Math.round(v.tamano * K));
 
-/** Lado de la baldosa de grano. */
-export const LADO_GRANO = 512;
+/** Lado de la baldosa de grano: dos, aun con el grano más gordo, caben en el lado corto del lienzo (así la vista previa la pone en su sitio sin salirse). */
+export const LADO_GRANO = 270;
 /** @type {Uint8Array | null} */
 let baldosa = null;
 /** Baldosa de grano (gris de 8 bits, media 128), siempre la misma: azar con semilla fija. */

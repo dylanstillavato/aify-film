@@ -109,15 +109,19 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
       // Fuera del lienzo no hay imagen: la media es de lo que sí hay (como en la vista previa).
       const m = Math.ceil(Math.max(...vs.map((v) => v.largo)) * K * 0.55) + 4;
       cur = fluye(cur, cad(opaco ? 'format=gbrap10le' : PRE, `pad=${W + 2 * m}:${H + 2 * m}:${m}:${m}:color=black@0`));
+      // Cada pasada mezcla la imagen con una copia corrida; lo que se va yendo hacia un lado lo endereza el
+      // recorte del final (la vista previa corre las dos copias la mitad: sale lo mismo).
       for (let i = 0; i < n; i++) {
-        const de = (a) => filtro('rgbashift', pasos.map((x) => {
-          const [dx, dy] = (x[i] ?? [0, 0, 0, 0]).slice(a, a + 2);
-          return { rh: dx, rv: dy, gh: dx, gv: dy, bh: dx, bv: dy, ah: dx, av: dy };
-        }), op, 'edge=smear');
         const [a, b] = doble(cur);
-        cur = junta([fluye(a, de(0)), fluye(b, de(2))], 'blend=all_mode=average');
+        const corrida = fluye(b, filtro('rgbashift', pasos.map((x) => {
+          const [ax, ay, bx, by] = x[i] ?? [0, 0, 0, 0];
+          const [dx, dy] = [bx - ax, by - ay];
+          return { rh: dx, rv: dy, gh: dx, gv: dy, bh: dx, bv: dy, ah: dx, av: dy };
+        }), op, 'edge=smear'));
+        cur = junta([a, corrida], 'blend=all_mode=average');
       }
-      cur = fluye(cur, `crop=${W}:${H}:${m}:${m}:exact=1,unpremultiply=inplace=1,format=${pix}`);
+      const recorte = filtro('crop', pasos.map((x) => ({ x: x.reduce((t, c) => t - c[0], m), y: x.reduce((t, c) => t - c[1], m) })), op, `w=${W}:h=${H}:exact=1`);
+      cur = fluye(cur, `${recorte},unpremultiply=inplace=1,format=${pix}`);
       if (!opaco) {
         // Y la transparencia, entre la parte del desenfoque que cae dentro del lienzo.
         const mapa = rejilla(pasos.map((x) => dentroDelLienzo(x)));

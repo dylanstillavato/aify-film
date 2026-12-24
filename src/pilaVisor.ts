@@ -1,6 +1,6 @@
 // La pila de efectos (shared/pila.mjs) en el visor: el filtro SVG de cada pista, de cada texto y de cada
 // capa de ajuste. Las cuentas están en shared/pila-svg.mjs; aquí solo se pone en el documento.
-import { fusionPista, baldosaGrano, conOpacidad, cssFusion, hayFusion, hayPila, LADO_GRANO, opacidadEn, pilaEn, tapaLienzo } from '../shared/pila.mjs';
+import { baldosaGrano, fusionPista, conOpacidad, cssFusion, hayFusion, hayPila, LADO_GRANO, opacidadEn, pilaEn, tapaLienzo } from '../shared/pila.mjs';
 import { filtroPila, primitivasPila } from '../shared/pila-svg.mjs';
 import type { Clip, Medio, Proyecto } from './tipos';
 

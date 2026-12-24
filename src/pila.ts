@@ -2,8 +2,8 @@
 // Añadir, pegar, la fusión y la opacidad van a todos los clips elegidos; lo de cada efecto (ajustes, orden,
 // apagar, quitar), al clip que enseña el inspector.
 import { anadirEfecto, copiarEfectos, duplicarEfecto, moverEfecto, pegarEfectos, quitarEfecto, quitarPila } from '../shared/pila.mjs';
-import { claveEn, conValor, fuenteEn, medioFotograma, ponerClave, quitarClave, valorEn } from '../shared/modelo.mjs';
-import { almacen, avisar, cambiar, cambiarEnGesto, reloj } from './estado';
+import { claveEn, conValor, duracionProyecto, fuenteEn, medioFotograma, ponerClave, quitarClave, valorEn } from '../shared/modelo.mjs';
+import { almacen, avisar, cambiar, cambiarEnGesto, cambiarSinPaso, reloj } from './estado';
 import { incluidoEnCabezal } from './incluidos';
 import type { Clip, EfectoPila, Fusion, Incluido, PropClave, Proyecto } from './tipos';
 
@@ -64,4 +64,12 @@ export function copiarPila(clip: Clip, id?: string) {
 export const pegarPila = (clip?: Clip) => copia?.length && cambiar(enElegidos(clip, (c) => pegarEfectos(c, copia!) as Clip));
 
 /** «+ Capa de ajuste»: en el cabezal, en la pista de vídeo de más arriba (o en una nueva encima). */
-export const nuevaCapaAjuste = () => incluidoEnCabezal({ nombre: 'Capa de ajuste', d: { tipo: 'ajuste' } as Incluido });
+export function nuevaCapaAjuste() {
+  const antes = almacen.get().proyecto;
+  const total = duracionProyecto(antes);
+  const { t } = reloj.get();
+  incluidoEnCabezal({ nombre: 'Capa de ajuste', d: { tipo: 'ajuste' } as Incluido });
+  const { proyecto: p, seleccion } = almacen.get();
+  // Hasta donde acaba el montaje: si se pasara, el vídeo terminaría en negro.
+  if (p !== antes && total - t > 0.2) cambiarSinPaso((q) => ({ ...q, clips: q.clips.map((c) => (c.id === seleccion[0] ? { ...c, dur: Math.min(c.dur, total - c.start) } : c)) }));
+}
