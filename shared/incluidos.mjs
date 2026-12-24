@@ -36,6 +36,8 @@ export const INCLUIDOS = {
     campos: [col('color', 'De'), col('color2', 'A'), num('contraste', 'Contraste', 0, 1, 0.01), TAMANO, OPACIDAD, SEMILLA],
   },
   vineta: { nombre: 'Viñeta', de: { color: '#000000', intensidad: 0.75, abierta: 0.45, opacidad: 1 }, campos: [col('color', 'Color'), num('intensidad', 'Intensidad', 0, 1, 0.01), num('abierta', 'Centro limpio', 0, 0.95, 0.01)] },
+  // No pinta nada: sus efectos se aplican a lo que tiene debajo (shared/pila.mjs).
+  ajuste: { nombre: 'Capa de ajuste', de: { opacidad: 0 }, campos: [] },
   destellos: {
     nombre: 'Destellos de luz',
     de: { color: '#FF7A2A', color2: '#FFE7C2', intensidad: 0.8, tamano: 1, vivo: true, semilla: 1, opacidad: 1 },
@@ -252,6 +254,7 @@ export function pintarIncluido(d0, w, h) {
     out[i + 2] = b;
     out[i + 3] = a;
   };
+  if (d.tipo === 'ajuste') return out;
   if (d.tipo === 'color') {
     for (let i = 0; i < out.length; i += 4) pon(i, r1, g1, b1, A);
     return out;

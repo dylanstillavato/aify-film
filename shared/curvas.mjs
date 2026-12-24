@@ -8,6 +8,8 @@
 //                                            (x1, y1) sale del keyframe anterior y (x2, y2) entra en
 //                                            este; x = parte del tiempo, y = parte del cambio.
 
+import { limitarFx } from './pila.mjs';
+
 const suave = (u) => u * u * (3 - 2 * u);
 const MANTENER = 'mantener';
 /** Un keyframe que «mantiene» salta como mucho esto antes de su sitio (s): el redondeo no lo retrasa un fotograma. */
@@ -80,6 +82,7 @@ export function curvaVelocidad(curva) {
 /** Con tiradores el valor puede pasarse de los dos keyframes: aquí se queda en lo que tiene sentido. */
 export function limitarValor(prop, v) {
   if (typeof v !== 'number') return v;
+  if (prop.startsWith('fx.')) return limitarFx(prop, v);
   if (prop === 'escala') return Math.max(0.01, v);
   if (prop === 'opacidad') return lim(v, 0, 1);
   if (prop === 'volumen') return Math.max(0, v);

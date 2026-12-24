@@ -7,8 +7,9 @@
 // tiempo no es lo mismo en el bruto.
 import {
   aFotograma, cambiarVelocidades, copiarVelocidad, enlazados, finFuente, fuenteEn, limitarFactor, localDeFuente, normalizarVelocidad,
-  PROPS_ANIMABLES, PROPS_LIBRES_ANIMABLES, PROPS_TEXTO, quitarClaveVelocidad, textosSiguen, TODAS_CLAVES, valorEn,
+  conValor, PROPS_ANIMABLES, PROPS_LIBRES_ANIMABLES, PROPS_TEXTO, quitarClaveVelocidad, textosSiguen, TODAS_CLAVES, valorEn,
 } from './modelo.mjs';
+import { esAjuste, propsFx, propsFxConClaves } from './pila.mjs';
 import { limitarValor, ponerAtajo, ponerLados, recomponer } from './curvas.mjs';
 
 const EPS = 1e-6;
@@ -20,13 +21,14 @@ const esImagen = (p, c) => p.medios?.[c.medio]?.tipo === 'imagen';
 export function propsDeClip(p, c) {
   const tipo = pistaDe(p, c)?.tipo;
   if (!tipo || c.congelado) return [];
-  if (tipo === 'texto') return [...PROPS_TEXTO, ...PROPS_LIBRES_ANIMABLES];
+  if (tipo === 'texto') return [...PROPS_TEXTO, ...PROPS_LIBRES_ANIMABLES, ...propsFx(c)];
   if (tipo === 'audio') return ['volumen', 'velocidad'];
-  return [...PROPS_ANIMABLES, ...PROPS_LIBRES_ANIMABLES, ...(esImagen(p, c) ? [] : ['velocidad'])];
+  if (esAjuste(p.medios?.[c.medio])) return ['opacidad', ...propsFx(c)];
+  return [...PROPS_ANIMABLES, 'opacidad', ...PROPS_LIBRES_ANIMABLES, ...(esImagen(p, c) ? [] : ['velocidad']), ...propsFx(c)];
 }
 
-/** Propiedades con keyframes del clip, en el orden de siempre. */
-export const propsConClaves = (c) => TODAS_CLAVES.filter((k) => c.claves?.[k]?.length);
+/** Propiedades con keyframes del clip, en el orden de siempre (los ajustes de sus efectos, los últimos). */
+export const propsConClaves = (c) => [...TODAS_CLAVES.filter((k) => c.claves?.[k]?.length), ...propsFxConClaves(c)];
 
 /** Keyframes que caen dentro del clip: [{ prop, t, local (s desde que empieza), v, curva }]. */
 export function clavesVisibles(c, props = propsConClaves(c)) {
@@ -102,7 +104,7 @@ function rehacerClip(c, cambios, fps, fuente = c.in ?? 0) {
       if (antes.length) out = quitarClaveVelocidad({ ...out, claves: { ...out.claves, velocidad: [antes[0]] } }, antes[0].t, valorEn(c, 'velocidad', fuente));
     } else {
       const { [prop]: _q, ...resto } = out.claves || {};
-      out = { ...out, [prop]: valorEn(c, prop, fuente), claves: Object.keys(resto).length ? resto : undefined };
+      out = { ...conValor(out, prop, valorEn(c, prop, fuente)), claves: Object.keys(resto).length ? resto : undefined };
     }
   }
   return { clip: out, puestas };

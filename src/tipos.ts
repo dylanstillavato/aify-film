@@ -67,7 +67,7 @@ export interface Clip {
   recorte?: Recorte; // fracciones del contenido que se quitan por cada lado
   esquinas?: Esquina[]; // perspectiva: desplazamiento de las 4 esquinas (arriba izq., arriba dcha., abajo dcha., abajo izq.) en fracciones del contenido
   cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
-  opacidad?: number; // textos y gráficos: 0-1 (sin poner = 1); admite keyframes
+  opacidad?: number; // 0-1 (sin poner = 1); admite keyframes. En una capa de ajuste, cuánto se nota
   seguirEscena?: boolean; // textos, gráficos e imágenes o vídeos encima de otro: se mueve con el zoom animado del vídeo que tiene debajo (shared/animar-texto.mjs)
   profundidad?: { desenfoque?: number; encoge?: number; fuera?: number; camino?: { k?: number; puntos: number[][]; centros: Record<string, number[]> } }; // subtítulo en bloque: las palabras ya dichas se quedan atrás, encogen y se desenfocan (shared/profundidad.mjs)
   movimiento?: Movimiento; // entrada, salida y «se queda atrás» del clip entero: imagen, vídeo, texto o gráfico (shared/entradas.mjs)
@@ -75,7 +75,7 @@ export interface Clip {
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
-  claves?: Partial<Record<PropAnimable | 'velocidad', Clave[]>> & { recorte?: ClaveDe<Recorte>[]; esquinas?: ClaveDe<Esquina[]>[] }; // keyframes, con t = segundo del BRUTO (en textos y gráficos, `in` + segundos desde el principio del clip; velocidad: v en ×, ver shared/modelo.mjs)
+  claves?: Partial<Record<PropAnimable | 'velocidad' | PropFx, Clave[]>> & { recorte?: ClaveDe<Recorte>[]; esquinas?: ClaveDe<Esquina[]>[] }; // keyframes, con t = segundo del BRUTO (en textos y gráficos, `in` + segundos desde el principio del clip; velocidad: v en ×, ver shared/modelo.mjs)
   velocidad?: Velocidad; // constante (lee in .. in + dur·factor); `{ forma, lento }` = rampa de antes (al abrir pasa a claves.velocidad)
   color?: ColorManual; // corrección de color a mano (encima del look)
   seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
@@ -86,8 +86,19 @@ export interface Clip {
   radio?: number; // vídeo o imagen: esquinas redondeadas (px del lienzo a 1080 en el lado corto), con la transformación (⌘T)
   fondo?: FondoClip; // vídeo o imagen: con qué se rellena el lienzo donde no llega (shared/fondo.mjs)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
+  pila?: EfectoPila[]; // efectos apilables, en el orden en que se aplican, después de todo lo demás (shared/pila.mjs)
+  fusion?: Fusion; // cómo se mezcla con lo que tiene debajo (sin poner = normal)
   desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
 }
+
+/** Efecto de la pila de un clip. Los keyframes de un ajuste van en `claves`, con el nombre «fx.tipo.id.ajuste». */
+export interface EfectoPila {
+  id: string;
+  tipo: string; // EFECTOS_PILA (shared/pila.mjs)
+  apagado?: boolean;
+  v: Record<string, number | string>;
+}
+export type Fusion = 'normal' | 'oscurecer' | 'multiplicar' | 'aclarar' | 'trama' | 'anadir' | 'superponer' | 'luzsuave';
 
 /** Fondo del clip: un color, un degradado o el propio plano ampliado y desenfocado. */
 export interface FondoClip {
@@ -103,7 +114,7 @@ export interface FondoClip {
 
 /** Ajustes de un medio incluido (cada tipo usa los suyos: shared/incluidos.mjs, INCLUIDOS). */
 export interface Incluido {
-  tipo: 'color' | 'degradado' | 'grano' | 'papel' | 'ruido' | 'vineta' | 'destellos';
+  tipo: 'color' | 'degradado' | 'grano' | 'papel' | 'ruido' | 'vineta' | 'destellos' | 'ajuste';
   color?: string;
   color2?: string;
   forma?: 'lineal' | 'radial';
@@ -216,7 +227,9 @@ export interface ColorManual {
 export type Curva = 'suave' | 'lineal' | 'frena' | 'mantener' | number[];
 /** Atajos del editor de curvas (shared/curvas.mjs, CURVAS_ATAJO). */
 export type AtajoCurva = 'lineal' | 'mantener' | 'suave' | 'suaveEntrar' | 'suaveSalir';
-export type PropClave = PropAnimable | 'recorte' | 'esquinas' | 'velocidad';
+/** Ajuste de un efecto de la pila: «fx.tipo.id.ajuste» (shared/pila.mjs). */
+export type PropFx = `fx.${string}`;
+export type PropClave = PropFx | PropAnimable | 'recorte' | 'esquinas' | 'velocidad';
 export type PropAnimable = 'escala' | 'x' | 'y' | 'giro' | 'opacidad' | 'volumen'; // opacidad: solo textos y gráficos
 export type Recorte = { izq: number; der: number; arriba: number; abajo: number };
 export type Esquina = { x: number; y: number };

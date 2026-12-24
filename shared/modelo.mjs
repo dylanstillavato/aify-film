@@ -5,6 +5,7 @@
 import { sinBorde } from './bordes.mjs';
 import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
 import { ordenDeAntes } from './capas.mjs';
+import { baseFx, deProp, ponerBaseFx, propsFx } from './pila.mjs';
 import { alQuitar, curvaVelocidad, esCurvaNueva, insertarClave, integralPeso, limitarValor, MARGEN_SALTO, pesoCurva } from './curvas.mjs';
 
 /** Formatos de salida. */
@@ -655,6 +656,10 @@ export const PROPS_LIBRES_ANIMABLES = ['recorte', 'esquinas'];
 export const PROPS_TEXTO = ['escala', 'x', 'y', 'giro', 'opacidad'];
 /** Todo lo que puede llevar keyframes: el encuadre, la opacidad (textos y gráficos), el recorte y la perspectiva, el volumen (audio) y la velocidad. */
 export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'opacidad', 'recorte', 'esquinas', 'volumen', 'velocidad'];
+/** Lo guardado de una propiedad sin mirar sus keyframes (los ajustes de un efecto están en su pila: shared/pila.mjs). */
+const guardado = (c, prop) => (deProp(prop) ? baseFx(c, prop) : c[prop] ?? BASE_PROP[prop]);
+/** El clip con ese valor guardado. */
+export const conValor = (c, prop, v) => (deProp(prop) ? ponerBaseFx(c, prop, v) : { ...c, [prop]: v });
 const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, opacidad: 1, volumen: 1 };
 /** Cómo se llega a un keyframe desde el anterior: suave (entra y sale), lineal o frena (arranca rápido y frena al final). */
 export const CURVAS_CLAVE = ['suave', 'lineal', 'frena'];
@@ -704,7 +709,7 @@ export function valorEn(c, prop, fuente) {
   if (prop === 'velocidad') return velocidadEnFuente(c, fuente);
   const ks = c.claves?.[prop];
   const obj = PROPS_LIBRES_ANIMABLES.includes(prop);
-  if (!ks?.length) return obj ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop];
+  if (!ks?.length) return obj ? completo(prop, c[prop]) : guardado(c, prop);
   const v = (k) => (obj ? completo(prop, k.v) : k.v);
   if (fuente <= ks[0].t) return v(ks[0]);
   for (let i = 0; i < ks.length - 1; i++) {
@@ -750,10 +755,10 @@ export function ponerClave(c, prop, fuente, v, tol = MISMA) {
   // El primer keyframe de una propiedad guarda también el valor de antes al principio del clip,
   // para que haya movimiento desde ya (si el cabezal no está en el principio).
   const ini = c.in ?? 0;
-  if (!ya && !ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
+  if (!ya && !ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : guardado(c, prop) });
   const nueva = { t: fuente, v, ...(ya?.curva ? { curva: ya.curva } : {}) };
   const lista = ya ? [...ks, nueva].sort((a, b) => a.t - b.t) : insertarClave(ks, nueva);
-  return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: lista } };
+  return { ...conValor(c, prop, v), claves: { ...(c.claves || {}), [prop]: lista } };
 }
 
 export function quitarClave(c, prop, fuente, tol = MISMA) {
@@ -1431,6 +1436,8 @@ export function congelarEn(p, id, t0, dur) {
   const { claves: _k, velocidad: _v, transicion: _tr, enlace: _e, seguirCara: _s, origen: _o, movimiento: _mv, ...base } = c;
   const congelado = { ...base, id: nuevoId('c'), start: t, dur: N, in: fuente, congelado: true };
   for (const k of ['escala', 'x', 'y', 'giro', 'recorte', 'esquinas']) if (enc[k] !== undefined) congelado[k] = enc[k];
+  // Los efectos y la opacidad, también con los valores de ese instante.
+  for (const k of [...propsFx(c), 'opacidad']) if (c.claves?.[k]?.length) Object.assign(congelado, conValor(congelado, k, valorEn(c, k, fuenteEn(c, local))));
   // Los textos que siguen el zoom de la escena se quedan donde estaban en ese instante.
   if (['escala', 'x', 'y'].some((k) => c.claves?.[k]?.length)) congelado.escenaFinal = encuadreFinal(c);
   // Los enlazados (su audio) se parten también en `t`.

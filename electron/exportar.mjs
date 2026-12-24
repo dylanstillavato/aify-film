@@ -37,6 +37,8 @@ import { translucido } from '../shared/incluidos.mjs';
 import { A_BT709, archivoIncluido } from './incluidos.mjs';
 import { fondoDeClip, SIN_CLIP } from './fondo.mjs';
 import { conChip, esPuntual, fichasDe, lecturaCorta, pasoFijoDe } from './acelerar.mjs';
+import { conOpacidad, efectosDe, esAjuste, fusionPista, hayFusion, hayPila, opacidadEn, pilaPorFotogramas, tapaLienzo } from '../shared/pila.mjs';
+import { aRgb, aVideo, mezclaFusion, opacidadPorFotogramas, ponerPila } from './pila.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 // Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
@@ -754,8 +756,10 @@ export function construirGrafo(proyecto, op = {}) {
     const { vineta, ...resto } = c.trato;
     return [vinetaDeprisa(vineta, { W: tam[0], H: tam[1], fps, id, escalas: c.trato.vinetaPegada ? escalas : null }), ...filtrosTrato(resto, { W, id, zoom })];
   };
+  const aColoresDeVideo = (m) => (m.tipo === 'imagen' ? [A_BT709] : []);
   // Color de un clip y su geometría en el orden que toca: al exportar deprisa, si la imagen se reduce,
-  // el look y el color van detrás de reducirla (menos píxeles y a 10 bits).
+  // el look y el color van detrás de reducirla (menos píxeles y a 10 bits). Las fotos y los incluidos son RGB:
+  // después de su color, a los colores del vídeo (A_BT709).
   // `corte` = lo que saca la copia para el fondo del clip: con él, y con lo que puede llevar transparencia
   // (fotos, incluidos y vídeos con alfa), el orden de siempre.
   const colorYGeometria = (c, look, negro, geo, corte = null) => {
@@ -763,7 +767,7 @@ export function construirGrafo(proyecto, op = {}) {
     const m = medio(c);
     const conAlfa = m.tipo === 'imagen' || prisa?.fichas.get(m.ruta)?.alfa;
     const j = prisa && !corte && !conAlfa && color.length && esPuntual(look) ? dondeReduce(geo, medio(c).ancho * medio(c).alto) : -1;
-    if (j < 0) return [...color, ...negro, ...filtrosGiro(c), ...(corte ? [corte] : []), ...geo];
+    if (j < 0) return [...color, ...aColoresDeVideo(m), ...negro, ...filtrosGiro(c), ...(corte ? [corte] : []), ...geo];
     // Un .cube da igual a cuántos bits; un .ffgraph puede llevar números a la escala del bruto.
     const formato = !c.look || c.look.endsWith('.cube') ? 'gbrp10le' : prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
     // (exact: en 4:2:0, crop redondea a pares y la imagen se corría una fracción de píxel)
@@ -801,7 +805,7 @@ export function construirGrafo(proyecto, op = {}) {
       return { ref: sub, pre: 'settb=AVTB,setpts=PTS-STARTPTS', inicio: s0 };
     }
     const ent = entrada(c, true, lee);
-    return typeof ent === 'number' ? { ref: `${ent}:v`, pre: m.incluido ? `setpts=PTS-STARTPTS,${A_BT709}` : 'setpts=PTS-STARTPTS', inicio: c.in } : { ref: `${ent.i}:v`, pre: ent.pre, inicio: ent.inicio };
+    return typeof ent === 'number' ? { ref: `${ent}:v`, pre: 'setpts=PTS-STARTPTS', inicio: c.in } : { ref: `${ent.i}:v`, pre: ent.pre, inicio: ent.inicio };
   };
   /** Sonido de un clip: lo que va entre corchetes. */
   const entradaA = (c) => {
@@ -957,12 +961,13 @@ export function construirGrafo(proyecto, op = {}) {
   const alFondo = new Set(pila.slice(0, primeraTanda < 0 ? pila.length : primeraTanda).map((x) => x.pista));
   const tiras = new Map(); // pista de vídeo → etiqueta de su tira
   let k = 0;
+  const dePila = { W, H, fps, filtros, entradas, sig: () => k++, dirTmp: op.dirTmp };
   if (!op.soloAudio) pistasVideoAbajoArriba(proyecto).forEach((pista) => {
     if (pista.oculta) return;
     // Los fundidos se resuelven con los clips de la pista enteros (el vecino puede caer fuera del
     // trozo) y luego se queda lo que cae dentro.
     const clips = piezasPista(
-      proyecto.clips.filter((c) => c.pista === pista.id && medio(c) && medio(c).tipo !== 'audio'),
+      proyecto.clips.filter((c) => c.pista === pista.id && medio(c) && medio(c).tipo !== 'audio' && !esAjuste(medio(c))),
       proyecto.medios,
       fps,
     ).filter((c) => fin(c) > A + 0.5 / fps && c.start < B - 0.5 / fps);
@@ -972,6 +977,7 @@ export function construirGrafo(proyecto, op = {}) {
     const base = tiras.size === 0 && alFondo.has(pista.id);
     const fondo = base ? 'black' : 'black@0';
     const pix = base ? 'yuv420p' : 'yuva420p';
+    const [baseTira, fondoTira, pixTira] = [base, fondo, pix];
     const segs = [];
     // Todo en fotogramas exactos: cada clip y cada hueco ocupan justo sus fotogramas del montaje
     // (con segundos, los redondeos se sumaban y la imagen se iba un fotograma por detrás).
@@ -992,12 +998,38 @@ export function construirGrafo(proyecto, op = {}) {
     // Una pieza de la pista (un clip, o un lado de un fundido encadenado) en los fotogramas
     // [fIni, fFin) del montaje: devuelve su etiqueta, o null si no se ve nada.
     // Cada pieza con lo que va encima de su imagen: zonas desenfocadas y ventana flotante.
+    // Con efectos u opacidad (shared/pila.mjs) se monta suelta, con su transparencia aunque esté en la pista
+    // de abajo: una sombra o un desenfoque necesitan saber dónde acaba el clip.
     const pieza = (c0, fIni, fFin) => {
-      const et = piezaBase(c0, fIni, fFin);
+      const N = fFin - fIni;
+      const desdeF = fIni - fr(c0.start);
+      if (!hayPila(c0) && !conOpacidad(c0)) {
+        const et = piezaBase(c0, fIni, fFin);
+        return et && despuesDeClip(c0, et, N, desdeF, base, pix);
+      }
+      const opaco = tapaLienzo(proyecto, c0, medio(c0));
+      const [b, f, x] = opaco ? [base, fondo, pix] : [false, 'black@0', 'yuva420p'];
+      let et = piezaBase(c0, fIni, fFin, b, f, x);
       if (!et) return et;
-      return despuesDeClip(c0, et, fFin - fIni, fIni - fr(c0.start), base, pix);
+      et = despuesDeClip(c0, et, N, desdeF, b, x);
+      const efectos = pilaPorFotogramas(c0, desdeF, N, fps, opaco);
+      const op_ = opacidadPorFotogramas(c0, desdeF, N, fps, opacidadEn);
+      if (!efectos.length && !op_) return et;
+      const [rgb, fin_] = [`pf${k++}`, `pf${k++}`];
+      filtros.push(`[${et}]${aRgb(!opaco)}[${rgb}]`);
+      const puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco });
+      const alfa = op_ ? `${opaco ? 'format=gbrap10le,' : ''}${op_.filtro(dePila)},` : '';
+      const cierre = `trim=end_frame=${N},setpts=PTS-STARTPTS,setsar=1`;
+      if (base && (!opaco || op_)) {
+        // La pista de abajo es opaca: lo que el clip deja ver es negro.
+        const [capa, negro_] = [`pf${k++}`, `pf${k++}`];
+        filtros.push(`[${puesta}]${alfa}${aVideo('yuva420p')}[${capa}]`);
+        filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n((N + 2) / fps)},format=yuv420p,settb=1/${fps},setpts=N[${negro_}]`);
+        filtros.push(`[${negro_}][${capa}]overlay=0:0:format=auto:eof_action=repeat,format=yuv420p,${cierre}[${fin_}]`);
+      } else filtros.push(`[${puesta}]${alfa}${aVideo(pix)},${cierre}[${fin_}]`);
+      return fin_;
     };
-    const piezaBase = (c0, fIni, fFin) => {
+    const piezaBase = (c0, fIni, fFin, base = baseTira, fondo = fondoTira, pix = pixTira) => {
       // En un trozo, el clip se corta a lo que cae dentro. Los normales se piden ya cortados al
       // bruto; los de rampa, keyframes o fundidos (dependen del fotograma del clip) se montan
       // enteros y se recortan después (`tras`).
@@ -1151,7 +1183,7 @@ export function construirGrafo(proyecto, op = {}) {
         }
         filtros.push(
           `[${i}]` +
-            [pre, remapeo, congela, look, ...filtrosColor(c.color), ...negro, ...filtrosGiro(c),
+            [pre, remapeo, congela, look, ...filtrosColor(c.color), ...aColoresDeVideo(m), ...negro, ...filtrosGiro(c),
               `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
               `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
         );
@@ -1296,6 +1328,7 @@ export function construirGrafo(proyecto, op = {}) {
 
   /** Una tanda de textos y gráficos, encima de lo compuesto hasta ahora. */
   const ponerTanda = (tanda, ultima) => {
+    const modos = tanda.fusion ? tramosFusion(tanda.fusion) : null;
     const extras = extrasDe(tanda);
     // Flash en la persona: su silueta se aclara hasta el blanco con la curva del fogonazo
     // (sube en 0,04 s y se apaga). Solo se calcula dentro de cada flash.
@@ -1405,6 +1438,7 @@ export function construirGrafo(proyecto, op = {}) {
       if (!mov) return;
       const i = entradas.length;
       entradas.push(['-i', mov]);
+      if (modos) return void (vfinal = poner(vfinal, `${i}:v`, modos));
       const et = `tx${k++}`;
       filtros.push(`[${vfinal}][${i}:v]overlay=0:0:format=auto:eof_action=pass[${et}]`);
       vfinal = et;
@@ -1469,10 +1503,24 @@ export function construirGrafo(proyecto, op = {}) {
 
   // De abajo arriba. Los vídeos seguidos del fondo se montan juntos y luego pasan por la cámara; los que
   // van por encima de algún texto, cada uno por la suya (los textos de debajo no se mueven).
-  const poner = (abajo, arriba) => {
+  const poner = (abajo, arriba, modos = null) => {
     const et = `o${k++}`;
-    filtros.push(`[${abajo}][${arriba}]overlay=0:0:format=auto[${et}]`);
-    return et;
+    if (!modos) {
+      filtros.push(`[${abajo}][${arriba}]overlay=0:0:format=auto[${et}]`);
+      return et;
+    }
+    return mezclaFusion(abajo, arriba, modos, dePila);
+  };
+  /** Con qué modo se mezcla cada tramo de fotogramas de una pista en este trozo; null = todo normal. */
+  const tramosFusion = (id) => {
+    if (!proyecto.clips.some((c) => c.pista === id && hayFusion(c))) return null;
+    const out = [];
+    for (let f = fr(A); f < fr(B); f++) {
+      const modo = fusionPista(proyecto, id, (f + 0.25) / fps, !!op.limpia);
+      if (out.length && out[out.length - 1].modo === modo) out[out.length - 1].b = f + 1 - fr(A);
+      else out.push({ a: f - fr(A), b: f + 1 - fr(A), modo });
+    }
+    return out.some((x) => x.modo !== 'normal') ? out : null;
   };
   let fondoListo = false;
   const cerrarFondo = () => {
@@ -1488,16 +1536,48 @@ export function construirGrafo(proyecto, op = {}) {
       soloVideos = b;
     }
   };
+  /**
+   * Capa de ajuste: sus efectos, sobre todo lo compuesto hasta ahora, solo en sus fotogramas y mezclados
+   * con lo de debajo según su opacidad.
+   */
+  const ajustar = (et, c) => {
+    const [fIni, fFin] = [Math.max(fr(c.start), fr(A)), Math.min(fr(fin(c)), fr(B))];
+    const N = fFin - fIni;
+    if (N <= 0) return et;
+    const desdeF = fIni - fr(c.start);
+    const efectos = pilaPorFotogramas(c, desdeF, N, fps, true);
+    if (!efectos.length) return et;
+    const op_ = opacidadPorFotogramas(c, desdeF, N, fps, opacidadEn);
+    const [a, b, rgb, capa, r] = [`aj${k++}`, `aj${k++}`, `aj${k++}`, `aj${k++}`, `aj${k++}`];
+    const de = fIni - fr(A);
+    filtros.push(`[${et}]settb=1/${fps},setpts=N,split[${a}][${b}]`);
+    filtros.push(`[${b}]trim=start_frame=${de}:end_frame=${de + N},setpts=PTS-STARTPTS,${aRgb(false)}[${rgb}]`);
+    const puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco: true });
+    filtros.push(`[${puesta}]${op_ ? `format=gbrap10le,${op_.filtro(dePila)},` : ''}${aVideo(op_ ? 'yuva420p' : 'yuv420p')},trim=end_frame=${N},settb=1/${fps},setpts=N+${de}[${capa}]`);
+    filtros.push(`[${a}][${capa}]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[${r}]`);
+    return r;
+  };
   pila.forEach((x, i) => {
     if (x.tipo === 'tanda') {
       cerrarFondo();
       ponerTanda(x, i === pila.length - 1);
       return;
     }
+    const ajustes = proyecto.clips.filter((c) => c.pista === x.pista && esAjuste(medio(c)) && efectosDe(c).length && fin(c) > A + 0.5 / fps && c.start < B - 0.5 / fps);
     const tira = tiras.get(x.pista);
+    const modos = tira ? tramosFusion(x.pista) : null;
+    if (ajustes.length) {
+      // La cámara mueve cada vídeo, no el ajuste: lo de debajo se cierra ya con la suya.
+      cerrarFondo();
+      const conPersona = soloVideos && partirVideos(tandas.findIndex((t) => t.videos.includes(x.pista)));
+      for (const c of ajustes) {
+        vfinal = ajustar(vfinal, c);
+        if (conPersona) soloVideos = ajustar(soloVideos, c);
+      }
+    }
     if (!tira) return;
     if (!fondoListo) {
-      vfinal = vfinal ? poner(vfinal, tira) : tira;
+      vfinal = vfinal ? poner(vfinal, tira, modos) : tira;
       return;
     }
     let capa = conCamara(tira, camaraDePista(proyecto, x.pista), 'yuva420p');
@@ -1505,9 +1585,9 @@ export function construirGrafo(proyecto, op = {}) {
       const [a, b] = [`sc${k++}`, `sc${k++}`];
       filtros.push(`[${capa}]split[${a}][${b}]`);
       capa = a;
-      soloVideos = poner(soloVideos, b);
+      soloVideos = poner(soloVideos, b, modos);
     }
-    vfinal = poner(vfinal, capa);
+    vfinal = poner(vfinal, capa, modos);
   });
   if (!op.soloAudio) cerrarFondo();
   if (soloVideos) filtros.push(`[${soloVideos}]nullsink`);

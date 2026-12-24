@@ -3,7 +3,7 @@ import type { Tanda } from '../../shared/capas.mjs';
 import { EFECTOS_SILUETA } from '../../shared/documental.mjs';
 import { guias } from '../guias';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { duracionProyecto, FORMATOS, timecode, ZONA_SEGURA_REEL } from '../../shared/modelo.mjs';
+import { duracionProyecto, fin, FORMATOS, timecode, ZONA_SEGURA_REEL } from '../../shared/modelo.mjs';
 import { saltarEdicion } from '../acciones';
 import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
 import { Motor } from '../motor';
@@ -17,6 +17,8 @@ import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
 import { DefsColor } from './PanelColor';
 import { CamaraVisor } from './Camara';
+import { esAjuste } from '../../shared/pila.mjs';
+import { FiltroPila, fusionVista, opacidadVista } from '../pilaVisor';
 import './visor.css';
 
 export function Visor() {
@@ -130,6 +132,9 @@ export function Visor() {
                 }}
               />
             ))}
+            {pistasV.filter((p) => proyecto.clips.some((c) => c.pista === p.id && esAjuste(proyecto.medios[c.medio]))).map((p) => (
+              <CapaAjuste key={`ajuste-${p.id}`} pista={p.id} z={nivel.get(p.id) ?? 0} />
+            ))}
             {tandas.map(({ tanda, z, fotos }, i) => (
               <TandaVisor key={tanda.id} tanda={tanda} z={z} fotos={fotos} primera={i === 0} ancho={anchoLienzo} capas={capas} />
             ))}
@@ -179,8 +184,46 @@ export function Visor() {
   );
 }
 
+/**
+ * Las capas de ajuste de una pista: los efectos de la que hay bajo el cabezal, sobre todo lo que queda por
+ * debajo de su nivel (backdrop-filter). Fuera de la capa de la pista para que la cámara no la mueva.
+ */
+function CapaAjuste({ pista, z }: { pista: string; z: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const filtro = new FiltroPila(`ajuste-${pista}`);
+    const poner = () => {
+      const el = ref.current;
+      if (!el) return;
+      const p = almacen.get().proyecto;
+      const { t } = reloj.get();
+      const oculta = p.pistas.find((x) => x.id === pista)?.oculta;
+      const c = oculta ? undefined : p.clips.find((x) => x.pista === pista && t >= x.start && t < fin(x) && esAjuste(p.medios[x.medio]));
+      const { w, h } = FORMATOS[p.formato];
+      const f = c ? filtro.poner(p, c, t, el.clientWidth, w, h, true) : '';
+      if (el.style.backdropFilter !== f) el.style.backdropFilter = f;
+      const o = c ? opacidadVista(p, c, t) : '';
+      if (el.style.opacity !== o) el.style.opacity = o;
+    };
+    const bajas = [almacen.suscribir(poner), reloj.suscribir(poner)];
+    const ro = new ResizeObserver(poner);
+    ro.observe(ref.current!);
+    poner();
+    return () => {
+      bajas.forEach((f) => f());
+      ro.disconnect();
+      filtro.quitar();
+    };
+  }, [pista]);
+  return <div ref={ref} data-ajuste={pista} style={{ position: 'absolute', inset: 0, zIndex: z, pointerEvents: 'none' }} />;
+}
+
 /** Niveles que ocupa una tanda: plano repintado, detrás, persona y delante. */
 const NIVELES_TANDA = 4;
+const suscribirTodo = (f: () => void) => {
+  const [a, b] = [almacen.suscribir(f), reloj.suscribir(f)];
+  return () => void (a(), b());
+};
 
 /**
  * Una tanda de textos y gráficos con lo que lleva alrededor, en el mismo orden en que la compone la
@@ -189,10 +232,12 @@ const NIVELES_TANDA = 4;
  */
 function TandaVisor({ tanda, z, fotos, primera, ancho, capas }: { tanda: Tanda; z: number; fotos: ReturnType<typeof fotosDeTanda>; primera: boolean; ancho: number; capas: React.MutableRefObject<Map<string, HTMLDivElement>> }) {
   const conEfecto = useEstado((e) => e.proyecto.clips.some((c) => (c.grafico?.tipo === 'flashpersona' || EFECTOS_SILUETA.includes(c.grafico?.tipo as string)) && tanda.pistas.includes(c.pista)));
+  // Modo de fusión de su pista (va sola en la tanda), el del clip que hay en el cabezal.
+  const fusion = useSyncExternalStore(suscribirTodo, () => (tanda.fusion ? fusionVista(almacen.get().proyecto, tanda.fusion, reloj.get().t) : '')) as React.CSSProperties['mixBlendMode'] | '';
   const paso = (f: typeof fotos.base, nivel: number) =>
     f && (
       <>
-        <div style={{ position: 'absolute', inset: 0, zIndex: nivel, pointerEvents: 'none' }}>
+        <div style={{ position: 'absolute', inset: 0, zIndex: nivel, pointerEvents: 'none', mixBlendMode: fusion || undefined }}>
           <CapaTextos ancho={ancho} pistas={f.pistas} cromos={f.cromos} parte={fotos.negativo ? 'normal' : undefined} capa={f.capa ?? undefined} />
         </div>
         {fotos.negativo && <CapasNegativo ancho={ancho} pistas={f.pistas} lado={f.capa ?? undefined} z={nivel} />}

@@ -19,10 +19,11 @@ import { EFECTOS_PERSONA, detrasAMano, detrasEfectivo, hayDetrasAMano } from './
 import { EFECTOS_SILUETA } from './documental.mjs';
 import { textoConCapa } from './animar-texto.mjs';
 import { esCamara } from './efectos.mjs';
+import { hayFusion, hayPila } from './pila.mjs';
 import { esTitulo } from './pistas.mjs';
 
 /**
- * @typedef {{ tipo: 'tanda', id: string, pistas: string[], pistasDetras: string[], cromos: string[], videos: string[], tituloTapado: boolean }} Tanda
+ * @typedef {{ tipo: 'tanda', id: string, pistas: string[], pistasDetras: string[], cromos: string[], videos: string[], tituloTapado: boolean, fusion?: string }} Tanda
  * @typedef {{ capa: 'detras' | 'delante' | null, pistas: string[], cromos: string[] }} Foto
  */
 
@@ -80,6 +81,7 @@ export function partesDe(p, c) {
 
 /**
  * La pila del montaje, de abajo arriba:
+ * (`fusion`: la única pista de la tanda, que lleva algún clip con modo de fusión)
  *   { tipo: 'video', pista } | { tipo: 'tanda', id, pistas, pistasDetras, cromos, videos, tituloTapado }
  * `pistas`: las de texto y gráficos de la tanda (de abajo arriba); `pistasDetras`: de las que sale lo
  * que va detrás de la persona; `cromos`: pistas de vídeo cuyas ventanas flotantes pintan aquí su barra
@@ -131,6 +133,7 @@ export function pilaDeCapas(p, { conPersona = banderasEstilo(p).lados } = {}) {
         cromos: i === 0 ? grupo.cromos : [],
         videos: [...videos],
         tituloTapado: u.tituloTapado,
+        ...(grupo.fusion ? { fusion: grupo.fusion } : {}),
       }),
     );
     grupo = nuevo();
@@ -148,8 +151,15 @@ export function pilaDeCapas(p, { conPersona = banderasEstilo(p).lados } = {}) {
         grupo.clips.push(...ventanas);
       }
     } else {
+      // Con un modo de fusión, la pista va sola: se mezcla con todo lo que tiene debajo.
+      const sola = cs.some(hayFusion);
+      if (sola) cerrar();
       grupo.pistas.push(t.id);
       grupo.clips.push(...cs);
+      if (sola) {
+        grupo.fusion = t.id;
+        cerrar();
+      }
     }
   }
   cerrar();
@@ -173,7 +183,7 @@ function banderasEstilo(p) {
   const subNegativo = !!sub.negativo || clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
   // Títulos con transformación libre, escala, keyframes o que siguen la escena: se fotografían con los
   // subtítulos (y los marcados «detrás de la persona»: tienen que ir en la capa de detrás).
-  const titulos = clips.some((c) => c.texto && !c.grafico && visible.has(c.pista) && esTitulo(p, c) && (textoConCapa(p, c) || c.detras === true));
+  const titulos = clips.some((c) => c.texto && !c.grafico && visible.has(c.pista) && esTitulo(p, c) && (textoConCapa(p, c) || c.detras === true || hayPila(c) || hayFusion(c)));
   const lados = (conTitulos) =>
     subDetras &&
     (conTitulos ||
@@ -190,7 +200,7 @@ export function banderasCapas(p) {
   const b = banderasEstilo(p);
   // Algo por encima de un título: libass lo pintaría encima de todo, así que se fotografían.
   const titulos = b.titulos || tandasDe(pilaDeCapas(p, { conPersona: b.lados })).some((t) => t.tituloTapado);
-  const capas = !!(b.sub.bloques || b.subDetras || b.subNegativo || b.hayGraficos || titulos || (p.clips || []).some((c) => c.estilo || (c.texto && textoConCapa(p, c))));
+  const capas = !!(b.sub.bloques || b.subDetras || b.subNegativo || b.hayGraficos || titulos || (p.clips || []).some((c) => c.estilo || (c.texto && (textoConCapa(p, c) || hayPila(c) || hayFusion(c)))));
   // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta. Con algo
   // marcado «detrás» a mano, lo demás (subtítulos de estilo normal…) va delante.
   return { capas, subDetras: b.subDetras, subNegativo: b.subNegativo, delante: b.conLados(titulos), titulos };

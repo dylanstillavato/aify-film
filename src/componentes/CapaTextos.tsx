@@ -3,7 +3,7 @@ import { GraficoEnPantalla } from './Graficos';
 import { efectoPersona } from './Efectos';
 import { esRotuloDocumental } from './Documental';
 import { emojiNegativo } from './Objetos';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
@@ -13,6 +13,9 @@ import { tieneMovimiento } from '../../shared/entradas.mjs';
 import { pivoteTexto } from './Graficos';
 import { conLadoForzado } from '../../shared/detras.mjs';
 import { esTitulo } from '../../shared/pistas.mjs';
+import { hayPila } from '../../shared/pila.mjs';
+import { actualizarFiltro, pilaVista } from '../pilaVisor';
+import { esperarTambien } from './CapaPersona';
 
 const cargadas = new Set<string>();
 /** Fuentes pedidas que aún no han llegado. */
@@ -234,16 +237,48 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
             {el}
           </div>
         );
-        if (!tieneMovimiento(c)) return capaDom;
+        // La pila de efectos, encima de todo lo suyo: el mismo filtro aquí y en la foto de la exportación.
+        const conPila = (dom: React.ReactElement) =>
+          !hayPila(c) ? dom : (
+            <ConPila key={p.id} p={proyecto} c={c} t={t} ancho={ancho} W={W} H={H} fijo={tFijo !== undefined}>
+              {dom}
+            </ConPila>
+          );
+        if (!tieneMovimiento(c)) return conPila(capaDom);
         // Entrada, salida o «se queda atrás»: el desenfoque va por fuera, sobre lo ya colocado (así
         // difumina también los bordes de lo recortado y no crece con la escala).
-        return (
+        return conPila(
           <div key={p.id} style={{ position: 'absolute', inset: 0, filter: capaClip.blur ? `blur(${capaClip.blur.toFixed(2)}px)` : undefined }}>
             {capaDom}
-          </div>
+          </div>,
         );
       })}
     </div>
+  );
+}
+
+const pedidas = new Set<string>();
+/** Un texto o un gráfico con su pila de efectos. En la captura (`fijo`) se espera a las imágenes del filtro. */
+function ConPila({ p, c, t, ancho, W, H, fijo, children }: { p: import('../tipos').Proyecto; c: Clip; t: number; ancho: number; W: number; H: number; fijo: boolean; children: React.ReactNode }) {
+  const id = `pt${useId().replace(/\W/g, '')}`;
+  const svg = useRef<SVGSVGElement>(null);
+  const { filtro, imagenes } = pilaVista(id, p, c, t, ancho, W, H, false);
+  useLayoutEffect(() => {
+    if (!filtro || !svg.current) return;
+    actualizarFiltro(svg.current, filtro);
+    for (const url of fijo ? imagenes : []) {
+      if (pedidas.has(url)) continue;
+      pedidas.add(url);
+      const im = new Image();
+      im.src = url;
+      esperarTambien(im.decode().catch(() => {}));
+    }
+  });
+  return (
+    <>
+      <svg ref={svg} width="0" height="0" style={{ position: 'absolute' }} aria-hidden />
+      <div style={{ position: 'absolute', inset: 0, filter: filtro ? `url(#${id})` : undefined }}>{children}</div>
+    </>
   );
 }
 
