@@ -16,29 +16,46 @@ const RENGLONES = 16;
  * Cuánto cubre el contorno cerrado `puntos` (px del lienzo) en cada píxel de la zona { x, y, w, h }, de 0 a
  * 255, con el borde alisado. `trazo` > 0 lo hace crecer esos px (con las puntas redondas); < 0, encoger.
  */
-export function rasterizar(puntos, trazo, { x: x0, y: y0, w, h }) {
+export function rasterizar(puntos, trazo, zona) {
+  return aBytes(cobertura([puntos], trazo, zona));
+}
+/** Como `rasterizar`, la media de varios contornos (los de una exposición, con desenfoque de movimiento). */
+export function rasterizarMedia(copias, trazo, zona) {
+  if (Math.abs(trazo) <= 0.05) return aBytes(cobertura(copias, 0, zona));
+  // (al crecer o encoger, cada uno por su cuenta)
+  const suma = new Float32Array(zona.w * zona.h);
+  for (const c of copias) cobertura([c], trazo, zona).forEach((v, i) => (suma[i] += v / copias.length));
+  return aBytes(suma);
+}
+const aBytes = (cubre) => Uint8Array.from(cubre, (v) => Math.round(v * 255));
+function cobertura(copias, trazo, { x: x0, y: y0, w, h }) {
   const cubre = new Float32Array(w * h);
   // Lo de en medio de cada renglón se apunta solo donde empieza y donde acaba, y se suma al final.
-  const salto = new Float32Array(w * h + 1);
-  if (puntos.length > 2) {
+  const salto = new Float64Array(w * h + 1);
+  // Con muchos contornos hacen falta menos renglones de cada uno, repartidos: la media ya alisa los bordes.
+  const n = Math.max(1, Math.min(RENGLONES / 2, 2 ** Math.floor(Math.log2(copias.length))));
+  const cada = RENGLONES / n;
+  copias.forEach((puntos, i) => {
+    if (puntos.length < 3) return;
+    const corrido = (((i % n) + 0.5) / n) * (1 / cada);
     const lados = [];
-    puntos.forEach(([ax, ay], i) => {
-      const [bx, by] = puntos[(i + 1) % puntos.length];
+    puntos.forEach(([ax, ay], j) => {
+      const [bx, by] = puntos[(j + 1) % puntos.length];
       if (ay !== by) lados.push(ay < by ? { a: ay - y0, b: by - y0, x: ax - x0, m: (bx - ax) / (by - ay), s: 1 } : { a: by - y0, b: ay - y0, x: bx - x0, m: (bx - ax) / (by - ay), s: -1 });
     });
     lados.sort((p, q) => p.a - q.a);
     let vivos = [];
     let sig = 0;
-    const desde = Math.max(0, Math.floor((lados[0]?.a ?? 0) * RENGLONES));
-    const hasta = Math.min(h * RENGLONES, Math.ceil(Math.max(0, ...lados.map((l) => l.b)) * RENGLONES));
-    const peso = 1 / RENGLONES;
+    const desde = Math.max(0, Math.floor((lados[0]?.a ?? 0) * cada) - 1);
+    const hasta = Math.min(h * cada, Math.ceil(Math.max(0, ...lados.map((l) => l.b)) * cada) + 1);
+    const peso = 1 / cada / copias.length;
     for (let r = desde; r < hasta; r++) {
-      const y = (r + 0.5) / RENGLONES;
+      const y = r / cada + corrido;
       while (sig < lados.length && lados[sig].a <= y) vivos.push(lados[sig++]);
       vivos = vivos.filter((l) => l.b > y);
       if (!vivos.length) continue;
       const cruces = vivos.map((l) => [l.x + (y - l.a) * l.m, l.s]).sort((p, q) => p[0] - q[0]);
-      const fila = Math.floor(r / RENGLONES) * w;
+      const fila = Math.floor(r / cada) * w;
       let vueltas = 0;
       let ini = 0;
       for (const [x, s] of cruces) {
@@ -57,16 +74,14 @@ export function rasterizar(puntos, trazo, { x: x0, y: y0, w, h }) {
         }
       }
     }
-    let lleva = 0;
-    for (let i = 0; i < cubre.length; i++) {
-      lleva += salto[i];
-      cubre[i] = Math.min(1, cubre[i] + lleva);
-    }
-    if (Math.abs(trazo) > 0.05) crecer(cubre, puntos, trazo, { x: x0, y: y0, w, h });
+  });
+  let lleva = 0;
+  for (let i = 0; i < cubre.length; i++) {
+    lleva += salto[i];
+    cubre[i] = Math.min(1, Math.max(0, cubre[i] + lleva));
   }
-  const out = new Uint8Array(w * h);
-  for (let i = 0; i < out.length; i++) out[i] = Math.round(cubre[i] * 255);
-  return out;
+  if (Math.abs(trazo) > 0.05 && copias[0].length > 2) crecer(cubre, copias[0], trazo, { x: x0, y: y0, w, h });
+  return cubre;
 }
 
 /** El contorno crece o encoge `trazo` px: lo que queda a esa distancia de sus lados. */
@@ -152,8 +167,8 @@ export function ponerMascaras({ cuadros, min }, { W, H, fps, N, filtros, entrada
     const G = Math.ceil((Math.max(...vs.map((x) => x.sigma)) * 3 + 2) / 8) * 8;
     // Solo se pinta la parte del lienzo por la que pasa la máscara.
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const { puntos, trazo } of vs)
-      for (const [x, y] of puntos) {
+    for (const { puntos, copias = [puntos], trazo } of vs)
+      for (const [x, y] of copias.flat()) {
         const t = Math.max(0, trazo) + 1;
         [x0, y0, x1, y1] = [Math.min(x0, x - t), Math.min(y0, y - t), Math.max(x1, x + t), Math.max(y1, y + t)];
       }
@@ -163,13 +178,13 @@ export function ponerMascaras({ cuadros, min }, { W, H, fps, N, filtros, entrada
     zona.h = Math.ceil(dentro(y1, H)) - zona.y;
     const [k, o] = [vs.map((x) => pendiente(x)[0]), vs.map((x) => pendiente(x)[1])];
     if (!(zona.w > 0 && zona.h > 0)) Object.assign(zona, { x: 0, y: 0, w: 2, h: 2 });
-    const claves = vs.map((x) => JSON.stringify([x.puntos, x.trazo]));
+    const claves = vs.map((x) => JSON.stringify([x.copias ?? x.puntos, x.trazo]));
     const quieta = claves.every((x) => x === claves[0]);
     const ruta = path.join(dirTmp || os.tmpdir(), `mascara-${process.pid}-${++UNICO}.png`);
     const fd = fs.openSync(ruta, 'w');
     let antes = null;
     (quieta ? vs.slice(0, 1) : vs).forEach((x, j) => {
-      if (!antes || claves[j] !== claves[j - 1]) antes = pngGris(rasterizar(x.puntos, x.trazo, zona), zona.w, zona.h);
+      if (!antes || claves[j] !== claves[j - 1]) antes = pngGris(x.copias ? rasterizarMedia(x.copias, x.trazo, zona) : rasterizar(x.puntos, x.trazo, zona), zona.w, zona.h);
       fs.writeSync(fd, antes);
     });
     fs.closeSync(fd);

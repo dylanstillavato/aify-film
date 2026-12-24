@@ -12,6 +12,7 @@
 // Van pegadas al clip: x, y, ancho y alto son partes de lo que mide su contenido llenando el lienzo (como
 // está con zoom 100 %), desde su centro. Al mover, girar o hacer zoom al clip, la máscara va con él. Borde
 // suave, expansión y radio, en px con el lado corto del lienzo a 1080, y crecen con el zoom.
+import { borrosoDe, instantes, obturadorDe, QUIETO_PX } from './borroso.mjs';
 import { FORMATOS, encuadreEn, fuenteEn, valorEn } from './modelo.mjs';
 import { movimientoMedio, seMueve } from './movimiento.mjs';
 import { esAjuste, idLibre, propFx, sinClavesDe } from './pila.mjs';
@@ -182,7 +183,7 @@ export function contornoMascara(m, v, A, base, W, H) {
 
 /**
  * Las máscaras que recortan el clip (`efecto` sin poner) o que limitan ese efecto, en el segundo `local`:
- * [{ puntos, trazo, sigma, op, inv, modo }] en px del lienzo. [] = ninguna.
+ * [{ puntos, trazo, sigma, op, inv, modo, copias? (los contornos de una exposición) }] en px del lienzo. [] = ninguna.
  * @param {string} [efecto]
  * @param {number[] | null} [Mtexto]
  */
@@ -192,9 +193,13 @@ export function mascarasEn(p, c, local, efecto, Mtexto = null) {
   const { w: W, h: H } = FORMATOS[p.formato];
   const base = reposoDe(p, c, W, H);
   const A = matrizContenido(p, c, local, W, H, Mtexto);
+  // Con desenfoque de movimiento, la máscara se emborrona con su clip: un contorno por posición.
+  const b = c.obturador && visual(p, c) ? borrosoDe(p, c, visual(p, c), W, H) : null;
+  const k = Math.min((b?.px.length ?? 1) - 1, Math.max(0, Math.floor(local * p.fps + 1e-4)));
+  const As = b && b.px[k] >= QUIETO_PX ? instantes(b.n, obturadorDe(c)).map((d) => matrizContenido(p, c, local + d / p.fps, W, H)) : null;
   return lista.map((m) => {
     const v = valoresMascara(c, m, local);
-    return { ...contornoMascara(m, v, A, base, W, H), op: v.opacidad, inv: !!m.invertir, modo: modoMascara(m) };
+    return { ...contornoMascara(m, v, A, base, W, H), ...(As ? { copias: As.map((x) => contornoMascara(m, v, x, base, W, H).puntos) } : {}), op: v.opacidad, inv: !!m.invertir, modo: modoMascara(m) };
   });
 }
 
@@ -224,14 +229,16 @@ export function svgMascaras(lista, W, H) {
   const dibujo = (x) => {
     const { puntos, trazo, sigma } = x;
     const [k, o] = pendiente(x);
-    if (puntos.length < 3) return o > 0 ? `<rect ${zona} fill="#fff" fill-opacity="${f4(o)}"/>` : '';
-    const d = `M${puntos.map(([a, b]) => `${f2(a)} ${f2(b)}`).join('L')}Z`;
+    if (puntos.length < 3 && !x.copias) return o > 0 ? `<rect ${zona} fill="#fff" fill-opacity="${f4(o)}"/>` : '';
     const t = Math.abs(trazo) > 0.05 ? `stroke-width="${f2(2 * Math.abs(trazo))}" stroke-linejoin="round"` : '';
-    let r = `<path d="${d}" fill="#fff"${t && trazo > 0 ? ` stroke="#fff" ${t}` : ''}/>`;
-    if (t && trazo < 0) {
+    const forma = (pts) => {
+      const d = `M${pts.map(([a, b]) => `${f2(a)} ${f2(b)}`).join('L')}Z`;
+      const relleno = `<path d="${d}" fill="#fff"${t && trazo > 0 ? ` stroke="#fff" ${t}` : ''}/>`;
+      if (!t || trazo > 0) return relleno;
       defs.push(`<mask id="e${++n}" maskUnits="userSpaceOnUse" ${zona}>${todo}<path d="${d}" fill="none" stroke="#000" ${t}/></mask>`);
-      r = `<g mask="url(#e${n})">${r}</g>`;
-    }
+      return `<g mask="url(#e${n})">${relleno}</g>`;
+    };
+    const r = x.copias ? `<g style="isolation:isolate">${x.copias.filter((c) => c.length > 2).map((c) => `<g opacity="${1 / x.copias.length}" style="mix-blend-mode:plus-lighter">${forma(c)}</g>`).join('')}</g>` : forma(puntos);
     const pasos = [sigma > 0.05 ? `<feGaussianBlur stdDeviation="${f2(sigma)}"/>` : '', k !== 1 || o ? `<feComponentTransfer><feFuncA type="linear" slope="${f4(k)}" intercept="${f4(o)}"/></feComponentTransfer>` : ''].join('');
     if (!pasos) return r;
     // (invertida, lo que estaba vacío es negro: se vuelve a poner blanco)

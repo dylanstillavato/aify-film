@@ -73,3 +73,6 @@ export function nuevaCapaAjuste() {
   // Hasta donde acaba el montaje: si se pasara, el vídeo terminaría en negro.
   if (p !== antes && total - t > 0.2) cambiarSinPaso((q) => ({ ...q, clips: q.clips.map((c) => (c.id === seleccion[0] ? { ...c, dur: Math.min(c.dur, total - c.start) } : c)) }));
 }
+
+/** Desenfoque de movimiento de los elegidos: grados de obturador (0 = apagado). */
+export const cambiarObturador = (clip: Clip, v: number) => cambiarEnGesto(`obturador|${clip.id}`, enElegidos(clip, (c) => (v > 0 ? { ...c, obturador: v } : (({ obturador: _o, ...r }) => r)(c))));

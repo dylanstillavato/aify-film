@@ -87,6 +87,7 @@ export interface Clip {
   fondo?: FondoClip; // vídeo o imagen: con qué se rellena el lienzo donde no llega (shared/fondo.mjs)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
   pila?: EfectoPila[]; // efectos apilables, en el orden en que se aplican, después de todo lo demás (shared/pila.mjs)
+  obturador?: number; // desenfoque de movimiento: grados que está abierto (180 = medio fotograma; sin poner, nada)
   siguePunto?: boolean; // pegado a un punto del vídeo: al exportar se coloca a fracciones de píxel (shared/seguimiento.mjs)
   mascaras?: Mascara[]; // recortan el clip o dicen dónde actúa cada efecto (shared/mascaras.mjs)
   fusion?: Fusion; // cómo se mezcla con lo que tiene debajo (sin poner = normal)
