@@ -281,7 +281,7 @@ const banderasDe = new WeakMap();
 function motorTrozos() {
   if (trozos) return trozos;
   const h = crypto.createHash('sha1');
-  for (const f of ['exportar.mjs', 'acelerar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs', '../shared/animar-texto.mjs', '../shared/capas.mjs', '../shared/pistas.mjs', '../shared/detras.mjs']) {
+  for (const f of ['exportar.mjs', 'acelerar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', 'fuentes.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs', '../shared/animar-texto.mjs', '../shared/capas.mjs', '../shared/pistas.mjs', '../shared/detras.mjs']) {
     try {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}

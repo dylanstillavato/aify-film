@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
-import { construirAss, prepararFuentes } from './subtitulos.mjs';
+import { prepararFuentes } from './fuentes.mjs';
+import { construirAss } from './subtitulos.mjs';
 import { filtrosCamara } from '../shared/efectos.mjs';
 import { FOTOGRAMAS_SILUETA, blendSilueta, claveMascaraSilueta, comandosPasoBajo, estiloSilueta, expresionCurva, expresionesSilueta, filtrosMascaraSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO, siluetaFotograma } from '../shared/documental.mjs';
 import { filtrosColor } from '../shared/modelo.mjs';
@@ -1442,8 +1443,8 @@ export function construirGrafo(proyecto, op = {}) {
     if (textos.length && op.dirTmp) {
       const estilos = proyecto.estilos;
       const ass = path.join(op.dirTmp, ultima ? 'textos.ass' : `textos-${tanda.id}.ass`);
-      fs.writeFileSync(ass, construirAss(textos, estilos, W, H));
-      const fuentes = prepararFuentes(estilos, path.join(op.dirTmp, 'fuentes'));
+      const { dir: fuentes, metricas } = prepararFuentes(estilos, path.join(op.dirTmp, 'fuentes'));
+      fs.writeFileSync(ass, construirAss(textos, estilos, W, H, metricas));
       const esc = (x) => x.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
       let quemar = `,ass=filename='${esc(ass)}':fontsdir='${esc(fuentes)}'`;
       // En un trozo, libass ve los segundos del montaje y se vuelve a poner a 0 después.
