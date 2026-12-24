@@ -3,9 +3,8 @@
 // color de las palabras *destacadas*, mayúsculas, posición vertical, caja, contorno,
 // sombra y brillo.
 
-import fs from 'node:fs';
-import path from 'node:path';
 import { tiemposDePalabras } from '../shared/modelo.mjs';
+import { INTERLINEA } from './fuentes.mjs';
 
 /** #RRGGBB + opacidad (0-1) → &HAABBGGRR de ASS (AA = transparencia). */
 export function colorAss(hex = '#FFFFFF', opacidad = 1) {
@@ -48,17 +47,20 @@ export function textoKaraoke(clip, estilo) {
     .join(' ');
 }
 
-function lineaEstilo(nombre, e) {
+function lineaEstilo(nombre, e, fuente) {
   const caja = !!e.caja;
-  const contorno = e.contorno?.grosor ?? 0;
+  // El trazo de CSS va centrado en el borde de la letra: por fuera se ve la mitad.
+  const contorno = (e.contorno?.grosor ?? 0) / 2;
   // Con caja (BorderStyle 3) el contorno es el relleno de la caja.
   const colorBorde = caja ? colorAss(e.caja.color, e.caja.opacidad ?? 0.6) : colorAss(e.contorno?.color ?? '#000000');
   const bord = caja ? Math.round(e.tamano * 0.28) : contorno;
   const sombra = e.sombra ? Math.max(2, Math.round(e.tamano * 0.05)) : 0;
   return [
     `Style: ${nombre}`,
-    e.fuente === 'Sistema' ? 'System Font' : e.fuente || 'Helvetica', // SFNS.ttf se llama así por dentro
-    Math.round(e.tamano),
+    e.fuente === 'Sistema' ? 'System Font' : fuente || e.fuente || 'Helvetica', // SFNS.ttf se llama así por dentro
+    // libass reparte el tamaño entre ascendente y descendente: con las fuentes de electron/fuentes.mjs, un
+    // cuadratín de `tamano` px y renglones de 1,18, como la vista previa.
+    Math.round(e.tamano * INTERLINEA * 100) / 100,
     colorAss(e.color),
     // En karaoke, SecondaryColour = las palabras que aún no se han dicho (al 32 %).
     e.animacion?.includes('karaoke') ? colorAss(e.color, 0.32) : colorAss(e.colorDestacado || e.color),
@@ -78,28 +80,31 @@ function lineaEstilo(nombre, e) {
 
 /**
  * Construye el ASS. `textos` = [{ start, dur, texto, rol }] donde rol es 'subtitulo' o 'titulo';
- * `estilos` = { subtitulo, titulo }.
+ * `estilos` = { subtitulo, titulo }; `metricas` = { fuente → { asc, desc } } (prepararFuentes), para la caja.
  */
-export function construirAss(textos, estilosBase, W, H) {
+export function construirAss(textos, estilosBase, W, H, metricas = {}) {
   // Tamaños guardados en px sobre 1080 de ancho: se escalan al lienzo (1920 en 16:9, 1440 en 4:3).
   const k = W / 1080;
   const escalar = (e) => ({ ...e, tamano: e.tamano * k, contorno: e.contorno ? { ...e.contorno, grosor: e.contorno.grosor * k } : null });
   const estilos = { subtitulo: escalar(estilosBase.subtitulo), titulo: escalar(estilosBase.titulo) };
+  const deLibass = (e) => metricas[e.fuente || 'Helvetica']?.nombre;
   const cab = [
     '[Script Info]',
     'ScriptType: v4.00+',
     `PlayResX: ${W}`,
     `PlayResY: ${H}`,
-    'WrapStyle: 0',
+    // Cada línea se llena antes de pasar a la siguiente (como el navegador), y pares de letras ajustados.
+    'WrapStyle: 1',
+    'Kerning: yes',
     'ScaledBorderAndShadow: yes',
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    lineaEstilo('subtitulo', estilos.subtitulo),
-    lineaEstilo('titulo', estilos.titulo),
+    lineaEstilo('subtitulo', estilos.subtitulo, deLibass(estilos.subtitulo)),
+    lineaEstilo('titulo', estilos.titulo, deLibass(estilos.titulo)),
     // Texto sin caja: la caja va en su propia capa debajo (libass trocea la caja en cada cambio de estilo).
-    lineaEstilo('subtitulo-texto', { ...estilos.subtitulo, caja: null }),
-    lineaEstilo('titulo-texto', { ...estilos.titulo, caja: null }),
+    lineaEstilo('subtitulo-texto', { ...estilos.subtitulo, caja: null }, deLibass(estilos.subtitulo)),
+    lineaEstilo('titulo-texto', { ...estilos.titulo, caja: null }, deLibass(estilos.titulo)),
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -122,15 +127,18 @@ export function construirAss(textos, estilosBase, W, H) {
     if (e.caja?.franja) {
       // Franja a todo el ancho (texto de Snapchat): un rectángulo dibujado detrás, alto según las líneas.
       const lineas = lineasEstimadas(t.texto.replace(/\*/g, ''), e, ancho);
-      const alto = Math.round(e.tamano * (1.2 * lineas + 0.5));
+      const alto = Math.round(e.tamano * (INTERLINEA * lineas + 0.62));
       const y0 = Math.round(y - alto / 2);
       ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol}-texto,,0,0,0,,{\\an7\\pos(0,${y0})\\bord0\\shad0\\1c${colorAss(e.caja.color)}\\1a&H${Math.round((1 - (e.caja.opacidad ?? 0.5)) * 255).toString(16).padStart(2, '0').toUpperCase()}&\\p1}m 0 0 l ${W} 0 ${W} ${alto} 0 ${alto}{\\p0}`);
       ev.push(`Dialogue: ${capa + 1},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol}-texto,,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}}${cuerpo}`);
       continue;
     }
     if (e.caja) {
+      // Relleno de la caja: 0,38 a los lados y 0,12 arriba y abajo de lo que mide la fuente (no del renglón).
+      const m = metricas[e.fuente || 'Helvetica'] || { asc: 0.95, desc: 0.22 };
+      const relleno = `\\xbord${(0.38 * e.tamano).toFixed(1)}\\ybord${(Math.max(0, 0.12 + (m.asc + m.desc - INTERLINEA) / 2) * e.tamano).toFixed(1)}`;
       const liso = escapar((e.mayusculas ? t.texto.toUpperCase() : e.minusculas ? t.texto.toLowerCase() : t.texto).replace(/\*/g, ''));
-      ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}\\1a&HFF&\\shad0}${liso}`);
+      ev.push(`Dialogue: ${capa},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol},,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}${relleno}\\1a&HFF&\\shad0}${liso}`);
       ev.push(`Dialogue: ${capa + 1},${tiempo(t.start)},${tiempo(t.start + t.dur)},${t.rol}-texto,,${margen},${margen},0,,{\\an5\\pos(${x},${y})${pop}}${cuerpo}`);
       continue;
     }
@@ -152,13 +160,4 @@ export function lineasEstimadas(texto, e, ancho) {
     } else actual += largo;
   }
   return lineas;
-}
-
-/** Copia a `dir` las fuentes de los estilos (libass las busca por nombre en fontsdir). */
-export function prepararFuentes(estilos, dir) {
-  fs.mkdirSync(dir, { recursive: true });
-  for (const e of Object.values(estilos)) {
-    if (e?.archivoFuente && fs.existsSync(e.archivoFuente)) fs.copyFileSync(e.archivoFuente, path.join(dir, path.basename(e.archivoFuente)));
-  }
-  return dir;
 }

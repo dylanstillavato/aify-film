@@ -90,12 +90,13 @@ function Cromo({ c, local, W, H, kp }: { c: Clip; local: number; W: number; H: n
 
 /**
  * Las barras y sombras de las ventanas que se ven en el segundo `t` (una por pista de vídeo, la
- * de más arriba encima). `ancho` = ancho del lienzo en px.
+ * de más arriba encima). `ancho` = ancho del lienzo en px. `solo`: ids de las pistas que tocan (las
+ * de la tanda, shared/capas.mjs); sin él, todas.
  */
-export function CromosVentana({ p, t, ancho }: { p: Proyecto; t: number; ancho: number }) {
+export function CromosVentana({ p, t, ancho, solo }: { p: Proyecto; t: number; ancho: number; solo?: string[] }) {
   const { w: W, h: H } = FORMATOS[p.formato];
   const kp = ancho / W;
-  const pistas = p.pistas.filter((x) => x.tipo === 'video' && !x.oculta).reverse(); // de abajo arriba
+  const pistas = p.pistas.filter((x) => x.tipo === 'video' && !x.oculta && (!solo || solo.includes(x.id))).reverse(); // de abajo arriba
   const out: ReactElement[] = [];
   for (const pista of pistas) {
     const c = p.clips.find((x) => x.pista === pista.id && x.ventana && p.medios[x.medio] && t >= x.start - 1e-6 && t < fin(x) - 1e-6);

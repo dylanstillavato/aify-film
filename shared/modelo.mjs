@@ -3,6 +3,10 @@
 // [in, finFuente(c)) de su medio (= [in, in + dur) a velocidad normal).
 
 import { sinBorde } from './bordes.mjs';
+import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
+import { ordenDeAntes } from './capas.mjs';
+import { baseFx, deProp, ponerBaseFx, propsFx } from './pila.mjs';
+import { alQuitar, curvaVelocidad, esCurvaNueva, insertarClave, integralPeso, limitarValor, MARGEN_SALTO, pesoCurva } from './curvas.mjs';
 
 /** Formatos de salida. */
 export const FORMATOS = {
@@ -25,7 +29,9 @@ export function nuevoId(prefijo = 'x') {
 
 export function proyectoVacio(nombre = 'Sin título') {
   return {
-    version: 2, // 2 = la escala de los bloques y los gráficos (`clip.escala`) se ve
+    // 2 = la escala de los bloques y los gráficos (`clip.escala`) se ve; 3 = el orden de las pistas
+    // es el de la pantalla (shared/capas.mjs) y los nombres de las pistas son automáticos.
+    version: 3,
     nombre,
     formato: '9:16',
     fps: 30,
@@ -36,13 +42,13 @@ export function proyectoVacio(nombre = 'Sin título') {
     ducking: true,
     estilos: estilosPorDefecto(),
     pistas: [
-      { id: 't2', tipo: 'texto', papel: 'titulo', nombre: 'T2 Títulos', oculta: false, bloqueada: false },
-      { id: 't1', tipo: 'texto', papel: 'subtitulo', nombre: 'T1 Subtítulos', oculta: false, bloqueada: false },
-      { id: 'v2', tipo: 'video', nombre: 'V2 B-roll', oculta: false, bloqueada: false },
-      { id: 'v1', tipo: 'video', nombre: 'V1 Principal', oculta: false, bloqueada: false },
-      { id: 'a1', tipo: 'audio', papel: 'voz', nombre: 'A1 Voz', muda: false, bloqueada: false },
-      { id: 'a2', tipo: 'audio', papel: 'musica', nombre: 'A2 Música', muda: false, bloqueada: false },
-      { id: 'a3', tipo: 'audio', papel: 'sfx', nombre: 'A3 SFX', muda: false, bloqueada: false },
+      { id: 't2', tipo: 'texto', papel: 'titulo', oculta: false, bloqueada: false },
+      { id: 't1', tipo: 'texto', papel: 'subtitulo', oculta: false, bloqueada: false },
+      { id: 'v2', tipo: 'video', oculta: false, bloqueada: false },
+      { id: 'v1', tipo: 'video', oculta: false, bloqueada: false },
+      { id: 'a1', tipo: 'audio', papel: 'voz', muda: false, bloqueada: false },
+      { id: 'a2', tipo: 'audio', papel: 'musica', muda: false, bloqueada: false },
+      { id: 'a3', tipo: 'audio', papel: 'sfx', muda: false, bloqueada: false },
     ],
     clips: [],
   };
@@ -60,18 +66,30 @@ export function estilosPorDefecto() {
 export function normalizarProyecto(p) {
   const base = proyectoVacio(p.nombre);
   const out = { ...base, ...p, estilos: { ...base.estilos, ...(p.estilos || {}) } };
-  const faltan = base.pistas.filter((t) => t.tipo === 'texto' && !out.pistas.some((x) => x.id === t.id));
-  out.pistas = [...faltan, ...out.pistas];
-  const orden = { texto: 0, video: 1, audio: 2 };
-  out.pistas = [...out.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]);
+  // Antes de que el orden de las pistas fuera el de la pantalla (versión 3), los textos iban siempre
+  // encima de los vídeos: se colocan así (y entre ellos, como se pintaban) para que se vea igual.
+  const sinOrden = (p.version ?? 1) < 3;
+  const alDia = (q) => {
+    if (!sinOrden) return { ...q, pistas: audioAbajo(q.pistas) };
+    const faltan = base.pistas.filter((t) => t.tipo === 'texto' && !q.pistas.some((x) => x.id === t.id));
+    const orden = { texto: 0, video: 1, audio: 2 };
+    const pistas = [...faltan, ...q.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]).map(sinNombreDeAntes);
+    return { ...q, ...ordenDeAntes({ ...q, pistas }) };
+  };
   // Las rampas de velocidad de antes pasan a claves de velocidad (se ven igual y se pueden retocar).
   // Antes de los keyframes de textos (versión 1), la escala fija de un bloque o de un gráfico no
   // hacía nada: se quita, para que esos proyectos se vean igual.
   const vieja = (p.version ?? 1) < 2;
   const alAbrir = (clips, pistas) => clips.map((c) => normalizarVelocidad(vieja ? sinEscalaMuerta(c, pistas, out.estilos) : c));
-  out.clips = repararEnlaces(alAbrir(out.clips || [], out.pistas));
-  if (Array.isArray(out.versiones)) out.versiones = out.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, clips: alAbrir(v.clips, v.pistas || out.pistas) } : v));
-  out.version = 2;
+  const deAntes = out.pistas; // las versiones sin pistas propias usaban estas
+  const montaje = ({ pistas, clips }) => {
+    const q = alDia({ estilos: out.estilos, medios: out.medios, pistas, clips: alAbrir(clips, pistas) });
+    return { pistas: q.pistas, clips: q.clips };
+  };
+  Object.assign(out, montaje({ pistas: deAntes, clips: out.clips || [] }));
+  out.clips = repararEnlaces(out.clips);
+  if (Array.isArray(out.versiones)) out.versiones = out.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, ...montaje({ pistas: v.pistas || deAntes, clips: v.clips }) } : v));
+  out.version = 3;
   return out;
 }
 function sinEscalaMuerta(c, pistas, estilos) {
@@ -450,25 +468,29 @@ export function hayVoz(c, { palabras, picos, frase } = {}) {
 }
 
 /**
- * Pista nueva. Vídeo: encima de `junto` (o encima de todas las de vídeo). Audio: debajo de
- * `junto` (o al final). Devuelve { p, id }.
+ * Pista nueva, sin nombre propio (sale el automático). Vídeo: encima de `junto` (o encima de todas las
+ * de vídeo). Texto y gráficos: encima de `junto` (o encima de todo). Audio: debajo de `junto` (o al
+ * final). Devuelve { p, id }.
  * @param {any} p
- * @param {'video'|'audio'} tipo
+ * @param {'video'|'audio'|'texto'} tipo
  * @param {string|null} [junto]
+ * @param {'subtitulo'|'titulo'|'grafico'} [papel] el de una pista de texto ('grafico' = pista de gráficos)
  */
-export function nuevaPista(p, tipo, junto = null) {
-  const mismas = p.pistas.filter((t) => t.tipo === tipo);
-  const letra = tipo === 'video' ? 'v' : 'a';
+export function nuevaPista(p, tipo, junto = null, papel = 'subtitulo') {
+  const mismas = p.pistas.filter((t) => t.tipo === tipo && (tipo !== 'texto' || (t.papel === 'grafico') === (papel === 'grafico')));
+  const letra = tipo === 'video' ? 'v' : tipo === 'audio' ? 'a' : papel === 'grafico' ? 'g' : 't';
   let n = mismas.length + 1;
   while (p.pistas.some((t) => t.id === `${letra}${n}`)) n++;
   const id = `${letra}${n}`;
   const pista = tipo === 'video'
-    ? { id, tipo, nombre: `V${n} Vídeo`, oculta: false, bloqueada: false }
-    : { id, tipo, nombre: `A${n} Audio`, muda: false, bloqueada: false };
+    ? { id, tipo, oculta: false, bloqueada: false }
+    : tipo === 'texto'
+      ? { id, tipo, papel, oculta: false, bloqueada: false }
+      : { id, tipo, muda: false, bloqueada: false };
   const pistas = [...p.pistas];
   const ref = junto ? pistas.findIndex((t) => t.id === junto) : -1;
-  if (tipo === 'video') {
-    const i = ref >= 0 ? ref : pistas.findIndex((t) => t.tipo === 'video');
+  if (tipo !== 'audio') {
+    const i = ref >= 0 ? ref : tipo === 'texto' ? 0 : pistas.findIndex((t) => t.tipo === 'video');
     pistas.splice(i < 0 ? pistas.length : i, 0, pista);
   } else {
     const ultima = pistas.map((t) => t.tipo).lastIndexOf('audio');
@@ -634,11 +656,15 @@ export const PROPS_LIBRES_ANIMABLES = ['recorte', 'esquinas'];
 export const PROPS_TEXTO = ['escala', 'x', 'y', 'giro', 'opacidad'];
 /** Todo lo que puede llevar keyframes: el encuadre, la opacidad (textos y gráficos), el recorte y la perspectiva, el volumen (audio) y la velocidad. */
 export const TODAS_CLAVES = ['escala', 'x', 'y', 'giro', 'opacidad', 'recorte', 'esquinas', 'volumen', 'velocidad'];
+/** Lo guardado de una propiedad sin mirar sus keyframes (los ajustes de un efecto están en su pila: shared/pila.mjs). */
+const guardado = (c, prop) => (deProp(prop) ? baseFx(c, prop) : c[prop] ?? BASE_PROP[prop]);
+/** El clip con ese valor guardado. */
+export const conValor = (c, prop, v) => (deProp(prop) ? ponerBaseFx(c, prop, v) : { ...c, [prop]: v });
 const BASE_PROP = { escala: 1, x: 0, y: 0, giro: 0, opacidad: 1, volumen: 1 };
-const suave = (u) => u * u * (3 - 2 * u);
 /** Cómo se llega a un keyframe desde el anterior: suave (entra y sale), lineal o frena (arranca rápido y frena al final). */
 export const CURVAS_CLAVE = ['suave', 'lineal', 'frena'];
-export const pesoCurva = (curva, u) => (curva === 'lineal' ? u : curva === 'frena' ? 1 - (1 - u) ** 3 : suave(u));
+/** Esas y las de los tiradores (Bézier) y mantener: shared/curvas.mjs. */
+export { pesoCurva };
 /** Dos keyframes a menos de esto (s del bruto) son el mismo. Al editar se usa medio fotograma: `medioFotograma(fps)`. */
 const MISMA = 1 / 120;
 export const medioFotograma = (fps) => Math.max(MISMA, 0.501 / (fps || 25));
@@ -683,7 +709,7 @@ export function valorEn(c, prop, fuente) {
   if (prop === 'velocidad') return velocidadEnFuente(c, fuente);
   const ks = c.claves?.[prop];
   const obj = PROPS_LIBRES_ANIMABLES.includes(prop);
-  if (!ks?.length) return obj ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop];
+  if (!ks?.length) return obj ? completo(prop, c[prop]) : guardado(c, prop);
   const v = (k) => (obj ? completo(prop, k.v) : k.v);
   if (fuente <= ks[0].t) return v(ks[0]);
   for (let i = 0; i < ks.length - 1; i++) {
@@ -691,7 +717,8 @@ export function valorEn(c, prop, fuente) {
     const b = ks[i + 1];
     if (fuente <= b.t) {
       const u = (fuente - a.t) / Math.max(1e-6, b.t - a.t);
-      return mezclar(v(a), v(b), pesoCurva(b.curva, u));
+      const r = mezclar(v(a), v(b), pesoCurva(b.curva, u, MARGEN_SALTO / Math.max(1e-6, b.t - a.t)));
+      return Array.isArray(b.curva) ? limitarValor(prop, r) : r;
     }
   }
   return v(ks[ks.length - 1]);
@@ -728,16 +755,16 @@ export function ponerClave(c, prop, fuente, v, tol = MISMA) {
   // El primer keyframe de una propiedad guarda también el valor de antes al principio del clip,
   // para que haya movimiento desde ya (si el cabezal no está en el principio).
   const ini = c.in ?? 0;
-  if (!ya && !ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : c[prop] ?? BASE_PROP[prop] });
-  ks.push({ t: fuente, v, ...(ya?.curva ? { curva: ya.curva } : {}) });
-  ks.sort((a, b) => a.t - b.t);
-  return { ...c, [prop]: v, claves: { ...(c.claves || {}), [prop]: ks } };
+  if (!ya && !ks.length && fuente - ini > 1 / 30) ks.push({ t: ini, v: PROPS_LIBRES_ANIMABLES.includes(prop) ? completo(prop, c[prop]) : guardado(c, prop) });
+  const nueva = { t: fuente, v, ...(ya?.curva ? { curva: ya.curva } : {}) };
+  const lista = ya ? [...ks, nueva].sort((a, b) => a.t - b.t) : insertarClave(ks, nueva);
+  return { ...conValor(c, prop, v), claves: { ...(c.claves || {}), [prop]: lista } };
 }
 
 export function quitarClave(c, prop, fuente, tol = MISMA) {
   const ya = claveEn(c, prop, fuente, tol);
   const ks = (c.claves?.[prop] || []).filter((k) => k !== ya && Math.abs(k.t - fuente) > MISMA);
-  const claves = { ...(c.claves || {}), [prop]: ks };
+  const claves = { ...(c.claves || {}), [prop]: alQuitar(c.claves?.[prop] || [], ks) };
   if (!ks.length) delete claves[prop];
   return { ...c, claves: Object.keys(claves).length ? claves : undefined };
 }
@@ -904,7 +931,8 @@ export function quitarSeguirCara(c) {
 // `claves.velocidad` = [{ t: segundo del BRUTO, v: × (0,1 a 8), curva }], pegados al bruto como
 // los demás keyframes. Entre dos claves la velocidad pasa de una a otra con el tiempo DEL
 // MONTAJE (lineal o suave), así que el segundo del bruto es la integral de la velocidad:
-//   s(u) = s_i + ∫ v,  y entre dos claves Δu = Δs / media(v_i, v_i+1)  (lineal y suave: media 1/2).
+//   s(u) = s_i + ∫ v,  y entre dos claves Δu = Δs / media(v_i, v_i+1)  (lineal y suave: media 1/2;
+//   con tiradores o mantener, la integral de su curva).
 // Antes de la primera clave y después de la última, la velocidad de esa clave.
 // Modelo de duración (el de la velocidad constante): el clip conserva su tramo del bruto y su
 // duración en el montaje sigue a la curva, dur = ∫ ds / v. Cambiar la velocidad alarga o acorta
@@ -932,9 +960,10 @@ export const esRampa = (c) => !!c?.velocidad && c.velocidad.forma !== 'constante
 /** Factor de la velocidad constante del clip (1 si no tiene o si es una rampa). */
 export const factorConstante = (c) => (esConstante(c) ? limitarFactor(c.velocidad.factor) : 1);
 
-// Integral de la curva entre dos claves: g(w) = forma (0→1) y G(w) = ∫₀ʷ g (G(1) = 1/2 en las dos).
-const formaCurva = (curva, w) => (curva === 'lineal' ? w : w * w * (3 - 2 * w));
-const integralCurva = (curva, w) => (curva === 'lineal' ? (w * w) / 2 : w * w * w - (w * w * w * w) / 2);
+// Integral de la curva entre dos claves: g(w) = forma (0→1) y G(w) = ∫₀ʷ g (G(1) = 1/2 en lineal y
+// suave; con tiradores o mantener, la de shared/curvas.mjs).
+const formaCurva = (curva, w) => (esCurvaNueva(curva) ? pesoCurva(curva, w) : curva === 'lineal' ? w : w * w * (3 - 2 * w));
+export const integralCurva = (curva, w) => (esCurvaNueva(curva) ? integralPeso(curva, w) : curva === 'lineal' ? (w * w) / 2 : w * w * w - (w * w * w * w) / 2);
 
 /** Rampa de antes → claves de velocidad que dan el mismo tiempo (sobre el in y la dur del clip). */
 export function clavesDeRampa(vel, inicio, dur) {
@@ -975,11 +1004,11 @@ function construirMapa(ks) {
     if (s.length && k.t - s[s.length - 1] < 1e-6) continue; // dos claves en el mismo sitio: vale la primera
     s.push(k.t);
     v.push(Math.max(0.01, k.v));
-    g.push(k.curva === 'lineal' ? 'lineal' : 'suave');
+    g.push(curvaVelocidad(k.curva));
   }
   if (!s.length) return null;
   const u = [0];
-  for (let i = 1; i < s.length; i++) u.push(u[i - 1] + (2 * (s[i] - s[i - 1])) / (v[i - 1] + v[i]));
+  for (let i = 1; i < s.length; i++) u.push(u[i - 1] + (esCurvaNueva(g[i]) ? (s[i] - s[i - 1]) / (v[i - 1] + (v[i] - v[i - 1]) * integralPeso(g[i], 1)) : (2 * (s[i] - s[i - 1])) / (v[i - 1] + v[i])));
   return { s, u, v, g };
 }
 
@@ -1248,10 +1277,10 @@ export function ponerClaveVelocidad(c, fuente, v, curva) {
   const ks = [...(x.claves?.velocidad || [])].filter((k) => Math.abs(k.t - fuente) > 1 / 120);
   const antes = (x.claves?.velocidad || []).find((k) => Math.abs(k.t - fuente) <= 1 / 120);
   if (!ks.length && !antes && fuente - x.in > 1 / 30) ks.push({ t: x.in, v: factorConstante(x), curva: 'suave' });
-  ks.push({ t: fuente, v: limitarFactor(v), curva: curva || antes?.curva || 'suave' });
-  ks.sort((a, b) => a.t - b.t);
+  const nueva = { t: fuente, v: limitarFactor(v), curva: curva || antes?.curva || 'suave' };
+  const lista = curva || antes ? [...ks, nueva].sort((a, b) => a.t - b.t) : insertarClave(ks, nueva, false);
   const { velocidad: _v, ...resto } = x;
-  return { ...resto, claves: { ...(x.claves || {}), velocidad: ks } };
+  return { ...resto, claves: { ...(x.claves || {}), velocidad: lista } };
 }
 
 /**
@@ -1261,7 +1290,7 @@ export function ponerClaveVelocidad(c, fuente, v, curva) {
 export function quitarClaveVelocidad(c, fuente, queda = 1) {
   const x = normalizarVelocidad(c);
   const ks = (x.claves?.velocidad || []).filter((k) => Math.abs(k.t - fuente) > 1 / 120);
-  if (ks.length) return { ...x, claves: { ...x.claves, velocidad: ks } };
+  if (ks.length) return { ...x, claves: { ...x.claves, velocidad: alQuitar(x.claves.velocidad, ks) } };
   const base = sinVelocidad(x);
   const k = limitarFactor(queda);
   return Math.abs(k - 1) < 1e-4 ? base : { ...base, velocidad: { forma: 'constante', factor: k } };
@@ -1407,6 +1436,8 @@ export function congelarEn(p, id, t0, dur) {
   const { claves: _k, velocidad: _v, transicion: _tr, enlace: _e, seguirCara: _s, origen: _o, movimiento: _mv, ...base } = c;
   const congelado = { ...base, id: nuevoId('c'), start: t, dur: N, in: fuente, congelado: true };
   for (const k of ['escala', 'x', 'y', 'giro', 'recorte', 'esquinas']) if (enc[k] !== undefined) congelado[k] = enc[k];
+  // Los efectos y la opacidad, también con los valores de ese instante.
+  for (const k of [...propsFx(c), 'opacidad']) if (c.claves?.[k]?.length) Object.assign(congelado, conValor(congelado, k, valorEn(c, k, fuenteEn(c, local))));
   // Los textos que siguen el zoom de la escena se quedan donde estaban en ese instante.
   if (['escala', 'x', 'y'].some((k) => c.claves?.[k]?.length)) congelado.escenaFinal = encuadreFinal(c);
   // Los enlazados (su audio) se parten también en `t`.

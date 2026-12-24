@@ -1,0 +1,19 @@
+/* Inspector › Efectos (PilaEfectos.tsx) */
+.pila-efectos { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pila-efectos .fila-animable .campo { grid-template-columns: 72px minmax(0, 1fr) 48px; min-width: 0; }
+.pila-efectos .fila-animable input[type='range'] { width: 100%; min-width: 0; }
+.anadir-efecto { flex: 1; min-width: 0; background: #2a2a2e; color: #e8e8ea; border: 1px solid #3a3a40; border-radius: 6px; padding: 4px 6px; font: inherit; font-size: 12px; }
+.efecto-pila { position: relative; padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 5px; background: #1c1c1f; border: 1px solid #2e2e34; border-radius: 6px; }
+.efecto-pila.apagado > :not(.efecto-cab) { opacity: 0.45; }
+.efecto-pila.arrastrado { opacity: 0.5; }
+.efecto-pila.antes::before, .efecto-pila.despues::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: #ffd84a; }
+.efecto-pila.antes::before { top: -5px; }
+.efecto-pila.despues::after { bottom: -5px; }
+.efecto-cab { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.efecto-boton { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; padding: 0; background: none; border: none; border-radius: 4px; color: #a0a0a6; font-size: 15px; line-height: 1; cursor: pointer; }
+.efecto-boton:hover { background: #333338; color: #fff; }
+.efecto-asa { cursor: grab; color: #77777d; font-size: 13px; touch-action: none; user-select: none; }
+.efecto-nombre { flex: 1; min-width: 0; padding: 0; background: none; border: none; color: inherit; font: inherit; font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.sin-rombo { width: 12px; flex: none; }
+.marca-fx { margin-left: 5px; padding: 0 3px; border-radius: 3px; background: rgba(0, 0, 0, 0.35); font-size: 9px; font-weight: 700; letter-spacing: 0.02em; }
+.clip.clip-ajuste { background: repeating-linear-gradient(135deg, #5a4a86 0 8px, #524479 8px 16px); }

@@ -109,7 +109,7 @@ export function PanelIA() {
       {pensando && !propuestas && <div className="esqueleto" />}
       {!pensando && !propuestas && hayTexto && <p className="ayuda">Pulsa «Proponer ahora»: Claude lee lo que se dice y te da 5 ganchos, el caption, las palabras para destacar y correcciones de la transcripción.</p>}
       {propuestas?.hooks.map((h, i) => (
-        <button key={i} className="propuesta" title="Ponerlo en T2 al principio" onClick={() => ponerTitulo(h)}>
+        <button key={i} className="propuesta" title="Ponerlo de título al principio" onClick={() => ponerTitulo(h)}>
           {h}
           <span className="mas">+</span>
         </button>
@@ -212,7 +212,7 @@ export function GenerarSubtitulos() {
         <input type="range" min={2} max={8} step={1} value={n} onChange={(e) => setN(Number(e.target.value))} />
         <span className="valor">{n}</span>
       </label>
-      <p className="ayuda">Se crean en T1 a partir de la transcripción. Doble clic en uno para retocarlo.</p>
+      <p className="ayuda">Se crean en la pista de subtítulos a partir de la transcripción. Doble clic en uno para retocarlo.</p>
     </>
   );
 }

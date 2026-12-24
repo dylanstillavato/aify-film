@@ -64,6 +64,11 @@ export async function reemplazarConRuta(ruta: string, ids: string[] = reemplazan
     avisar('No se ha podido abrir ese archivo.');
     return;
   }
+  reemplazarConNuevo(m, ids);
+}
+
+/** Igual, con un medio que aún no está en el proyecto. */
+export function reemplazarConNuevo(m: Medio, ids: string[]) {
   const id = nuevoId('m');
   let r: ReturnType<typeof reemplazar> | null = null;
   cambiar((p) => {
@@ -73,7 +78,7 @@ export async function reemplazarConRuta(ruta: string, ids: string[] = reemplazan
   });
   medios.set((s) => ({ ...s, [id]: { proxyPct: 0 } }));
   window.film.preparar(id, m);
-  window.film2.textoCache(m).then((ws) => ws && textos.set((t) => ({ ...t, [m.clave]: ws })));
+  if (!m.incluido) window.film2.textoCache(m).then((ws) => ws && textos.set((t) => ({ ...t, [m.clave]: ws })));
   if (r) avisoDe(r, m);
   pedirProxiesDeColor(proy());
   reemplazando.set(null);

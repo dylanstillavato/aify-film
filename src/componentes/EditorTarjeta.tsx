@@ -65,7 +65,7 @@ export function EditorTarjeta({ c, editar }: Props) {
   const d = g.datos;
   const medios = useEstado((e) => e.proyecto.medios);
   const fuentesMac = useFuentesMac();
-  const imagenes = Object.entries(medios).filter(([, m]) => m.tipo === 'imagen');
+  const imagenes = Object.entries(medios).filter(([, m]) => m.tipo === 'imagen' && !m.incluido);
   const lineas = leerLineas(d) as Linea[];
   const ponerDatos = (x: Record<string, string>) => editar({ datos: x });
   const ponerLineas = (ls: Linea[]) => editar({ datos: conLineas(d, ls) });

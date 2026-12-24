@@ -13,6 +13,8 @@ import { clipEn, dimsGiradas, encuadreEn, encuadreFinal, fuenteEn, PROPS_LIBRES_
 import { estadoMovimiento, QUIETO, tieneMovimiento } from './entradas.mjs';
 import { aplicar, cssMatrix3d, cssTexto, encadenar, escalado, libre, parametrosTexto, matrizLibre, rotacion, traslacion } from './transformar.mjs';
 
+import { esTitulo, pistasDebajo } from './pistas.mjs';
+
 export { encuadreFinal, PROPS_TEXTO };
 
 const con = (c, k) => !!c?.claves?.[k]?.length;
@@ -27,8 +29,6 @@ export function encuadreTexto(c, local) {
   return out;
 }
 
-const papelDe = (p, c) => (p.pistas || []).find((t) => t.id === c.pista)?.papel;
-
 /**
  * Los textos normales (ni bloques ni gráficos) llevan su escala fija dentro, alrededor de su
  * propio centro. Con keyframes de escala, y en los bloques y los gráficos, la escala la pone la
@@ -36,7 +36,7 @@ const papelDe = (p, c) => (p.pistas || []).find((t) => t.id === c.pista)?.papel;
  */
 export function escalaPorDentro(p, c) {
   if (c.grafico) return false;
-  const titulo = papelDe(p, c) === 'titulo';
+  const titulo = esTitulo(p, c);
   const e = c.estilo ?? (titulo ? p.estilos?.titulo : p.estilos?.subtitulo) ?? {};
   return titulo || !e.bloques;
 }
@@ -67,18 +67,14 @@ function llena(p, c, W, H) {
 
 /**
  * El clip de vídeo o imagen que hace de escena en el segundo `t`: el de más arriba que llena el
- * lienzo; si ninguno lo llena, el de la pista más baja. null si ahí no hay vídeo. `encima` = un clip
- * de vídeo o imagen que la sigue: solo cuentan las pistas que tiene debajo.
+ * lienzo; si ninguno lo llena, el de la pista más baja. null si ahí no hay vídeo. `encima` = el clip
+ * que la sigue (texto, gráfico, vídeo o imagen): solo cuentan las pistas que tiene debajo.
  * @param {any} [encima]
  */
 export function escenaDe(p, t, W, H, encima = null) {
   let bajo = null;
-  let debajo = !encima || !(p.pistas || []).some((x) => x.id === encima.pista && x.tipo === 'video');
-  for (const pista of p.pistas || []) {
-    if (!debajo) {
-      debajo = pista.id === encima.pista;
-      continue;
-    }
+  const pistas = p.pistas || [];
+  for (const pista of encima && pistas.some((x) => x.id === encima.pista) ? pistasDebajo(p, encima.pista) : pistas) {
     if (pista.tipo !== 'video' || pista.oculta) continue;
     const c = clipEn(p, pista.id, t);
     if (!c || !p.medios?.[c.medio]) continue;

@@ -9,6 +9,8 @@
 // Con varios clips seleccionados, una sola caja abraza a todos (CajaGrupo): escalar, estirar, mover,
 // girar, recortar y la perspectiva se hacen a todos a la vez, desde el centro del grupo, y cada uno
 // guarda su sitio respecto a los demás. Un paso de deshacer para todo el grupo.
+import { esAjuste } from '../../shared/pila.mjs';
+import { alCentro, quitarGuias } from '../guias';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { encuadreTexto, escalaDeCapa, escalaPorDentro, matrizEscena, matrizMovimiento, parametrosAnimado } from '../../shared/animar-texto.mjs';
 import { claveEn, encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave, quitarClave, valorEn } from '../../shared/modelo.mjs';
@@ -33,7 +35,8 @@ import {
   rectVisible,
   recorteDe,
 } from '../../shared/transformar.mjs';
-import { almacen, cambiar, cambiarSinPaso, crearAlmacen, marcarPaso, reloj, useEstado } from '../estado';
+import { almacen, cambiar, cambiarSinPaso, crearAlmacen, marcarPaso, palabrasSel, reloj, useEstado } from '../estado';
+import { CajaPalabras, palabrasElegidas, teclaPalabras } from './CajaPalabra';
 import { esEfecto } from './Efectos';
 import { esRotuloDocumental } from './Documental';
 import { pivoteTexto } from './Graficos';
@@ -62,7 +65,7 @@ export function tipoTransformable(p: Proyecto, c: Clip | undefined): Tipo | null
   if (!c) return null;
   const pista = p.pistas.find((t) => t.id === c.pista);
   if (!pista || pista.oculta) return null;
-  if (pista.tipo === 'video') return ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) ? 'medio' : null;
+  if (pista.tipo === 'video') return ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) && !esAjuste(p.medios[c.medio]) ? 'medio' : null;
   if (pista.tipo === 'texto') {
     if (c.grafico) return esEfecto(c.grafico) && !esRotuloDocumental(c.grafico) ? null : 'texto';
     return c.texto ? 'texto' : null;
@@ -126,6 +129,17 @@ function ahoraDe(p: Proyecto, c: Clip, t: number): Clip {
 const conEscena = (E: number[] | null | undefined, q: number[][]) => (E ? q.map(([x, y]) => aplicar(E, x, y)) : q);
 const sinEscena = (E: number[] | null | undefined, P: [number, number]) => (E ? (aplicar(invertir(E)!, P[0], P[1]) as [number, number]) : P);
 
+const centroDe = (q: number[][]) => [q.reduce((s, p) => s + p[0], 0) / q.length, q.reduce((s, p) => s + p[1], 0) / q.length];
+/** Centro de lo que se ve de un clip en el segundo `t` (px del proyecto), o null si no se sabe. */
+export function centroVisible(p: Proyecto, c: Clip, t: number): number[] | null {
+  const geo = geometria(p, c, t, null);
+  return geo ? centroDe(esquinasVisibles(geo.M, geo.rect)) : null;
+}
+/** ¿Se ve el vídeo o la imagen `c` en el punto [x, y] (px del proyecto) en el segundo `t`? */
+export function ocupaPunto(p: Proyecto, c: Clip, t: number, punto: [number, number]) {
+  const geo = geometria(p, c, t, null);
+  return !!geo && dentro(esquinasVisibles(geo.E ? encadenar(geo.E, geo.M) : geo.M, geo.rect), punto);
+}
 /** Geometría del clip en el cabezal (píxeles del proyecto). */
 function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | null {
   const { w: W, h: H } = FORMATOS[p.formato];
@@ -192,6 +206,8 @@ function abrirGrupo() {
 
 /** Entra en «Transformación libre» sobre el clip (guarda cómo estaba para Esc). */
 export function abrirTransformar(id?: string) {
+  // El clip entero (desde el inspector): se dejan de elegir sus palabras.
+  if (id && palabrasSel.get().idx.length) palabrasSel.set({ clip: '', idx: [] });
   const e = almacen.get();
   const cs = seleccionTransformable();
   if (!id && cs.length > 1) return abrirGrupo();
@@ -275,8 +291,8 @@ function moverPx(dx: number, dy: number) {
 }
 
 /** Cursor de girar (flecha curva) y cursores de escalar según hacia dónde apunta el asa. */
-const CURSOR_GIRAR = `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="white" stroke-width="4"/><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="black" stroke-width="1.8"/><path d="M2 9l3 4 3.5-3.5z" fill="black" stroke="white" stroke-width="1"/></svg>')}") 12 12, crosshair`;
-function cursorEscalar(angulo: number) {
+export const CURSOR_GIRAR = `url("data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="white" stroke-width="4"/><path d="M5 12a7 7 0 1 1 3 5.7" fill="none" stroke="black" stroke-width="1.8"/><path d="M2 9l3 4 3.5-3.5z" fill="black" stroke="white" stroke-width="1"/></svg>')}") 12 12, crosshair`;
+export function cursorEscalar(angulo: number) {
   const a = ((angulo % 180) + 180) % 180;
   return a < 22.5 || a >= 157.5 ? 'ew-resize' : a < 67.5 ? 'nwse-resize' : a < 112.5 ? 'ns-resize' : 'nesw-resize';
 }
@@ -291,6 +307,7 @@ export function CajaTransformar() {
   const [medida, setMedida] = useState<Caja | null>(null);
   const [pantalla, setPantalla] = useState(1); // px de pantalla por px del lienzo (vista media o baja)
   const [teclas, setTeclas] = useState({ cmd: false });
+  useSyncExternalStore(palabrasSel.suscribir, palabrasSel.get);
   const clip = t >= 0 ? elegido(t) : null;
   const tipo = clip ? tipoTransformable(proyecto, clip) : null;
 
@@ -338,6 +355,8 @@ export function CajaTransformar() {
         e.preventDefault();
         e.stopPropagation();
       };
+      // Con palabras de un subtítulo elegidas, ⌘T va con ellas (CajaPalabra.tsx).
+      if (teclaPalabras(e)) return parar();
       if (cmd && !e.altKey && !e.shiftKey && (k === 't' || e.code === 'KeyT')) {
         if (abrirTransformar()) parar();
         return;
@@ -372,6 +391,8 @@ export function CajaTransformar() {
 
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   if (seleccionTransformable().length > 1) return t >= 0 ? <CajaGrupo t={t} /> : null;
+  const palabras = t >= 0 ? palabrasElegidas(t) : null;
+  if (palabras) return <CajaPalabras c={palabras.c} idx={palabras.idx} t={t} />;
   const geo = clip ? geometria(proyecto, clip, t, medida) : null;
   if (!clip || !geo) return null;
   const activa = estado.activa && estado.clip === clip.id;
@@ -382,6 +403,7 @@ export function CajaTransformar() {
   const q = conEscena(geo.E, qSin);
   const completo = recortando ? conEscena(geo.E, esquinasVisibles(geo.M, { u0: 0, u1: 1, v0: 0, v1: 1 })) : null;
   const centroSin = [geo.p.cx, geo.p.cy];
+  const medioSin = centroDe(qSin);
   const centro = conEscena(geo.E, [centroSin])[0];
   const asa = 9 / pantalla;
   const aPx = (ev: { clientX: number; clientY: number }) => {
@@ -411,6 +433,7 @@ export function CajaTransformar() {
       editarClip(clip.id, () => nuevo, false);
     };
     const soltar = () => {
+      quitarGuias();
       window.removeEventListener('pointermove', mover);
       window.removeEventListener('pointerup', soltar);
     };
@@ -428,11 +451,10 @@ export function CajaTransformar() {
     gesto(ev, (c0, P, m) => {
       let x = (v0.x ?? 0) + (P[0] - P0[0]) / W;
       let y = (v0.y ?? 0) + (P[1] - P0[1]) / H;
-      // Imán al centro (a 12 px de pantalla), salvo con ⌥.
-      if (!m.altKey) {
-        if (Math.abs(x) * W * pantalla < 12) x = 0;
-        if (Math.abs(y) * H * pantalla < 12) y = 0;
-      }
+      // Imán al centro (a 12 px de pantalla), salvo con ⌥: el de la parte que se ve, no el del bruto.
+      const [ix, iy] = alCentro([medioSin[0] + P[0] - P0[0], medioSin[1] + P[1] - P0[1]], W, H, pantalla, m.altKey);
+      x += ix / W;
+      y += iy / H;
       return poner(poner(c0, 'x', Math.round(x * W) / W, tc), 'y', Math.round(y * H) / H, tc);
     });
   };
@@ -684,7 +706,7 @@ function ClavesLibres({ clip, v, ed }: { clip: Clip; v: ReturnType<typeof valore
 }
 
 /** Número con coma que se aplica al pulsar Intro o al salir (admite negativos). */
-function Numero({ etiqueta, valor, dec = 0, sufijo = '', min = -Infinity, max = Infinity, onAplicar, titulo }: { etiqueta: string; valor: number; dec?: number; sufijo?: string; min?: number; max?: number; onAplicar: (v: number) => void; titulo?: string }) {
+export function Numero({ etiqueta, valor, dec = 0, sufijo = '', min = -Infinity, max = Infinity, onAplicar, titulo }: { etiqueta: string; valor: number; dec?: number; sufijo?: string; min?: number; max?: number; onAplicar: (v: number) => void; titulo?: string }) {
   const fmt = (v: number) => String(Math.round(v * 10 ** dec) / 10 ** dec).replace('.', ',');
   const [txt, setTxt] = useState(fmt(valor));
   useEffect(() => setTxt(fmt(valor)), [valor, dec]); // eslint-disable-line react-hooks/exhaustive-deps

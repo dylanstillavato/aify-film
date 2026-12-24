@@ -1,0 +1,198 @@
+/* Montar como en Premiere (src/montaje.ts): tirador de los cortes, los dos fotogramas, marcadores y
+   monitor de origen. */
+.corte {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 8px;
+  z-index: 4;
+  cursor: col-resize;
+}
+.corte::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  border-radius: 1px;
+  background: var(--acento2);
+  opacity: 0;
+}
+.corte:hover::after,
+.corte:active::after {
+  opacity: 1;
+}
+/* Los 4 px pegados al corte son suyos: el borde de recortar asoma por fuera. */
+.clip .asa {
+  width: min(11px, 20%);
+}
+
+.dos-fotogramas {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: #000;
+  pointer-events: none;
+}
+.dos-lado {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dos-marco {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.dos-foto {
+  position: relative;
+  overflow: hidden;
+}
+.dos-giro {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+.dos-giro > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.dos-pie {
+  padding: 5px 8px;
+  background: #111;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dos-tc,
+.origen-tc,
+.origen-dur,
+.marcha {
+  font-family: var(--mono);
+}
+.marcha {
+  align-self: center;
+  margin-left: 6px;
+  color: var(--acento2);
+  font-size: 12px;
+}
+
+/* Marcadores: solo la punta recibe el ratón; el resto de la regla sigue moviendo el cabezal. */
+.marcadores {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+}
+.marcador {
+  position: absolute;
+  bottom: 0;
+  margin-left: -5px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  cursor: pointer;
+}
+.marcador-punta {
+  width: 10px;
+  height: 13px;
+  background: var(--lima);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+}
+.marcador-nombre {
+  font-size: 10px;
+  line-height: 13px;
+  padding: 0 4px;
+  border-radius: 2px;
+  color: #10110c;
+  background: var(--lima);
+  white-space: nowrap;
+}
+.marcador input {
+  width: 120px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+/* Monitor de origen */
+.vista-medio {
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+}
+.vista-medio.con-foco {
+  outline-color: var(--acento);
+}
+.vista-medio .vista-medio-marco {
+  --alto-marco: calc(100cqh - 122px);
+}
+.vista-medio-barra b {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.origen-tc {
+  font-weight: 400;
+  color: var(--tenue);
+}
+.origen-linea {
+  flex: 1 1 100%;
+  position: relative;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--panel2);
+  cursor: pointer;
+  overflow: hidden;
+}
+.origen-tramo {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(139, 108, 255, 0.35);
+}
+.origen-marca {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  border: 1px solid var(--acento2);
+}
+.origen-marca.entra {
+  border-right: 0;
+}
+.origen-marca.sale {
+  border-left: 0;
+  margin-left: -5px;
+}
+.origen-cabezal {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--cabezal);
+}
+.origen-dur {
+  color: var(--tenue);
+}
+.origen-arrastre {
+  margin-left: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--linea);
+  border-radius: 6px;
+  cursor: grab;
+  user-select: none;
+}
+.vista-medio-barra select {
+  max-width: 130px;
+}
+.origen-onda {
+  width: 90%;
+  height: 40%;
+}

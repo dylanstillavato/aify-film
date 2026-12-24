@@ -1,7 +1,7 @@
 // Proceso principal de @Film.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,14 +11,15 @@ import { despremultiplicar } from '../shared/imagen.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
 import { exportar, leerLook, pintarCompuesto } from './exportar.mjs';
 import { crearTrozos } from './trozos.mjs';
+import { conArchivo, esElUltimo } from './incluidos.mjs';
 import * as higgsfield from './higgsfield.mjs';
 import * as byteplus from './byteplus.mjs';
 import { deepFilter, limpiarVoz, sonoridad } from './audio.mjs';
 import crypto from 'node:crypto';
 import { FORMATOS, duracionProyecto, normalizarProyecto, rangosDe, tramosArriba } from '../shared/modelo.mjs';
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
-import { textoConCapa } from '../shared/animar-texto.mjs';
-import { detrasAMano, detrasEfectivo, hayDetrasAMano } from '../shared/detras.mjs';
+import { banderasCapas, conVentana, escenaDeTanda, fotosDeTanda, pideSilueta, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
+import { esTitulo } from '../shared/pistas.mjs';
 import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor } from './servidor.mjs';
@@ -193,6 +194,17 @@ function faltaArchivo(ruta) {
 
 async function prepararMedio(id, medio) {
   const avisar = (cambios) => enviar('medio:progreso', { id, ...cambios });
+  if (medio.incluido) {
+    // Color, degradado o textura: su PNG (electron/incluidos.mjs) hace también de miniatura.
+    try {
+      const { ruta } = conArchivo(medio, CACHE, id);
+      siFalta(ruta, () => esElUltimo(id, ruta) && prepararMedio(id, medio));
+      const url = servidor.url(ruta);
+      return avisar({ urlProxy: url, proxyPct: 1, error: undefined, tira: { url, n: 1, intervalo: 1e9, ancho: medio.ancho, alto: medio.alto } });
+    } catch (e) {
+      return avisar({ error: String(e.message || e).slice(0, 400) });
+    }
+  }
   if (medio.vozLimpia && fs.existsSync(medio.vozLimpia)) avisar({ urlVoz: servidor.url(medio.vozLimpia) });
   try {
     if (medio.compuesto) {
@@ -277,21 +289,24 @@ ipcMain.handle('proyecto:abrir', async () => {
 // Exportación por trozos por detrás (ver trozos.mjs). La firma cambia con cada versión del motor
 // de exportación o de la vista previa, y entonces los trozos viejos dejan de valer.
 let trozos = null;
+const banderasDe = new WeakMap();
 function motorTrozos() {
   if (trozos) return trozos;
   const h = crypto.createHash('sha1');
-  for (const f of ['exportar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs', '../shared/animar-texto.mjs']) {
+  for (const f of ['exportar.mjs', 'acelerar.mjs', 'trozos.mjs', 'main.mjs', 'subtitulos.mjs', 'fuentes.mjs', '../shared/modelo.mjs', '../shared/transformar.mjs', '../shared/animar-texto.mjs', '../shared/capas.mjs', '../shared/pistas.mjs', '../shared/detras.mjs']) {
     try {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
   }
+  for (const f of ['incluidos.mjs', 'fondo.mjs', 'pila.mjs', '../shared/pila.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
   try {
     h.update(fs.readdirSync(path.join(AQUI, '..', 'dist', 'assets')).sort().join(','));
   } catch {}
   trozos = crearTrozos({
     dirCache: path.join(app.getPath('userData'), 'trozos'),
     firma: h.digest('hex'),
-    banderas: banderasCapas,
+    // (se piden varias veces seguidas para el mismo montaje: se guardan)
+    banderas: (p) => banderasDe.get(p) ?? banderasDe.set(p, banderasCapas(p)).get(p),
     prepararCapas: (pv, dir, alProgreso, ventana, banderas) => prepararCapas(pv, dir, alProgreso, ventana, banderas),
     alEstado: (e) => enviar('trozos:estado', e),
   });
@@ -333,7 +348,7 @@ ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
   try {
     const e = JSON.parse(json);
     // En las fotos del visor (pruebas) no se adelantan trozos: gastarían disco y CPU.
-    if (e?.proyecto && !exportActual && !process.env.AIFY_FILM_VISOR) motorTrozos().cambio(e.proyecto);
+    if (e?.proyecto && !exportActual && !process.env.AIFY_FILM_VISOR && !process.env.AIFY_FILM_SIN_TROZOS) motorTrozos().cambio(e.proyecto);
   } catch {}
   try {
     if (fs.existsSync(AUTOGUARDADO())) {
@@ -369,17 +384,16 @@ ipcMain.handle('exportar:elegirCarpeta', async () => {
 
 // Subtítulos en bloques / detrás de la persona: se fotografía la misma capa de la vista previa
 // (ventana invisible, fondo transparente) y se pasa a ffmpeg como vídeo con transparencia.
-async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa = null, ventana = null, conTitulos = false) {
+// `foto` = qué se fotografía: { id (de la tanda), pistas (de texto y gráficos, de abajo arriba), cromos
+// (pistas de vídeo cuyas ventanas flotantes pintan aquí su barra), parte, capa, titulos }.
+async function capturarSubtitulos(proyecto, dir, alProgreso, foto, ventana = null) {
+  const { parte = null, capa = null, titulos: conTitulos = false } = foto;
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const fps = proyecto.fps;
   const total = Math.max(duracionProyecto(proyecto), 1 / fps);
-  // Subtítulos y gráficos (todas las pistas de texto menos la del título).
-  // (los gráficos de cualquier pista de texto, también la de títulos)
-  const ids = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel !== 'titulo' && !t.oculta).map((t) => t.id));
-  const titulos = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
-  // Con algún título transformado (Ctrl+T), los títulos también se fotografían (libass no sabe hacerlo).
+  // Subtítulos y gráficos de sus pistas; los títulos, solo si se fotografían. Con algún título transformado (Ctrl+T), los títulos también se fotografían (libass no sabe hacerlo).
   // (y la barra y la sombra de las ventanas flotantes de los clips de vídeo: VentanaFlotante.tsx)
-  const subs = proyecto.clips.filter((c) => (ids.has(c.pista) && (c.texto || c.grafico)) || (titulos.has(c.pista) && (c.grafico || (conTitulos && c.texto))) || conVentana(proyecto, c));
+  const subs = proyecto.clips.filter((c) => (foto.pistas.includes(c.pista) && (c.grafico || (c.texto && (conTitulos || !esTitulo(proyecto, c))))) || (foto.cromos.includes(c.pista) && conVentana(proyecto, c)));
   if (!subs.length) return null;
   // Trozo: solo sus fotogramas (el .mov empieza en el primero del trozo).
   const f0 = ventana ? ventana.fa : 0;
@@ -412,8 +426,8 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
       }
     }
     await win.webContents.executeJavaScript(`window.__urlsMedios = ${JSON.stringify(urls)}`);
-    await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(parte)}, ${JSON.stringify(capa)}, ${conTitulos ? 'true' : 'false'})`);
-    const salida = path.join(dir, `subtitulos${parte === 'negativo' ? '-negativo' : ''}${capa ? `-${capa}` : ''}.mov`);
+    await win.webContents.executeJavaScript(`window.__cargar(${JSON.stringify(JSON.stringify(proyecto))}, ${JSON.stringify(foto)})`);
+    const salida = path.join(dir, `subtitulos${foto.id === 't0' ? '' : `-${foto.id}`}${parte === 'negativo' ? '-negativo' : ''}${capa ? `-${capa}` : ''}.mov`);
     const ff = spawn(FFMPEG, ['-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-s', `${W}x${H}`, '-framerate', String(fps), '-i', '-', '-c:v', 'qtrle', '-pix_fmt', 'argb', salida], { stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
     ff.stderr.on('data', (b) => (err = (err + b).slice(-3000)));
@@ -425,24 +439,31 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
       ultimo = im;
       pintados++;
     });
-    win.webContents.setFrameRate(60);
+    // Lo más alto que admite: la foto llega un par de refrescos después de pintar.
+    win.webContents.setFrameRate(240);
     let serie = 0;
-    // Espera al fotograma que lleva su número de serie en el píxel (0,0) y borra la marca.
-    const pintar = async (t) => {
+    // Espera al fotograma que lleva su número de serie en el píxel (0,0) y borra la marca. 'igual' = la
+    // capa no ha cambiado desde la llamada anterior (src/SoloTextos.tsx): vale la foto que ya hay.
+    const pintar = async (t, conFoto = true) => {
       serie++;
       const k = serie;
-      await win.webContents.executeJavaScript(`window.__pintar(${t}, ${k})`);
+      const como = await win.webContents.executeJavaScript(`window.__pintar(${t}, ${k})`);
+      if (como === 'igual' && !conFoto) return 'igual';
       // Hasta 10 s: el primer fotograma de un trozo (siluetas, fuentes y lienzos por estrenar)
       // tardaba más de 1,6 s en llegar y salía vacío (sin los subtítulos de detrás de la cabeza).
       const hasta = Date.now() + 10000;
+      let visto = -1;
       for (let i = 0; Date.now() < hasta || i < 400; i++) {
-        win.webContents.invalidate();
+        if (i % 4 === 0) win.webContents.invalidate();
         await new Promise((r) => setTimeout(r, 4));
         const im = ultimo;
-        if (!im) continue;
-        const b = im.toBitmap();
+        if (!im || visto === pintados) continue;
+        visto = pintados;
+        // La marca se mira en un recorte de un píxel: copiar entero cada pintado (8 MB) costaba más que la foto.
+        const marca = im.crop({ x: 0, y: 0, width: 1, height: 1 }).toBitmap();
         // BGRA
-        if (b[2] === k % 256 && b[1] === Math.floor(k / 256) % 256 && b[0] === 7) {
+        if (marca[2] === k % 256 && marca[1] === Math.floor(k / 256) % 256 && marca[0] === 7) {
+          const b = im.toBitmap();
           const ancho = im.getSize().width;
           for (const y of [0, 1, 2]) for (const x of [0, 1, 2]) b.fill(0, (y * ancho + x) * 4, (y * ancho + x) * 4 + 4);
           return { b, size: im.getSize() };
@@ -453,8 +474,14 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
     await pintar(0);
     await pintar(0);
     const vacio = Buffer.alloc(W * H * 4);
-    const escribir = (b) => new Promise((res) => (ff.stdin.write(b) ? res() : ff.stdin.once('drain', res)));
+    // Mientras ffmpeg guarda un fotograma se va pintando el siguiente (como mucho cuatro esperando).
+    const escribir = (b) => {
+      if (ff.stdin.write(b) || ff.stdin.writableLength < 4 * b.length) return null;
+      return new Promise((res) => ff.stdin.once('drain', res));
+    };
     const n = f1 - f0;
+    let foto_ = null; // la última foto escrita
+    let fotos = 0;
     for (let f = f0; f < f1; f++) {
       const t = f / fps;
       const activo = subs.some((c) => t >= c.start && t < c.start + c.dur);
@@ -463,48 +490,40 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, parte = null, capa 
         continue;
       }
       const t1 = Date.now();
-      const r = await pintar(t);
+      const r = await pintar(t, !foto_);
+      if (r === 'igual') {
+        await escribir(foto_);
+        continue;
+      }
+      fotos++;
       if (process.env.AIFY_FILM_LOG && (f === f0 || !r || Date.now() - t1 > 2000)) console.log(`[capas] fotograma ${f}: ${r ? 'ok' : 'sin pintar'} en ${Date.now() - t1} ms`);
       if (!r) {
+        foto_ = null;
         await escribir(vacio);
         continue;
       }
       let bmp = r.b;
       if (r.size.width !== W || r.size.height !== H) bmp = nativeImage.createFromBitmap(bmp, r.size).resize({ width: W, height: H, quality: 'best' }).toBitmap();
       if (bmp.length === vacio.length) despremultiplicar(bmp);
-      await escribir(bmp.length === vacio.length ? bmp : vacio);
+      foto_ = bmp.length === vacio.length ? bmp : null;
+      await escribir(foto_ ?? vacio);
       if (f % 15 === 0) alProgreso?.((f - f0) / n);
     }
     ff.stdin.end();
     await cerrado;
-    if (process.env.AIFY_FILM_LOG) console.log(`[capas] ${path.basename(salida)}: ${n} fotogramas en ${((Date.now() - tCaptura) / 1000).toFixed(1)} s`);
+    if (process.env.AIFY_FILM_LOG) console.log(`[capas] ${path.basename(salida)}: ${n} fotogramas (${fotos} fotos) en ${((Date.now() - tCaptura) / 1000).toFixed(1)} s`);
     return salida;
   } finally {
     win.destroy();
   }
 }
 
-/** Clip de vídeo o imagen con ventana flotante en una pista que se ve (su barra va en la capa fotografiada). */
-function conVentana(proyecto, c) {
-  if (!c.ventana || !proyecto.medios[c.medio]) return false;
-  const pista = proyecto.pistas.find((t) => t.id === c.pista);
-  return !!pista && pista.tipo === 'video' && !pista.oculta;
-}
-
-/** Siluetas de la persona para los tramos con subtítulos (texto detrás del cuerpo). */
-/** Efectos de Gráficos que van (en parte) detrás de la persona. */
-const efectoPersona = (c) => c.grafico && ['muro', 'orbita', 'cabeza'].includes(c.grafico.tipo);
-
-async function siluetasExport(proyecto) {
-  const pista = proyecto.pistas.find((t) => t.tipo === 'texto' && t.papel === 'subtitulo' && !t.oculta);
-  // Como en la vista previa: solo los bloques con alguna parte detrás de la persona.
-  const detras = (c) => !!(c.estilo ?? proyecto.estilos.subtitulo).detras && c.texto && c.diseno && c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
-  const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
-  const subs = proyecto.clips.filter((c) => c.detras !== false && ((pista && c.pista === pista.id && detras(c)) || (efectoPersona(c) && !ocultas.has(c.pista)) || detrasAMano(proyecto, c)));
-  const tramos = tramosArriba(proyecto, rangosDe(subs));
+/** Siluetas de la persona en los tramos de `clips`: las del vídeo que se ve arriba en `p`. */
+async function siluetasDe(p, clips) {
+  const tramos = tramosArriba(p, rangosDe(clips));
   const siluetas = {};
   for (const tr of tramos) {
-    const m = proyecto.medios[tr.clip.medio];
+    const m = p.medios[tr.clip.medio];
     const k = `${m.clave}-r${(((tr.clip.rot ?? 0) % 360) + 360) % 360}`;
     if (!(k in siluetas)) siluetas[k] = await siluetaPersona(m, tr.clip.rot ?? 0).catch(() => null);
   }
@@ -514,76 +533,43 @@ async function siluetasExport(proyecto) {
 /**
  * Capas fotografiadas de la vista previa (subtítulos, gráficos, negativo, persona y flash) para
  * exportar. Con `ventana`, solo los fotogramas de ese trozo. null si no hace falta ninguna.
+ * Devuelve { pila, tandas }: el orden de las capas (shared/capas.mjs) y, por cada tanda de textos y
+ * gráficos, sus capturas y las siluetas de su escena (los vídeos que tiene debajo).
  */
-/**
- * Qué capas lleva la exportación. Se decide con el proyecto entero (también en cada trozo: si no,
- * un trozo sin gráficos sacaría los subtítulos por libass y se verían distintos).
- */
-function banderasCapas(proyecto) {
-  const sub = proyecto.estilos?.subtitulo || {};
-  // Zoom de golpe, temblor y latido no pintan nada en la capa fotografiada (los hace ffmpeg).
-  const pinta = (c) => c.grafico && !['zoomgolpe', 'temblor', 'latido'].includes(c.grafico.tipo);
-  const hayGraficos = proyecto.clips.some(pinta) || proyecto.clips.some((c) => conVentana(proyecto, c));
-  // Plantillas por tramo: detrás de la persona / negativo si lo pide el proyecto o algún tramo.
-  const subDetras = !!sub.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c)) || hayDetrasAMano(proyecto);
-  const subNegativo = !!sub.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos?.unicolor === 'neg'));
-  // Títulos con transformación libre, escala, keyframes o que siguen la escena: se fotografían con los subtítulos.
-  const pistasTitulo = new Set((proyecto.pistas || []).filter((t) => t.tipo === 'texto' && t.papel === 'titulo' && !t.oculta).map((t) => t.id));
-  // (y los marcados «detrás de la persona»: tienen que ir en la capa de detrás).
-  const titulos = proyecto.clips.some((c) => c.texto && pistasTitulo.has(c.pista) && (textoConCapa(proyecto, c) || c.detras === true));
-  const capas = !!(sub.bloques || subDetras || subNegativo || hayGraficos || titulos || proyecto.clips.some((c) => c.estilo || (c.texto && textoConCapa(proyecto, c))));
-  // Textos marcados «delante de la persona»: otra pasada que va encima de la silueta.
-  // Con algo marcado «detrás» a mano, lo demás (subtítulos de estilo normal…) va delante.
-  const delante = subDetras && (titulos || proyecto.clips.some((c) => c.delante || c.detras === false || pinta(c) || c.diseno?.lineas?.some((l) => l.delante)) || (hayDetrasAMano(proyecto) && proyecto.clips.some((c) => !!c.texto && !detrasEfectivo(proyecto, c))));
-  return { capas, subDetras, subNegativo, delante, titulos };
-}
-
 async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas = banderasCapas(proyecto)) {
-  const { capas, subDetras, subNegativo, delante, titulos = false } = banderas;
-  if (!capas) return null;
-  const persona = subDetras ? await siluetasExport(proyecto) : null;
-  const neg = subNegativo;
-  const pasos = (neg ? 2 : 1) * (delante ? 2 : 1);
+  if (!banderas.capas) return null;
+  const pila = pilaDeCapas(proyecto, { conPersona: banderas.subDetras && banderas.delante });
+  const tandas = tandasDe(pila);
+  const fotos = tandas.map((t) => fotosDeTanda(proyecto, t, banderas, tandas.length === 1));
+  const pasos = Math.max(1, fotos.reduce((x, f) => x + (f.negativo ? 2 : 1) * ((f.base ? 1 : 0) + (f.delante ? 1 : 0)), 0));
+  if (process.env.AIFY_FILM_LOG) console.log(`[capas] ${tandas.length} ${tandas.length === 1 ? 'tanda' : 'tandas'}, ${pasos} pasadas`);
   let hecho = 0;
-  const captura = async (parte, capa) => {
-    const r = await capturarSubtitulos(proyecto, dir, (x) => alProgreso?.((hecho + x) / pasos), parte, capa, ventana, titulos);
+  const captura = async (tanda, cual, parte) => {
+    if (!cual) return null;
+    const r = await capturarSubtitulos(proyecto, dir, (x) => alProgreso?.((hecho + x) / pasos), { ...cual, id: tanda.id, parte, titulos: banderas.titulos }, ventana);
     hecho++;
     return r;
   };
-  const lado = delante ? 'detras' : null;
-  if (process.env.AIFY_FILM_LOG) console.log(`[capas] persona lista, ${pasos} pasadas`);
-  const textosMov = await captura(neg ? 'normal' : null, lado);
-  const negativoMov = neg ? await captura('negativo', lado) : null;
-  const textosDelanteMov = delante ? await captura(neg ? 'normal' : null, 'delante') : null;
-  const negativoDelanteMov = delante && neg ? await captura('negativo', 'delante') : null;
-  // Flash en la persona: su silueta en esos tramos (ffmpeg la pinta en blanco).
-  const ocultas = new Set(proyecto.pistas.filter((t) => t.oculta).map((t) => t.id));
-  const flashes = proyecto.clips.filter((c) => c.grafico?.tipo === 'flashpersona' && !ocultas.has(c.pista));
-  let flash = null;
-  if (flashes.length) {
-    const tramos = tramosArriba(proyecto, rangosDe(flashes));
-    const siluetas = {};
-    for (const tr of tramos) {
-      const m = proyecto.medios[tr.clip.medio];
-      const k = `${m.clave}-r${(((tr.clip.rot ?? 0) % 360) + 360) % 360}`;
-      if (!(k in siluetas)) siluetas[k] = await siluetaPersona(m, tr.clip.rot ?? 0).catch(() => null);
-    }
-    flash = { tramos, siluetas, clips: flashes.map((c) => ({ start: c.start, dur: c.dur })) };
+  const listas = [];
+  for (const [i, tanda] of tandas.entries()) {
+    const f = fotos[i];
+    const escena = escenaDeTanda(proyecto, tanda);
+    const suyos = proyecto.clips.filter((c) => tanda.pistas.includes(c.pista));
+    const persona = f.persona ? await siluetasDe(escena, proyecto.clips.filter((c) => pideSilueta(proyecto, tanda, c))) : null;
+    const normal = f.negativo ? 'normal' : null;
+    const textosMov = await captura(tanda, f.base, normal);
+    const negativoMov = f.negativo ? await captura(tanda, f.base, 'negativo') : null;
+    const textosDelanteMov = await captura(tanda, f.delante, normal);
+    const negativoDelanteMov = f.negativo ? await captura(tanda, f.delante, 'negativo') : null;
+    // Flash en la persona: su silueta en esos tramos (ffmpeg la pinta en blanco).
+    const flashes = suyos.filter((c) => c.grafico?.tipo === 'flashpersona');
+    const flash = flashes.length ? { ...(await siluetasDe(escena, flashes)), clips: flashes.map((c) => ({ start: c.start, dur: c.dur })) } : null;
+    // Silueta en negro y parpadeo: la silueta de quien sale en esos tramos (ffmpeg la pinta).
+    const efSil = suyos.filter((c) => EFECTOS_SILUETA.includes(c.grafico?.tipo));
+    const silueta = efSil.length ? { ...(await siluetasDe(escena, efSil)), efectos: efSil.map((c) => ({ start: c.start, dur: c.dur, grafico: c.grafico })) } : null;
+    listas.push({ fotografiada: true, textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash, silueta, titulos: banderas.titulos });
   }
-  // Silueta en negro y parpadeo: la silueta de quien sale en esos tramos (ffmpeg la pinta).
-  const efSil = proyecto.clips.filter((c) => EFECTOS_SILUETA.includes(c.grafico?.tipo) && !ocultas.has(c.pista));
-  let silueta = null;
-  if (efSil.length) {
-    const tramos = tramosArriba(proyecto, rangosDe(efSil));
-    const siluetas = {};
-    for (const tr of tramos) {
-      const m = proyecto.medios[tr.clip.medio];
-      const k = `${m.clave}-r${(((tr.clip.rot ?? 0) % 360) + 360) % 360}`;
-      if (!(k in siluetas)) siluetas[k] = await siluetaPersona(m, tr.clip.rot ?? 0).catch(() => null);
-    }
-    silueta = { tramos, siluetas, efectos: efSil.map((c) => ({ start: c.start, dur: c.dur, grafico: c.grafico })) };
-  }
-  return { textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash, silueta, titulos };
+  return { pila, tandas: listas };
 }
 
 ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
@@ -619,7 +605,20 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
         actual = exportar(proyecto, { salida, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: (0.25 + pct * 0.75) * parteFinal, paso: 'Exportando' }) });
         await actual.promesa;
       }
-      if (salidaLimpia && !cancelado) {
+      // La copia limpia: en los largos, por trozos (los que no llevan textos ya están hechos); si no, en una pasada.
+      let limpiaHecha = false;
+      if (salidaLimpia && !cancelado && op.rapido) {
+        actual = motorTrozos().exportarLimpia(proyecto, { salida: salidaLimpia, rapido: true, onProgreso: (pct) => enviar('exportar:progreso', { pct: parteFinal + pct * (1 - parteFinal), paso: 'Copia limpia' }) });
+        try {
+          const r = await actual.promesa;
+          console.log(`[trozos] copia limpia con ${r.reutilizados} de ${r.total} trozos del final`);
+          limpiaHecha = true;
+        } catch (e) {
+          if (cancelado || String(e.message).includes('cancelada')) throw e;
+          console.error('[trozos] copia limpia en una pasada:', e.message.slice(0, 600));
+        }
+      }
+      if (salidaLimpia && !limpiaHecha && !cancelado) {
         actual = exportar(proyecto, { salida: null, salidaLimpia, onProgreso: (pct) => enviar('exportar:progreso', { pct: parteFinal + pct * (1 - parteFinal), paso: 'Copia limpia' }) });
         await actual.promesa;
       }
@@ -1099,7 +1098,7 @@ ipcMain.handle('medios:fotogramaLook', async (_e, medio, t, look) => {
   return r ? servidor.url(r) : null;
 });
 ipcMain.handle('medios:fotograma', async (_e, medio, t) => {
-  const r = await fotograma(medio, t).catch(() => null);
+  const r = await fotograma(conArchivo(medio, CACHE), t).catch(() => null);
   return r ? servidor.url(r) : null;
 });
 ipcMain.handle('medios:caras', async (_e, lista) => {
@@ -1232,11 +1231,48 @@ async function exportarSinVentana(rutaTrabajo) {
   const a = tr.desde ?? 0;
   const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);
   const { ventanas, proyectoVentana } = await import('./trozos.mjs');
-  const vs = ventanas(proyecto).filter((v) => v.b > a + 1e-6 && v.a < b - 1e-6);
+  const vs = ventanas(proyecto).filter((v) => v.b > a + 1e-6 && v.a < b - 1e-6).map((v) => (tr.exacto && v.b > b + 1e-6 ? { ...v, fb: Math.round(b * fps), b } : v));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-sin-ventana-'));
   const t0 = Date.now();
   const { exportarTrozo, exportarAudio, unirTrozos } = await import('./exportar.mjs');
   try {
+    // `comoApp`: el motor de trozos de la app tal cual (varios a la vez, audio y unión), con su caché aparte;
+    // con `salidaLimpia`, también la copia limpia.
+    if (tr.comoApp) {
+      const rapido = tr.rapido ?? proyecto.formato === '16:9';
+      const motor = crearTrozos({ dirCache: path.join(dir, 'cache'), firma: 'prueba', banderas: banderasCapas, prepararCapas });
+      try {
+        await motor.exportar(proyecto, { salida: tr.salida, rapido }).promesa;
+        console.log(`[sin ventana] ${tr.salida} (${duracionProyecto(proyecto).toFixed(2)} s) en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+        if (tr.salidaLimpia) {
+          const l = await motor.exportarLimpia(proyecto, { salida: tr.salidaLimpia, rapido }).promesa;
+          console.log(`[sin ventana] copia limpia con ${l.reutilizados} de ${l.total} trozos del final (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+        }
+      } finally {
+        motor.apagar();
+      }
+      return;
+    }
+    // Solo unos fotogramas sueltos (`tiempos: [s…]`, a `carpeta`/e<segundo>.png): para comparar la
+    // exportación con el visor sin exportar los trozos enteros (con `conservar`, deja las capas en TMPDIR).
+    if (tr.tiempos) {
+      fs.mkdirSync(tr.carpeta, { recursive: true });
+      for (const t of tr.tiempos) {
+        const f = Math.round(t * fps);
+        const v = { fa: f, fb: f + 1, a: f / fps, b: (f + 1) / fps };
+        const sub = path.join(dir, `f${f}`);
+        fs.mkdirSync(sub);
+        const pv = proyectoVentana(proyecto, v);
+        const extras = await prepararCapas(pv, sub, null, v);
+        const mp4 = path.join(sub, 'f.mp4');
+        await exportarTrozo(pv, { ventana: v, salida: mp4, extras, dirTmp: sub }).promesa;
+        const png = path.join(tr.carpeta, `e${t.toFixed(2).padStart(7, '0')}.png`);
+        execFileSync(FFMPEG, ['-hide_banner', '-v', 'error', '-y', '-i', mp4, '-frames:v', '1', png]);
+        if (!tr.conservar) fs.rmSync(sub, { recursive: true, force: true });
+        console.log(`[sin ventana] fotograma ${t.toFixed(2)} s (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      }
+      return;
+    }
     const trozos = [];
     for (const v of vs) {
       const sub = path.join(dir, `t${v.fa}`);
@@ -1253,7 +1289,13 @@ async function exportarSinVentana(rutaTrabajo) {
     // Solo los clips que suenan en el tramo (un montaje largo tiene cientos de entradas).
     const enTramo = { ...proyecto, clips: proyecto.clips.filter((c) => c.start < B + 1 && c.start + c.dur > A - 1) };
     const audio = path.join(dir, 'audio.m4a');
-    await exportarAudio(enTramo, { salida: audio, dirTmp: dir });
+    // Tramos sueltos de un export largo: el sonido se mezcla entero aparte.
+    if (process.env.AIFY_FILM_APRISA === '1')
+      await new Promise((res, rej) => {
+        const h = spawn(FFMPEG, ['-hide_banner', '-y', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(B), '-c:a', 'aac', '-b:a', '32k', audio]);
+        h.on('close', (k) => (k === 0 ? res() : rej(new Error('silencio'))));
+      });
+    else await exportarAudio(enTramo, { salida: audio, dirTmp: dir });
     const cortado = path.join(dir, 'audio-tramo.m4a');
     await new Promise((res, rej) => {
       const h = spawn(FFMPEG, ['-hide_banner', '-y', '-v', 'error', '-ss', String(A), '-t', String(B - A), '-i', audio, '-c', 'copy', cortado]);

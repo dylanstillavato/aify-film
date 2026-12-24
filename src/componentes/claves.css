@@ -37,3 +37,5 @@
 .marca-fundido.negro .marca-fundido-icono { background: linear-gradient(90deg, #ffffff 0%, #000 50%, #ffffff 100%); }
 .marca-fundido-quitar { display: none; position: absolute; inset: 0; padding: 0; border: none; border-radius: 2px; background: #c0392b; color: #fff; font-size: 12px; line-height: 16px; cursor: pointer; }
 .marca-fundido:hover .marca-fundido-quitar { display: block; }
+
+.rombo-clave.elegida { background: #fff; outline: 2px solid #ff4fd8; }

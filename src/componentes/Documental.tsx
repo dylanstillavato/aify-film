@@ -353,7 +353,9 @@ function maquina({ g, local, dur, L }: Ctx) {
   const [fk, trK] = letraDe(g, 'k');
   const txt = g.datos.texto || '';
   const letras = [...txt];
-  const n = Math.min(letras.length, Math.trunc(local / N(g, 'intervalo')) + 1);
+  // `tiempos` (0.4|0.52|…): cada letra en su segundo, para que vaya con el sonido de las teclas.
+  const ts = String(g.datos.tiempos || '').split('|').filter(Boolean).map(Number);
+  const n = ts.length ? letras.filter((_, i) => local >= (ts[i] ?? ts[ts.length - 1])).length : Math.min(letras.length, Math.trunc(local / N(g, 'intervalo')) + 1);
   const sale = dur - N(g, 'sale');
   const sal = local > sale ? 1 - E((local - sale) / N(g, 'tSale')) : 1;
   const op = N(g, 'opacidad');
@@ -362,10 +364,26 @@ function maquina({ g, local, dur, L }: Ctx) {
   const x = (W - anchoTexto(txt, f, tr)) / 2;
   const escrito = letras.slice(0, n).join('');
   escribe(L, x, N(g, 'y0'), escrito, f, tr, a);
+  // Punto a la izquierda, como el aviso de la terminal. `pips` (0|0.17): se enciende con cada pitido.
+  if (A(g, 'punto') === 'si') {
+    const pips = String(g.datos.pips || '').split('|').filter(Boolean).map(Number);
+    const ultimo = pips.length ? pips[pips.length - 1] : 0;
+    const vivo = !pips.length || local >= ultimo ? local >= ultimo : pips.some((t) => local >= t && local < t + 0.1);
+    const r = f.px * 0.3;
+    const golpe = pips.reduce((m, t) => (local >= t && local < t + 0.24 ? Math.max(m, 1 - (local - t) / 0.24) : m), 0);
+    if (vivo) {
+      const px = x - f.px * 0.95;
+      const py = N(g, 'y0') + ascenso(f) - f.px * 0.35;
+      L.g.fillStyle = colorConAlfa(A(g, 'puntoColor'), Math.trunc(255 * sal));
+      L.g.beginPath();
+      L.g.arc(px * L.s, py * L.s, r * (1 + 0.3 * golpe) * L.s, 0, Math.PI * 2);
+      L.g.fill();
+    }
+  }
   // Cursor detrás de la última letra (Inspector › Cursor): parpadea cada tantos segundos y, si
   // no sigue al acabar, se va con la última letra.
   const periodo = N(g, 'cursorParpadeo');
-  const escribiendo = n < letras.length || local < letras.length * N(g, 'intervalo');
+  const escribiendo = n < letras.length || (!ts.length && local < letras.length * N(g, 'intervalo'));
   if (A(g, 'cursor') === 'si' && (escribiendo || A(g, 'cursorSigue') !== 'no') && (!periodo || escribiendo || Math.floor(local / periodo) % 2 === 0)) {
     const xc = x + (escrito ? anchoTexto(escrito, f, tr) + tr : 0) + f.px * 0.04;
     const base = N(g, 'y0') + ascenso(f);

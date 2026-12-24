@@ -1,8 +1,12 @@
 // Arrastrar en el visor: mueve el texto, la imagen o el vídeo que tengas debajo del ratón
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
+import { esAjuste } from '../../shared/pila.mjs';
+import { alCentro, quitarGuias } from '../guias';
+import { arrastrarPalabras } from './CajaPalabra';
+import { centroVisible, ocupaPunto } from './CajaTransformar';
 import { useEffect, useRef } from 'react';
 import { encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave } from '../../shared/modelo.mjs';
-import { encuadreTexto, escalaDeCapa, matrizEscena } from '../../shared/animar-texto.mjs';
+import { matrizEscena } from '../../shared/animar-texto.mjs';
 import { ajustar, almacen, palabrasSel, cambiarSinPaso, marcarPaso, reloj } from '../estado';
 import type { Clip } from '../tipos';
 
@@ -16,7 +20,7 @@ const escalaEscena = (c: Clip, t: number) => {
 /** Clip visual (vídeo o imagen) que se ve arriba del todo en t. */
 function visualArriba(t: number, preferidos: string[]) {
   const p = almacen.get().proyecto;
-  const activos = p.clips.filter((c) => t >= c.start && t < fin(c) && ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) && !p.pistas.find((x) => x.id === c.pista)?.oculta);
+  const activos = p.clips.filter((c) => t >= c.start && t < fin(c) && ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) && !esAjuste(p.medios[c.medio]) && !p.pistas.find((x) => x.id === c.pista)?.oculta);
   const sel = activos.find((c) => preferidos.includes(c.id));
   if (sel) return sel;
   for (const pista of p.pistas) {
@@ -26,16 +30,36 @@ function visualArriba(t: number, preferidos: string[]) {
   return null;
 }
 
+/**
+ * ¿Tapa a este texto, en ese punto de la pantalla, algún vídeo o imagen de una pista de más arriba?
+ * (El texto seleccionado se puede arrastrar igual, aunque esté tapado).
+ */
+function tapado(id: string, x: number, y: number) {
+  const { proyecto: p, seleccion } = almacen.get();
+  const c0 = p.clips.find((c) => c.id === id);
+  const base = document.querySelector('.lienzo')?.getBoundingClientRect();
+  if (!c0 || !base?.width || seleccion.includes(id)) return false;
+  const t = reloj.get().t;
+  const { w, h } = FORMATOS[p.formato];
+  const punto: [number, number] = [((x - base.left) / base.width) * w, ((y - base.top) / base.height) * h];
+  const encima = new Set(p.pistas.slice(0, p.pistas.findIndex((q) => q.id === c0.pista)).filter((q) => q.tipo === 'video' && !q.oculta).map((q) => q.id));
+  return p.clips.some((c) => encima.has(c.pista) && t >= c.start && t < fin(c) && ocupaPunto(p, c, t, punto));
+}
+
 /** Palabra de un bloque bajo el punto: { clip, i }. */
 function palabraEn(x: number, y: number) {
+  let mejor: { clip: string; i: number; lejos: number } | null = null;
   for (const el of [...document.querySelectorAll<HTMLElement>('.lienzo [data-clip] [data-palabra]')].reverse()) {
     const b = el.getBoundingClientRect();
     if (b.width && x >= b.left - 4 && x <= b.right + 4 && y >= b.top - 4 && y <= b.bottom + 4) {
       const clip = el.closest<HTMLElement>('[data-clip]')!.dataset.clip!;
-      return { clip, i: Number(el.dataset.palabra) };
+      if (mejor ? mejor.clip !== clip : tapado(clip, x, y)) continue;
+      // El recuadro de una palabra girada pisa a las de al lado: la que tenga el centro más cerca.
+      const lejos = Math.max(Math.abs(x - (b.left + b.right) / 2) / b.width, Math.abs(y - (b.top + b.bottom) / 2) / b.height);
+      if (!mejor || lejos < mejor.lejos - 1e-6) mejor = { clip, i: Number(el.dataset.palabra), lejos };
     }
   }
-  return null;
+  return mejor;
 }
 
 /** Texto (data-clip) cuyo contenido está bajo el punto. */
@@ -46,7 +70,7 @@ function textoEn(x: number, y: number) {
     r.selectNodeContents(el);
     const b = r.getBoundingClientRect();
     const m = 8;
-    if (b.width && x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m) return el.dataset.clip!;
+    if (b.width && x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m && !tapado(el.dataset.clip!, x, y)) return el.dataset.clip!;
   }
   return null;
 }
@@ -62,6 +86,8 @@ function ResaltePalabras({ caja }: { caja: React.RefObject<HTMLDivElement | null
       const el = capa.current;
       const base = caja.current?.getBoundingClientRect();
       if (!el || !base) return;
+      // Con la caja de las palabras puesta, ella ya las señala (y girada si lo están).
+      if (document.querySelector('.caja-palabras svg')) return void (el.innerHTML && (el.innerHTML = ''));
       const { clip, idx } = palabrasSel.get();
       const cajas = idx
         .map((i) => document.querySelector<HTMLElement>(`.lienzo [data-clip="${clip}"] [data-palabra="${i}"]`))
@@ -118,33 +144,7 @@ export function MoverEnVisor() {
             return;
           }
           if (enSel) {
-            const c0 = e.proyecto.clips.find((c) => c.id === pal.clip) as Clip;
-            const r = caja.current!.getBoundingClientRect();
-            const orig = Object.fromEntries(sel.idx.map((i) => [i, c0.desplazaPalabras?.[i] ?? { x: 0, y: 0 }]));
-            let movido = false;
-            // Las palabras van dentro de la capa del clip: su escala (y la de la escena) también cuenta.
-            const k = escalaEscena(c0, t) * (escalaDeCapa(e.proyecto, c0, encuadreTexto(c0, t - c0.start)) || 1);
-            try {
-              (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
-            } catch {}
-            const mover = (m: PointerEvent) => {
-              const dx = (m.clientX - ev.clientX) / r.width / k;
-              const dy = (m.clientY - ev.clientY) / r.height / k;
-              if (!movido && Math.hypot(dx * r.width, dy * r.height) < 3) return;
-              if (!movido) marcarPaso();
-              movido = true;
-              const nuevos = Object.fromEntries(Object.entries(orig).map(([i, o]) => [i, { x: o.x + dx, y: o.y + dy }]));
-              cambiarSinPaso((p) => ({
-                ...p,
-                clips: p.clips.map((c) => (c.id === pal.clip ? { ...c, desplazaPalabras: { ...c.desplazaPalabras, ...nuevos } } : c)),
-              }));
-            };
-            const soltar = () => {
-              window.removeEventListener('pointermove', mover);
-              window.removeEventListener('pointerup', soltar);
-            };
-            window.addEventListener('pointermove', mover);
-            window.addEventListener('pointerup', soltar);
+            arrastrarPalabras(ev, e.proyecto.clips.find((c) => c.id === pal.clip) as Clip, sel.idx);
             return;
           }
           // Palabra sin seleccionar: un clic la selecciona; si arrastras, se mueve el bloque.
@@ -168,6 +168,7 @@ export function MoverEnVisor() {
         const x0 = ahora.x ?? 0;
         const y0 = ahora.y ?? 0;
         const k = escalaEscena(c0, t);
+        const medio = centroVisible(e.proyecto, c0, t) ?? [(0.5 + x0) * w, (0.5 + y0) * h];
         let movido = false;
         try {
             (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
@@ -180,11 +181,10 @@ export function MoverEnVisor() {
           movido = true;
           let x = x0 + dx;
           let y = y0 + dy;
-          // Imán al centro (a 12 px), salvo con ⌥.
-          if (!m.altKey) {
-            if (Math.abs(x) * r.width < 12) x = 0;
-            if (Math.abs(y) * r.height < 12) y = 0;
-          }
+          // Imán al centro (a 12 px), salvo con ⌥: el de la parte que se ve, no el del bruto.
+          const [ix, iy] = alCentro([medio[0] + dx * w, medio[1] + dy * h], w, h, r.width / w, m.altKey);
+          x += ix / w;
+          y += iy / h;
           const sx = Math.round(x * w) / w;
           const sy = Math.round(y * h) / h;
           cambiarSinPaso((p) => ({
@@ -198,6 +198,7 @@ export function MoverEnVisor() {
           }));
         };
         const soltar = () => {
+          quitarGuias();
           window.removeEventListener('pointermove', mover);
           window.removeEventListener('pointerup', soltar);
         };

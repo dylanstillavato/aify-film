@@ -1,0 +1,40 @@
+/* Medios › Incluidos: colores, degradados y texturas hechos por código. */
+.incluidos {
+  border-top: 1px solid var(--linea);
+  margin-top: 6px;
+  padding: 8px 5px 4px;
+}
+.incluidos summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.incluidos-rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 6px;
+  margin: 4px 0 10px;
+}
+.incluido {
+  cursor: grab;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--tenue);
+  min-width: 0;
+}
+.incluido div {
+  height: 40px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+  margin-bottom: 3px;
+}
+.incluido:hover div {
+  box-shadow: inset 0 0 0 1.5px var(--acento);
+}
+.incluido span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

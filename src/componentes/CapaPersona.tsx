@@ -1,15 +1,18 @@
 // La persona por delante de los subtítulos: se dibuja encima del texto el vídeo que se ve,
 // recortado con su silueta (Vision de macOS, en caché por medio y giro). No reconoce a nadie.
-import { detrasAMano } from '../../shared/detras.mjs';
-import { efectoPersona, intensidadFlash } from './Efectos';
+import { escenaDeTanda, pideSilueta } from '../../shared/capas.mjs';
+import type { Tanda } from '../../shared/capas.mjs';
+import { intensidadFlash } from './Efectos';
 import { useEffect, useRef } from 'react';
 import { fin, encuadreEn, colorNeutro, FORMATOS } from '../../shared/modelo.mjs';
 import { movido } from '../movimientoVisor';
 import { EFECTOS_SILUETA, estiloSilueta, mascaraSiluetaPorDefecto, siluetaClipEn, umbralBordeSilueta } from '../../shared/documental.mjs';
 import { almacen, reloj } from '../estado';
 import { fuenteVisible } from '../lutVivo';
+import { conOpacidad, esAjuste, hayFusion, hayPila, pilaEn } from '../../shared/pila.mjs';
+import { FiltroPila, fusionVista, opacidadVista, opacoVista } from '../pilaVisor';
 import type { Clip, Proyecto } from '../tipos';
-import { aplicar, encadenar, escalado, hayRecorte, IDENTIDAD, invertir, matrizGiro, matrizLibre, parametrosMedio, rectVisible, traslacion } from '../../shared/transformar.mjs';
+import { aplicar, encadenar, escalado, hayRecorte, IDENTIDAD, invertir, matrizGiro, matrizLibre, parametrosMedio, radioEnLienzo, rectVisible, traslacion } from '../../shared/transformar.mjs';
 
 export type Silueta = { data: Uint8Array; w: number; h: number; fps: number; n: number };
 const siluetas = new Map<string, Silueta | 'cargando' | 'no'>();
@@ -30,6 +33,8 @@ export function alLlegarSilueta(f: () => void) {
 
 // Para las pruebas sin ventana: siluetas que aún no han llegado.
 if (typeof window !== 'undefined') (window as any).__siluetasPendientes = () => pendientes.size;
+
+export const haySiluetasPendientes = () => pendientes.size > 0;
 
 export async function esperarSiluetas() {
   while (pendientes.size) await Promise.all([...pendientes]);
@@ -97,7 +102,7 @@ function mascara(s: Silueta, i: number, hueco = 0) {
  * colocación que el visor (cubrir, giro, espejo, escala, posición, giro libre y estirado). La
  * perspectiva no se puede dibujar en un canvas 2D: aquí se ignora. Con recorte, recorta.
  */
-function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip & { _mov?: { M: number[]; W: number } }, vw: number, vh: number) {
+function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip & { _mov?: { M: number[]; W: number }; _ref?: Clip }, vw: number, vh: number) {
   if (c._mov) {
     // Entrada, salida o zoom de la escena del clip (px del proyecto → px de este lienzo).
     const k = W / c._mov.W;
@@ -112,7 +117,9 @@ function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip & { 
   const dh = lado ? p.bw : p.bh;
   const A = encadenar(matrizLibre({ ...p, hom: IDENTIDAD }), matrizGiro(c), escalado(1 / dw, 1 / dh), traslacion(dw / 2, dh / 2));
   g.transform(A[0], A[3], A[1], A[4], A[2], A[5]);
-  if (hayRecorte(c)) {
+  // Esquinas redondeadas, como cssMedio: el radio va con la escala del primer fotograma del clip.
+  const radio = radioEnLienzo(c, W, H);
+  if (hayRecorte(c) || radio > 0) {
     const Gi = invertir(matrizGiro(c))!;
     const { u0, u1, v0, v1 } = rectVisible(c);
     const a = aplicar(Gi, u0, v0);
@@ -120,7 +127,13 @@ function colocar(g: CanvasRenderingContext2D, W: number, H: number, c: Clip & { 
     const x0 = Math.min(a[0], b[0]);
     const y0 = Math.min(a[1], b[1]);
     g.beginPath();
-    g.rect(-dw / 2 + x0 * dw, -dh / 2 + y0 * dh, Math.abs(b[0] - a[0]) * dw, Math.abs(b[1] - a[1]) * dh);
+    const [ancho, alto] = [Math.abs(b[0] - a[0]) * dw, Math.abs(b[1] - a[1]) * dh];
+    if (radio > 0) {
+      const e = c._ref ?? c;
+      const sx = Math.abs((e.escala ?? 1) * (e.escalaX ?? 1)) || 1;
+      const sy = Math.abs((e.escala ?? 1) * (e.escalaY ?? 1)) || 1;
+      g.roundRect(-dw / 2 + x0 * dw, -dh / 2 + y0 * dh, ancho, alto, { x: Math.min(ancho / 2, radio / (lado ? sy : sx)), y: Math.min(alto / 2, radio / (lado ? sx : sy)) });
+    } else g.rect(-dw / 2 + x0 * dw, -dh / 2 + y0 * dh, ancho, alto);
     g.clip();
   }
   return { dw, dh };
@@ -164,12 +177,6 @@ export function pintarPersona(g: CanvasRenderingContext2D, W: number, H: number,
   g.globalCompositeOperation = 'source-over';
 }
 
-/** ¿Este subtítulo tiene alguna parte detrás de la persona? (Lo mismo decide la exportación.) */
-export function detrasDeLaPersona(p: { estilos: { subtitulo: { detras?: boolean } } }, c: { texto?: string; delante?: boolean; estilo?: { detras?: boolean }; diseno?: { lineas: { delante?: boolean }[] } }) {
-  if (!(c.estilo ?? p.estilos.subtitulo).detras || !c.texto || !c.diseno) return false;
-  return c.diseno.lineas.some((l) => !(l.delante ?? c.delante));
-}
-
 /**
  * El trato de la pista (B/N, matriz, cromático y viñeta), que el motor pone en la envoltura del
  * vídeo: la capa de la persona va por encima y tiene que salir igual (en la exportación la persona
@@ -197,8 +204,128 @@ function pintarVineta(g: CanvasRenderingContext2D, W: number, H: number, paradas
   g.restore();
 }
 
-/** En el visor: la persona del clip de arriba, por delante de los subtítulos. */
-export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>> }) {
+/** Lo que hay encima del vídeo de la persona: una foto (o un incluido) o una capa de ajuste. */
+interface Encima {
+  c: Clip & { _mov?: { M: number[]; W: number }; _ref?: Clip };
+  op: number;
+  modo: string; // globalCompositeOperation
+  pila: FiltroPila | null;
+  foto: { el: CanvasImageSource; m: Proyecto['medios'][string]; filtro: string; src: string } | null; // null = capa de ajuste
+}
+const deCanvas = (css: string) => (css === 'plus-lighter' ? 'lighter' : css || 'source-over');
+const filtrosPersona = new Map<string, FiltroPila>();
+/** El filtro de los efectos de un clip para pintarlo en estos lienzos (px propios: no vale el del visor). */
+function filtroDe(c: Clip) {
+  if (!hayPila(c)) return null;
+  if (!filtrosPersona.has(c.id)) filtrosPersona.set(c.id, new FiltroPila(`persona-${c.id}`));
+  return filtrosPersona.get(c.id)!;
+}
+
+/** Las fotos, los incluidos y las capas de ajuste que se ven en `t` en las pistas de encima del clip `c`, de abajo arriba. */
+function loDeEncima(p: Proyecto, c: Clip, t: number, capas: Map<string, HTMLDivElement>): Encima[] {
+  const out: Encima[] = [];
+  for (const pista of p.pistas.slice(0, p.pistas.findIndex((q) => q.id === c.pista)).reverse()) {
+    if (pista.tipo !== 'video' || pista.oculta) continue;
+    const x = p.clips.find((q) => q.pista === pista.id && t >= q.start && t < fin(q));
+    const m = x && p.medios[x.medio];
+    if (!x || m?.tipo !== 'imagen') continue;
+    const op = Number(opacidadVista(p, x, t) || 1);
+    if (esAjuste(m)) {
+      if (hayPila(x)) out.push({ c: x, op, modo: 'source-over', pila: filtroDe(x), foto: null });
+      continue;
+    }
+    // La foto o, con un LUT en directo, su lienzo: lo que el motor tiene a la vista.
+    const capa = capas.get(pista.id);
+    const el = [...(capa?.querySelectorAll<HTMLCanvasElement | HTMLImageElement>('canvas.capa-medio, img.capa-medio') ?? [])].find((e) => e.style.opacity === '1' && (e instanceof HTMLCanvasElement ? e.width : e.complete && e.naturalWidth));
+    if (!el) continue;
+    const mov = movimientoDe(p, x, t);
+    out.push({
+      c: { ...encuadreEn(x, t - x.start), ...(mov ? { _mov: mov } : {}), ...(x.radio ? { _ref: encuadreEn(x, 0) } : {}) },
+      op: op * (mov?.op ?? 1),
+      modo: deCanvas(fusionVista(p, pista.id, t)),
+      pila: filtroDe(x),
+      foto: { el, m: m!, filtro: unirFiltros(el.style.filter, tratoDe(capa).filtro), src: el instanceof HTMLImageElement ? el.src : x.look || '' },
+    });
+  }
+  return out;
+}
+/** Pone las fotos sobre lo ya pintado (solo donde lo hay): la persona recortada sale con ellas, como en la exportación. */
+function ponerFotos(g: CanvasRenderingContext2D, W: number, H: number, lista: Encima[]) {
+  for (const { c: x, op, foto } of lista) {
+    if (!foto) continue;
+    g.save();
+    g.filter = foto.filtro;
+    g.globalCompositeOperation = 'source-atop';
+    g.globalAlpha = op;
+    conColocacion(g, W, H, x, foto.m.ancho, foto.m.alto, (dw, dh) => g.drawImage(foto.el, -dw / 2, -dh / 2, dw, dh));
+    g.restore();
+  }
+}
+
+const deTrabajo: CanvasRenderingContext2D[] = [];
+/** Lienzo de trabajo `i`, limpio. */
+function trabajo(i: number, W: number, H: number) {
+  const g = (deTrabajo[i] ??= document.createElement('canvas').getContext('2d')!);
+  if (g.canvas.width !== W || g.canvas.height !== H) {
+    g.canvas.width = W;
+    g.canvas.height = H;
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.filter = 'none';
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+  g.clearRect(0, 0, W, H);
+  return g;
+}
+/**
+ * El montaje de los vídeos con sus efectos, modos de fusión y capas de ajuste (lo que la exportación tiene
+ * debajo de los textos), para recortar de ahí a la persona. `base` pinta el clip de la persona sin su pila.
+ */
+function montajeEntero(p: Proyecto, c: Clip, t: number, W: number, H: number, base: (g: CanvasRenderingContext2D) => void, lista: Encima[]) {
+  const { w, h } = FORMATOS[p.formato];
+  const conPila = (i: number, x: Clip, pila: FiltroPila | null, origen: HTMLCanvasElement, opaco: boolean) => {
+    const f = pila?.poner(p, x, t, W, w, h, opaco);
+    if (!f) return origen;
+    const g = trabajo(i, W, H);
+    g.filter = f;
+    g.drawImage(origen, 0, 0);
+    g.filter = 'none';
+    return g.canvas;
+  };
+  const C = trabajo(0, W, H);
+  C.fillStyle = '#000';
+  C.fillRect(0, 0, W, H);
+  const solo = trabajo(1, W, H);
+  base(solo);
+  C.globalAlpha = Number(opacidadVista(p, c, t) || 1);
+  C.drawImage(conPila(2, c, filtroDe(c), solo.canvas, opacoVista(p, c, p.medios[c.medio])), 0, 0);
+  for (const x of lista) {
+    let capa: HTMLCanvasElement;
+    if (x.foto) {
+      const g = trabajo(1, W, H);
+      g.filter = x.foto.filtro;
+      conColocacion(g, W, H, x.c, x.foto.m.ancho, x.foto.m.alto, (dw, dh) => g.drawImage(x.foto!.el, -dw / 2, -dh / 2, dw, dh));
+      g.filter = 'none';
+      capa = conPila(2, x.c, x.pila, g.canvas, opacoVista(p, x.c, x.foto.m));
+    } else capa = conPila(2, x.c, x.pila, C.canvas, true);
+    if (capa === C.canvas) continue;
+    C.globalAlpha = x.op;
+    C.globalCompositeOperation = x.modo as GlobalCompositeOperation;
+    C.drawImage(capa, 0, 0);
+    C.globalCompositeOperation = 'source-over';
+  }
+  return C.canvas;
+}
+
+/**
+ * En el visor: la persona de la escena de una tanda (el vídeo de arriba de los que tiene debajo), por
+ * delante de lo que va detrás de ella. `z` = nivel de la persona. `conFondo`: su plano entero, repintado con
+ * su mismo fotograma, justo encima de su pista (las fotos y los ajustes de más arriba siguen por encima);
+ * solo en la tanda de abajo.
+ */
+export function CapaPersona({ capas, tanda, z, conFondo }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; tanda: Tanda; z: number; conFondo?: boolean }) {
+  const suya = useRef(tanda);
+  suya.current = tanda;
   const lienzo = useRef<HTMLCanvasElement>(null);
   const fondo = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -212,14 +339,14 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
       if (!cv) return;
       const p = almacen.get().proyecto;
       const t = reloj.get().t;
-      const sub = p.pistas.find((x) => x.tipo === 'texto' && x.papel === 'subtitulo' && !x.oculta);
+      const mia = suya.current;
       // Solo hace falta recortar a la persona si en este momento hay un bloque con alguna parte
       // detrás de ella (las palabras sueltas y lo marcado «delante» no la necesitan).
-      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && x.detras !== false && ((sub && x.pista === sub.id && detrasDeLaPersona(p, x)) || (efectoPersona(x.grafico) && !p.pistas.find((q) => q.id === x.pista)?.oculta) || detrasAMano(p, x)));
-      const c0 = hayTexto ? clipArriba(p, t) : null;
+      const hayTexto = p.clips.some((x) => t >= x.start && t < fin(x) && pideSilueta(p, mia, x));
+      const c0 = hayTexto ? clipArriba(escenaDeTanda(p, mia), t) : null;
       // Con keyframes, el encuadre de este instante.
       const mov = c0 ? movimientoDe(p, c0, t) : null;
-      const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}) } : null;
+      const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}), ...(c0.radio ? { _ref: encuadreEn(c0, 0) } : {}) } : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? fuenteVisible(capas.current.get(c.pista)) : null;
       // Resolución de pantalla, como mucho 1,5x (es la capa que más cuesta pintar).
@@ -231,43 +358,68 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
         cv.height = H;
       }
       const g = cv.getContext('2d')!;
-      const fc = fondo.current!;
-      if (fc.width !== W || fc.height !== H) {
+      const fc = fondo.current;
+      if (fc && (fc.width !== W || fc.height !== H)) {
         fc.width = W;
         fc.height = H;
       }
-      const gf = fc.getContext('2d')!;
+      const gf = fc?.getContext('2d') ?? null;
       if (!c || !s || !v) {
         if (pintado) {
           g.clearRect(0, 0, W, H);
-          gf.clearRect(0, 0, W, H);
+          gf?.clearRect(0, 0, W, H);
         }
         pintado = false;
         ultimo = '';
         return;
       }
+      // La cámara (CamaraVisor) la mueve con la pista de su plano.
+      cv.dataset.camara = c.pista;
+      if (fc) fc.dataset.camara = c.pista;
       // Solo se repinta si hay fotograma nuevo o cambia el clip o su encuadre.
       const tr = tratoDe(capas.current.get(c.pista));
-      const clave = `${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}${mov ? JSON.stringify(mov) : ''}`;
+      const encima = loDeEncima(escenaDeTanda(p, mia), c, t, capas.current);
+      if (fc) fc.style.zIndex = capas.current.get(c.pista)?.style.zIndex ?? '0';
+      // Con efectos, modos de fusión, opacidad o capas de ajuste, la persona sale del montaje de los vídeos.
+      const { fps } = p;
+      const conPila = [c as Clip, ...encima.map((e) => e.c)].some((x) => hayPila(x) || hayFusion(x) || conOpacidad(x));
+      const cuadro = Math.floor(t * fps + 1e-4);
+      const suPila = conPila ? JSON.stringify([c as Clip, ...encima.map((e) => e.c)].map((x) => [pilaEn(x, Math.max(0, cuadro / fps - x.start)), x.pila?.some((e) => e.tipo === 'grano') ? cuadro : 0, opacidadVista(p, x, t)])) : '';
+      const clave = `${suPila}${encima.map((e) => `${e.foto?.src}${e.foto?.filtro}${e.modo}${e.op}${JSON.stringify(e.c)}`).join()}${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}|${c.radio ?? 0}${mov ? JSON.stringify(mov) : ''}`;
       if (clave === ultimo) return;
       ultimo = clave;
       // El fondo (el mismo clip entero) se pinta aquí con el mismo fotograma que la persona:
       // así los dos van a la vez y no se ve la persona doble cuando se mueve.
-      gf.clearRect(0, 0, W, H);
       // Con el mismo color manual que el vídeo de debajo.
       // Y con el trato de la pista encima (B/N, viñeta…), como la envoltura del motor.
-      const filtro = unirFiltros(colorNeutro(c.color) ? '' : `url(#color-${c.id})`, tr.filtro, mov && mov.blur > 0.05 ? `blur(${((mov.blur * W) / mov.W).toFixed(2)}px)` : '');
-      gf.filter = filtro;
-      g.filter = filtro;
       // Mientras el clip entra o sale (borroso o transparente) no se pinta otra vez el fondo encima.
-      if (!mov || (mov.op > 0.999 && mov.blur <= 0.05)) {
-        conColocacion(gf, W, H, c, v.vw, v.vh, (dw, dh) => gf.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
-        pintarVineta(gf, W, H, tr.paradas);
+      const filtro = unirFiltros(colorNeutro(c.color) ? '' : `url(#color-${c.id})`, tr.filtro, mov && mov.blur > 0.05 ? `blur(${((mov.blur * W) / mov.W).toFixed(2)}px)` : '');
+      g.filter = filtro;
+      if (gf) {
+        gf.clearRect(0, 0, W, H);
+        gf.filter = filtro;
+        if (!hayPila(c) && !hayFusion(c) && !conOpacidad(c) && (!mov || (mov.op > 0.999 && mov.blur <= 0.05))) {
+          conColocacion(gf, W, H, c, v.vw, v.vh, (dw, dh) => gf.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
+          pintarVineta(gf, W, H, tr.paradas);
+        }
       }
       cv.style.opacity = mov && mov.op < 0.999 ? String(mov.op) : '';
       g.clearRect(0, 0, W, H);
       pintarPersona(g, W, H, c, v.el, v.vw, v.vh, s, v.t);
-      pintarVineta(g, W, H, tr.paradas);
+      if (conPila) {
+        g.filter = 'none';
+        g.globalCompositeOperation = 'source-in';
+        const base = (q: CanvasRenderingContext2D) => {
+          q.filter = filtro;
+          conColocacion(q, W, H, c, v.vw, v.vh, (dw, dh) => q.drawImage(v.el, -dw / 2, -dh / 2, dw, dh));
+          pintarVineta(q, W, H, tr.paradas);
+        };
+        g.drawImage(montajeEntero(escenaDeTanda(p, mia), c, t, W, H, base, encima), 0, 0);
+        g.globalCompositeOperation = 'source-over';
+      } else {
+        pintarVineta(g, W, H, tr.paradas);
+        ponerFotos(g, W, H, encima);
+      }
       pintado = true;
     };
     requestAnimationFrame(paso);
@@ -277,8 +429,8 @@ export function CapaPersona({ capas }: { capas: React.MutableRefObject<Map<strin
   }, [capas]);
   return (
     <>
-      <canvas ref={fondo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 39, pointerEvents: 'none' }} />
-      <canvas ref={lienzo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 41, pointerEvents: 'none' }} />
+      {conFondo && <canvas ref={fondo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} />}
+      <canvas ref={lienzo} data-camara="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: z, pointerEvents: 'none' }} />
     </>
   );
 }
@@ -330,8 +482,10 @@ function formaSilueta(persona: HTMLCanvasElement, W: number, H: number, est: Ret
   return B.canvas;
 }
 
-/** Flash en la persona: la silueta de quien sale, en blanco, con la intensidad del fogonazo. */
-export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; z: number }) {
+/** Flash en la persona y siluetas de una tanda: la silueta de quien sale en su escena, en blanco, con la intensidad del fogonazo. */
+export function FlashPersona({ capas, tanda, z }: { capas: React.MutableRefObject<Map<string, HTMLDivElement>>; tanda: Tanda; z: number }) {
+  const suya = useRef(tanda);
+  suya.current = tanda;
   const lienzo = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let vivo = true;
@@ -343,16 +497,17 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
       if (!cv) return;
       const p = almacen.get().proyecto;
       const t = reloj.get().t;
-      const ocultas = new Set(p.pistas.filter((x) => x.oculta).map((x) => x.id));
+      const mia = suya.current;
+      const suyos = p.clips.filter((x) => x.grafico && mia.pistas.includes(x.pista));
       let a = 0;
-      for (const x of p.clips) if (x.grafico?.tipo === 'flashpersona' && !ocultas.has(x.pista)) a = Math.max(a, intensidadFlash(t - x.start, x.dur));
+      for (const x of suyos) if (x.grafico!.tipo === 'flashpersona') a = Math.max(a, intensidadFlash(t - x.start, x.dur));
       // Silueta en negro / parpadeo (vlog documental): fondo a negro por su factor y silueta en blanco 242.
-      const enSil = siluetaClipEn(p.clips.filter((x) => x.grafico && EFECTOS_SILUETA.includes(x.grafico.tipo) && !ocultas.has(x.pista)), t, p.fps);
+      const enSil = siluetaClipEn(suyos.filter((x) => EFECTOS_SILUETA.includes(x.grafico!.tipo)), t, p.fps);
       const sil = enSil?.r ?? null;
       const conSil = !!sil && (sil.silueta || sil.fondo < 1);
-      const c0 = a > 0.01 || conSil ? clipArriba(p, t) : null;
+      const c0 = a > 0.01 || conSil ? clipArriba(escenaDeTanda(p, mia), t) : null;
       const mov = c0 ? movimientoDe(p, c0, t) : null;
-      const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}) } : null;
+      const c = c0 ? { ...encuadreEn(c0, t - c0.start), ...(mov ? { _mov: mov } : {}), ...(c0.radio ? { _ref: encuadreEn(c0, 0) } : {}) } : null;
       const s = c ? silueta(p, c) : null;
       const v = c ? fuenteVisible(capas.current.get(c.pista)) : null;
       const g = cv.getContext('2d')!;
@@ -361,6 +516,7 @@ export function FlashPersona({ capas, z }: { capas: React.MutableRefObject<Map<s
         pintado = false;
         return;
       }
+      cv.dataset.camara = c.pista;
       const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       const W = Math.round(cv.clientWidth * dpr);
       const H = Math.round(cv.clientHeight * dpr);

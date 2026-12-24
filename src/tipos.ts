@@ -14,6 +14,8 @@ export interface Medio {
   clave: string;
   /** Voz limpiada con IA (WAV aparte): la usan las pistas de audio en la vista previa y al exportar. */
   vozLimpia?: string;
+  /** Color, degradado o textura hecho por código, sin archivo (shared/incluidos.mjs). */
+  incluido?: Incluido;
   /** Clip unido: su «bruto» es este pequeño montaje (shared/compuestos.mjs), sin archivo propio. */
   compuesto?: { version: 1; formato: Formato; fps: number; origen: number; pistas: Pista[]; clips: Clip[]; medios: Record<string, Medio> };
 }
@@ -22,7 +24,9 @@ export interface Pista {
   id: string;
   tipo: 'video' | 'audio' | 'texto';
   papel?: 'voz' | 'musica' | 'sfx' | 'subtitulo' | 'titulo' | 'grafico';
-  nombre: string;
+  nombre?: string; // solo si se lo ha puesto el usuario; si no, el automático («Vídeo 1»: shared/pistas.mjs)
+  uso?: 'sfx-textos' | 'sfx-video'; // pista que rellena @Film (los sonidos de los textos o del vídeo)
+  esVoz?: boolean; // suena la voz aunque su papel sea otro (proyectos de antes: se sabía por el nombre)
   oculta?: boolean;
   muda?: boolean;
   bloqueada?: boolean;
@@ -33,10 +37,11 @@ export interface Clip {
   anim?: AnimTexto;
   efecto?: EfectoTexto; // palabra suelta: sombra o resplandor // cómo entra y cómo sale (si no, la de siempre)
   estilo?: EstiloTexto; // plantilla propia de este tramo de subtítulos (si no, la del proyecto)
+  papel?: 'subtitulo' | 'titulo' | 'grafico'; // textos: si su papel no es el de la pista en la que está (de él sale su estilo)
   delante?: boolean; // texto entero por encima de la silueta (las líneas pueden decir lo suyo)
   detras?: boolean; // a mano: true = entero detrás de la persona, false = delante (sin poner = lo de su estilo o efecto)
   finPalabras?: Record<number, number>; // palabra i: segundo (desde el principio del clip) en que se va
-  desplazaPalabras?: Record<number, { x: number; y: number }>; // palabra i del bloque movida a mano (fracción del lienzo)
+  desplazaPalabras?: Record<number, PalabraColocada>; // palabra i del bloque colocada a mano (shared/palabras.mjs)
   origen?: 'broll-ia' | 'graficos-ia'; // puesto por «B-roll con IA» (se sustituye al volver a pedirlo)
   id: string;
   medio: string;
@@ -62,15 +67,15 @@ export interface Clip {
   recorte?: Recorte; // fracciones del contenido que se quitan por cada lado
   esquinas?: Esquina[]; // perspectiva: desplazamiento de las 4 esquinas (arriba izq., arriba dcha., abajo dcha., abajo izq.) en fracciones del contenido
   cajaTexto?: { x: number; y: number; w: number; h: number }; // textos y gráficos: recuadro del contenido sin transformar (fracciones del lienzo), medido al transformarlo
-  opacidad?: number; // textos y gráficos: 0-1 (sin poner = 1); admite keyframes
+  opacidad?: number; // 0-1 (sin poner = 1); admite keyframes. En una capa de ajuste, cuánto se nota
   seguirEscena?: boolean; // textos, gráficos e imágenes o vídeos encima de otro: se mueve con el zoom animado del vídeo que tiene debajo (shared/animar-texto.mjs)
-  profundidad?: { desenfoque?: number; encoge?: number }; // subtítulo en bloque: las palabras ya dichas se quedan atrás, encogen y se desenfocan (shared/profundidad.mjs)
+  profundidad?: { desenfoque?: number; encoge?: number; fuera?: number; camino?: { k?: number; puntos: number[][]; centros: Record<string, number[]> } }; // subtítulo en bloque: las palabras ya dichas se quedan atrás, encogen y se desenfocan (shared/profundidad.mjs)
   movimiento?: Movimiento; // entrada, salida y «se queda atrás» del clip entero: imagen, vídeo, texto o gráfico (shared/entradas.mjs)
   escenaFinal?: { escala: number; x: number; y: number }; // fotograma congelado a mitad de un zoom: dónde acababa el zoom (para seguirEscena)
   espejoH?: boolean;
   espejoV?: boolean;
   diseno?: Diseno; // subtítulo en bloque (estilo inmobiliaria): cómo se apilan sus palabras
-  claves?: Partial<Record<PropAnimable | 'velocidad', Clave[]>> & { recorte?: ClaveDe<Recorte>[]; esquinas?: ClaveDe<Esquina[]>[] }; // keyframes, con t = segundo del BRUTO (en textos y gráficos, `in` + segundos desde el principio del clip; velocidad: v en ×, ver shared/modelo.mjs)
+  claves?: Partial<Record<PropAnimable | 'velocidad' | PropFx, Clave[]>> & { recorte?: ClaveDe<Recorte>[]; esquinas?: ClaveDe<Esquina[]>[] }; // keyframes, con t = segundo del BRUTO (en textos y gráficos, `in` + segundos desde el principio del clip; velocidad: v en ×, ver shared/modelo.mjs)
   velocidad?: Velocidad; // constante (lee in .. in + dur·factor); `{ forma, lento }` = rampa de antes (al abrir pasa a claves.velocidad)
   color?: ColorManual; // corrección de color a mano (encima del look)
   seguirCara?: { zoom: number; suavidad: number; antes?: Partial<Pick<Clip, 'escala' | 'x' | 'y' | 'claves'>> }; // encuadre puesto por «Seguir la cara»
@@ -79,8 +84,56 @@ export interface Clip {
   transicion?: { entra?: Fundido; sale?: Fundido }; // vídeo: fundido en el corte con el clip de antes (o desde negro) y a negro al final (shared/transiciones.mjs)
   congelado?: boolean; // fotograma congelado: enseña todo el rato el fotograma del bruto en `in` («Congelar aquí», ⇧F)
   radio?: number; // vídeo o imagen: esquinas redondeadas (px del lienzo a 1080 en el lado corto), con la transformación (⌘T)
+  fondo?: FondoClip; // vídeo o imagen: con qué se rellena el lienzo donde no llega (shared/fondo.mjs)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
+  pila?: EfectoPila[]; // efectos apilables, en el orden en que se aplican, después de todo lo demás (shared/pila.mjs)
+  fusion?: Fusion; // cómo se mezcla con lo que tiene debajo (sin poner = normal)
   desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
+}
+
+/** Efecto de la pila de un clip. Los keyframes de un ajuste van en `claves`, con el nombre «fx.tipo.id.ajuste». */
+export interface EfectoPila {
+  id: string;
+  tipo: string; // EFECTOS_PILA (shared/pila.mjs)
+  apagado?: boolean;
+  v: Record<string, number | string>;
+}
+export type Fusion = 'normal' | 'oscurecer' | 'multiplicar' | 'aclarar' | 'trama' | 'anadir' | 'superponer' | 'luzsuave';
+
+/** Fondo del clip: un color, un degradado o el propio plano ampliado y desenfocado. */
+export interface FondoClip {
+  tipo: 'desenfoque' | 'color' | 'degradado';
+  color?: string;
+  color2?: string; // degradado
+  forma?: 'lineal' | 'radial';
+  angulo?: number; // grados, como en CSS (180 = de arriba abajo)
+  desenfoque?: number; // px a 1080
+  oscurece?: number; // 0 igual … 1 negro
+  zoom?: number; // cuánto se amplía el propio plano (1 = lo justo para llenar)
+}
+
+/** Ajustes de un medio incluido (cada tipo usa los suyos: shared/incluidos.mjs, INCLUIDOS). */
+export interface Incluido {
+  tipo: 'color' | 'degradado' | 'grano' | 'papel' | 'ruido' | 'vineta' | 'destellos' | 'ajuste';
+  color?: string;
+  color2?: string;
+  forma?: 'lineal' | 'radial';
+  angulo?: number;
+  intensidad?: number;
+  tamano?: number;
+  contraste?: number;
+  abierta?: number; // viñeta: centro sin tocar
+  vivo?: boolean; // se mueve
+  semilla?: number;
+  opacidad?: number;
+}
+
+/** Palabra de un bloque colocada a mano: desplazamiento (fracción del lienzo), tamaño (×) y giro (grados) alrededor de su centro. */
+export interface PalabraColocada {
+  x: number;
+  y: number;
+  escala?: number;
+  giro?: number;
 }
 
 export type TipoEntrada = 'desenfocado' | 'fundido' | 'pop' | 'sube' | 'baja' | 'desliza' | 'encoge';
@@ -170,6 +223,13 @@ export interface ColorManual {
   tinte: number; // -1 verde … +1 magenta
 }
 
+/** Cómo se llega a un keyframe desde el anterior: un nombre, o los dos tiradores de la Bézier [x1, y1, x2, y2] (shared/curvas.mjs). */
+export type Curva = 'suave' | 'lineal' | 'frena' | 'mantener' | number[];
+/** Atajos del editor de curvas (shared/curvas.mjs, CURVAS_ATAJO). */
+export type AtajoCurva = 'lineal' | 'mantener' | 'suave' | 'suaveEntrar' | 'suaveSalir';
+/** Ajuste de un efecto de la pila: «fx.tipo.id.ajuste» (shared/pila.mjs). */
+export type PropFx = `fx.${string}`;
+export type PropClave = PropFx | PropAnimable | 'recorte' | 'esquinas' | 'velocidad';
 export type PropAnimable = 'escala' | 'x' | 'y' | 'giro' | 'opacidad' | 'volumen'; // opacidad: solo textos y gráficos
 export type Recorte = { izq: number; der: number; arriba: number; abajo: number };
 export type Esquina = { x: number; y: number };
@@ -177,13 +237,13 @@ export type Esquina = { x: number; y: number };
 export interface ClaveDe<T> {
   t: number; // segundo del bruto
   v: T;
-  curva?: 'suave' | 'lineal' | 'frena';
+  curva?: Curva;
 }
 
 export interface Clave {
   t: number; // segundo del bruto
   v: number;
-  curva?: 'suave' | 'lineal' | 'frena'; // cómo se llega a este keyframe desde el anterior
+  curva?: Curva; // cómo se llega a este keyframe desde el anterior
 }
 export type FormaRampa = 'rampa' | 'frenada' | 'arranque' | 'pulso';
 export type Velocidad = { forma: FormaRampa; lento: number } | { forma: 'constante'; factor: number };
@@ -289,6 +349,12 @@ export interface Proyecto {
   medios: Record<string, Medio>;
   pistas: Pista[];
   clips: Clip[];
+  marcadores?: Marcador[]; // marcas en la regla (M), en orden; no salen en el vídeo
+}
+export interface Marcador {
+  id: string;
+  t: number;
+  nombre?: string;
 }
 
 /** Lo que se calcula al abrir (no se guarda en el proyecto). */

@@ -1,21 +1,30 @@
+import { colocarIncluido, reemplazarPorIncluido } from '../incluidos';
+import { esAjuste, hayFusion, hayPila } from '../../shared/pila.mjs';
+import { nuevaCapaAjuste } from '../pila';
+import './pila-efectos.css';
+import { soltarIncluido } from './Incluidos';
 import { TIPOS_GRAFICO } from './Graficos';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAVES, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
+import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
 import { deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
 import { moverPalabra, moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
 import './palabras-linea.css';
-import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { moverPista, renombrarPista, anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
 import { LineaTrozos } from './Trozos';
 import './claves.css';
+import { FilasClaves, RombosClip } from './ClavesLinea';
 import { separarSeleccion } from '../acciones';
 import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } from '../reemplazo';
 import { medioCompatible } from '../../shared/reemplazar.mjs';
+import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
+import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
+import { CortesPista, MarcadoresRegla } from './Montaje';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
@@ -41,13 +50,11 @@ function aplicar(p: Proyecto, a: Arrastre): Clip[] {
   return p.clips.map((c) => {
     if (!a.ids.has(c.id)) return c;
     if (a.tipo === 'mover') {
-      let pista = c.pista;
       const idx = mismas.findIndex((t) => t.id === c.pista);
-      if (a.dp && idx >= 0) {
-        const nueva = mismas[idx + a.dp];
-        if (nueva && !nueva.bloqueada) pista = nueva.id;
-      }
-      return { ...c, start: c.start + a.dx, pista };
+      const nueva = a.dp && idx >= 0 ? mismas[idx + a.dp] : undefined;
+      // Un texto o gráfico puede ir a cualquier pista de texto o de gráficos: se lleva su papel y se ve igual.
+      const q = nueva && !nueva.bloqueada && nueva.id !== c.pista ? (enPista(p, c, nueva.id) as Clip) : c;
+      return { ...q, start: c.start + a.dx };
     }
     // Con velocidad, el borde izquierdo cae en el segundo del bruto que se veía ahí (las claves de
     // velocidad van pegadas al bruto, así que lo demás del clip no cambia de sitio).
@@ -103,6 +110,8 @@ export function Linea() {
   }, [proyecto.pistas, proyecto.clips, proyecto.medios]);
   const [menu, setMenu] = useState<{ x: number; y: number; pista: string } | null>(null);
   const cerrarMenu = useCallback(() => setMenu(null), []);
+  // Pista que se está recolocando y el hueco donde caería.
+  const [ordena, setOrdena] = useState<{ id: string; hueco: number } | null>(null);
   // Recuadro de selección (arrastrar en una zona vacía de la línea de tiempo)
   const [caja, setCaja] = useState<{ x0: number; y0: number; x1: number; y1: number; sumar: boolean; base: string[] } | null>(null);
 
@@ -124,6 +133,7 @@ export function Linea() {
     (excluir: Set<string>) => {
       const pts = [0, aFotograma(reloj.get().t, proyecto.fps)];
       for (const c of proyecto.clips) if (!excluir.has(c.id)) pts.push(c.start, fin(c));
+      for (const k of proyecto.marcadores ?? []) pts.push(k.t);
       return pts;
     },
     [proyecto],
@@ -209,6 +219,43 @@ export function Linea() {
     };
   }, [arr !== null, zoom, iman, puntosIman]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * Arrastrar la cabecera de una pista: la lleva a otro sitio, y con él a otra altura en pantalla (lo de
+   * arriba tapa lo de abajo). Vídeo, texto y gráficos se mezclan como se quiera; el audio, siempre abajo.
+   */
+  const arrastrarPista = (e: React.PointerEvent, pista: Pista) => {
+    if (e.button !== 0 || e.ctrlKey || (e.target as HTMLElement).closest('button, input')) return;
+    const y0 = e.clientY;
+    let hueco: number | null = null;
+    const mover = (ev: PointerEvent) => {
+      if (hueco === null && Math.abs(ev.clientY - y0) < 5) return;
+      const filas = [...contenido.current!.querySelectorAll<HTMLElement>('[data-fila]')].map((el) => el.getBoundingClientRect());
+      hueco = filas.filter((b) => ev.clientY > b.top + b.height / 2).length;
+      const visuales = almacen.get().proyecto.pistas.filter((t) => t.tipo !== 'audio').length;
+      hueco = pista.tipo === 'audio' ? Math.max(visuales, hueco) : Math.min(visuales, hueco);
+      setOrdena({ id: pista.id, hueco });
+    };
+    const quitar = () => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+      window.removeEventListener('keydown', tecla, true);
+      setOrdena(null);
+    };
+    const soltar = () => {
+      quitar();
+      if (hueco !== null) moverPista(pista.id, hueco);
+    };
+    // Esc: se deja donde estaba.
+    const tecla = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || hueco === null) return;
+      ev.stopPropagation();
+      quitar();
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar);
+    window.addEventListener('keydown', tecla, true);
+  };
+
   /** Clic derecho o control + clic: el menú del clip (si no estaba seleccionado, se selecciona solo él). */
   const abrirMenu = (e: React.MouseEvent, c: Clip, pista: Pista) => {
     e.preventDefault();
@@ -258,7 +305,9 @@ export function Linea() {
     }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const x = e.clientX - r.left;
-    const tipo: TipoArrastre = x < BORDE ? 'izq' : x > r.width - BORDE ? 'der' : 'mover';
+    const borde = r.width > 60 ? BORDE + 4 : BORDE; // los 4 px pegados a un corte son del propio corte
+    const tipo: TipoArrastre = x < borde ? 'izq' : x > r.width - borde ? 'der' : 'mover';
+    if (pulsarConCmd(e, c, pista, tipo, zoom)) return;
     // Deslizar (slip): ⌥ + arrastrar dentro del clip, o la herramienta Deslizar en cualquier sitio
     // del clip (con ⌥, solo ese clip, sin su enlazado). Cambia qué parte del bruto se ve.
     const deslizarAqui = pista.tipo !== 'texto' && !e.shiftKey && !e.metaKey && (herramienta === 'deslizar' || (e.altKey && tipo === 'mover'));
@@ -313,7 +362,7 @@ export function Linea() {
   // ── Soltar medios (desde la biblioteca o desde el Finder) ──────
   const sobreCarril = (e: React.DragEvent, pista: Pista) => {
     if (pista.tipo === 'texto') return;
-    const id = e.dataTransfer.types.includes('x-medio') || e.dataTransfer.types.includes('x-ruta');
+    const id = e.dataTransfer.types.includes('x-medio') || e.dataTransfer.types.includes('x-ruta') || e.dataTransfer.types.includes('x-incluido');
     const archivos = e.dataTransfer.types.includes('Files');
     if (!id && !archivos) return;
     e.preventDefault();
@@ -326,7 +375,7 @@ export function Linea() {
       setFantasma({ pista: pista.id, t: sobre.start, dur: sobre.dur, reemplaza: sobre.id });
       return;
     }
-    const dur = m ? m.duracion : (window as any).__arrastrandoDur || 3;
+    const dur = durArrastrada() ?? (m ? m.duracion : (window as any).__arrastrandoDur || 3);
     let t = tiempoDe(e.clientX);
     const tp = pegar(t, new Set());
     const te = pegar(t + dur, new Set()) - dur;
@@ -345,6 +394,13 @@ export function Linea() {
     setFantasma(null);
     // ⌥ al soltar encima de un clip: se reemplaza su medio (y el de su sonido enlazado).
     const objetivo = pista && e.altKey ? clipBajo(e, pista) : null;
+    // Un color, un degradado o una textura de Medios › Incluidos.
+    const inc = soltarIncluido(e);
+    if (inc) {
+      if (objetivo && pista?.tipo === 'video') return reemplazarPorIncluido(inc, objetivo.id);
+      const p = almacen.get().proyecto;
+      return colocarIncluido(inc, !pista || pista.tipo === 'video' ? pista?.id ?? null : p.pistas.find((x) => x.tipo === 'video')?.id ?? null, f ? f.t : tiempoDe(e.clientX));
+    }
     if (objetivo) {
       const ruta = e.dataTransfer.getData('x-ruta');
       const id = e.dataTransfer.getData('x-medio');
@@ -352,6 +408,7 @@ export function Linea() {
       if (id) return reemplazarCon(id, [objetivo.id]);
       if (ruta || archivo) return reemplazarConRuta((ruta || archivo)!, [objetivo.id]);
     }
+    if (soltarTramo(e, pista, f ? f.t : tiempoDe(e.clientX))) return;
     const ruta = e.dataTransfer.getData('x-ruta');
     // Al soltar nunca se pisa lo que hay: si está ocupado, va a una pista libre o a una nueva.
     if (ruta) {
@@ -386,7 +443,7 @@ export function Linea() {
     <div className="linea">
       <div className="linea-barra">
         <div className="grupo">
-          <button className={herramienta === 'seleccion' ? 'activo' : ''} title="Selección (A)" onClick={() => ajustar({ herramienta: 'seleccion' })}>
+          <button className={herramienta === 'seleccion' ? 'activo' : ''} title="Selección (A). Arrastra justo sobre un corte para moverlo · ⌘ + arrastrar un borde: recorta y cierra el hueco · ⌥⌘ + arrastrar un clip: lo desliza entre sus vecinos" onClick={() => ajustar({ herramienta: 'seleccion' })}>
             <Icono n="flecha" />
           </button>
           <button className={herramienta === 'cuchilla' ? 'activo' : ''} title="Cuchilla (B) · ⌘B corta en el cabezal" onClick={() => ajustar({ herramienta: 'cuchilla' })}>
@@ -423,16 +480,16 @@ export function Linea() {
         <div className="grupo">
           <button
             className="boton-texto"
-            title="Deja abajo (V1) los clips en los que sale alguien hablando a cámara, en orden y pegados, y sube el resto (B-roll) a V2 encima de donde estaba"
+            title="Deja en el vídeo principal los clips en los que sale alguien hablando a cámara, en orden y pegados, y sube el resto (B-roll) a la pista de vídeo de encima"
             onClick={async () => {
               const quitar = window.film2.alProgresoCaras(({ hecho, total }) => setAvisoLinea(`Mirando quién sale en cámara… ${hecho}/${total}`));
               setAvisoLinea('Mirando quién sale en cámara…');
               const r = await brollArriba().finally(quitar);
               setAvisoLinea(
                 !r.hablados
-                  ? 'No encuentro clips con alguien hablando a cámara en V1.'
+                  ? 'No encuentro clips con alguien hablando a cámara en el vídeo principal.'
                   : !r.broll
-                    ? 'En todos los clips de V1 sale alguien hablando: no hay B-roll que subir.'
+                    ? 'En todos los clips del vídeo principal sale alguien hablando: no hay B-roll que subir.'
                     : `${r.hablados} clips con alguien hablando abajo, ${r.broll} B-rolls arriba. ⌘Z para deshacer.`,
               );
               setTimeout(() => setAvisoLinea(null), 5000);
@@ -442,7 +499,7 @@ export function Linea() {
           </button>
           <button
             className="boton-texto"
-            title="Tu Claude mira los planos sin voz y lo que se dice, y pone cada b-roll donde mejor ilustra la frase (en la pista de b-roll, encima de V1)"
+            title="Tu Claude mira los planos sin voz y lo que se dice, y pone cada b-roll donde mejor ilustra la frase (en una pista de vídeo, encima de la principal)"
             onClick={async () => {
               setAvisoLinea('Tu Claude está mirando los planos y lo que se dice…');
               const r = await brollConIA();
@@ -454,11 +511,11 @@ export function Linea() {
           </button>
           <button
             className="boton-texto"
-            title="Pone a cada cosa que pasa en pantalla su sonido de tu librería: woosh en los b-roll, flash en las fotos, el suyo a cada emoji, clicks en los textos (pista «SFX vídeo»)"
+            title="Pone a cada cosa que pasa en pantalla su sonido de tu librería: woosh en los b-roll, flash en las fotos, el suyo a cada emoji, clicks en los textos (en su propia pista de audio)"
             onClick={async () => {
               setAvisoLinea('Poniendo los sonidos del vídeo…');
               const r = await sfxDelVideo();
-              setAvisoLinea(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo». La lista, en la pestaña Sonidos. ⌘Z para deshacer.` : r.motivo);
+              setAvisoLinea(r.ok ? `${r.puestos.length} sonidos en su pista de audio. La lista, en la pestaña Sonidos. ⌘Z para deshacer.` : r.motivo);
               setTimeout(() => setAvisoLinea(null), 7000);
             }}
           >
@@ -500,13 +557,16 @@ export function Linea() {
           </button>
           <button
             className={`boton-texto${soloVoz ? ' activo' : ''}`}
-            title="Oculta V2 para trabajar solo con los clips con voz"
+            title="Oculta los vídeos de encima del principal para trabajar solo con los clips con voz"
             onClick={() => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.tipo === 'video' && t.id !== 'v1' ? { ...t, oculta: !soloVoz } : t)) }))}
           >
             Solo voz
           </button>
           <button className="boton-texto" title="Añadir un subtítulo en el cabezal para escribirlo a mano (también T)" onClick={() => anadirSubtitulo()}>
             + Subtítulo
+          </button>
+          <button className="boton-texto" title="Capa de ajuste en el cabezal: sus efectos se aplican a todo lo que tiene debajo" onClick={nuevaCapaAjuste}>
+            + Capa de ajuste
           </button>
           {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
         </div>
@@ -524,11 +584,17 @@ export function Linea() {
             <div className="cab esquina" />
             <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla}>
               <LineaTrozos zoom={zoom} />
+              <MarcadoresRegla zoom={zoom} />
             </Regla>
           </div>
-          {proyecto.pistas.map((pista) => (
-            <div className={`fila fila-${pista.tipo}`} key={pista.id} style={{ height: ALTO[pista.tipo] }}>
-              <CabeceraPista pista={pista} />
+          {proyecto.pistas.map((pista, i) => (
+            <Fragment key={pista.id}>
+            <div
+              className={`fila fila-${pista.tipo}${ordena?.id === pista.id ? ' moviendo' : ''}${ordena?.hueco === i ? ' hueco-arriba' : ''}${ordena && ordena.hueco === proyecto.pistas.length && i === proyecto.pistas.length - 1 ? ' hueco-abajo' : ''}`}
+              data-fila={pista.id}
+              style={{ height: ALTO[pista.tipo] }}
+            >
+              <CabeceraPista pista={pista} nombre={nombrePista(proyecto, pista)} arrastrar={(e) => arrastrarPista(e, pista)} />
               <div
                 className={`carril${pista.bloqueada ? ' bloqueada' : ''}`}
                 data-pista={pista.id}
@@ -554,25 +620,34 @@ export function Linea() {
                       onContextMenu={(e) => abrirMenu(e, c, pista)}
                     />
                   ))}
+                <CortesPista pista={pista} zoom={zoom} />
                 {fantasma && fantasma.pista === pista.id && (
                   <div className={`fantasma${fantasma.reemplaza ? ' reemplazo' : ''}`} style={{ left: fantasma.t * zoom, width: fantasma.dur * zoom }} title={fantasma.reemplaza ? 'Suelta para reemplazar este clip' : undefined} />
                 )}
               </div>
             </div>
+            <FilasClaves pista={pista.id} zoom={zoom} />
+            </Fragment>
           ))}
-          <div className="fila fila-nueva" style={{ height: 40 }}>
+          <div className="fila fila-nueva" style={{ height: 52 }}>
             <div className="cab cab-nueva">
-              <button onClick={() => anadirPista('video')} title="Añadir una pista de vídeo encima de las demás">
-                + Vídeo
-              </button>
-              <button onClick={() => anadirPista('audio')} title="Añadir una pista de audio debajo de las demás">
-                + Audio
-              </button>
+              {(
+                [
+                  ['video', '+ Vídeo', 'Pista de vídeo nueva, encima de las demás de vídeo'],
+                  ['texto', '+ Texto', 'Pista de texto nueva, arriba del todo'],
+                  ['graficos', '+ Gráficos', 'Pista de gráficos nueva, arriba del todo'],
+                  ['audio', '+ Audio', 'Pista de audio nueva, debajo de las demás'],
+                ] as const
+              ).map(([clase, nombre, ayuda]) => (
+                <button key={clase} onClick={() => anadirPista(clase)} title={ayuda}>
+                  {nombre}
+                </button>
+              ))}
             </div>
             <div
               className={`carril carril-nueva${fantasma?.pista === '__nueva' ? ' sobre' : ''}`}
               onDragOver={(e) => {
-                if (!e.dataTransfer.types.some((x) => x === 'x-medio' || x === 'x-ruta' || x === 'Files')) return;
+                if (!e.dataTransfer.types.some((x) => x === 'x-medio' || x === 'x-ruta' || x === 'x-incluido' || x === 'Files')) return;
                 e.preventDefault();
                 setFantasma({ pista: '__nueva', t: Math.max(0, tiempoDe(e.clientX)), dur: 0 });
               }}
@@ -609,28 +684,36 @@ export function Linea() {
   );
 }
 
-function CabeceraPista({ pista }: { pista: Pista }) {
+const PAPEL_AUDIO: Record<string, string> = { voz: 'voz', musica: 'música (baja sola cuando hay voz)', sfx: 'efectos de sonido' };
+
+function CabeceraPista({ pista, nombre, arrastrar }: { pista: Pista; nombre: string; arrastrar: (e: React.PointerEvent) => void }) {
   const cambiarPista = (c: Partial<Pista>) => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.id === pista.id ? { ...t, ...c } : t)) }));
-  const hermanas = useEstado((e) => e.proyecto.pistas.filter((t) => t.tipo === pista.tipo).length);
+  // Siempre queda al menos una de vídeo y una de audio.
+  const sobra = useEstado((e) => pista.tipo === 'texto' || e.proyecto.pistas.filter((t) => t.tipo === pista.tipo).length > 1);
   const [editando, setEditando] = useState(false);
+  const cancelado = useRef(false);
   return (
-    <div className={`cab cab-${pista.tipo}`}>
+    <div className={`cab cab-${pista.tipo}`} onPointerDown={arrastrar} title={pista.tipo === 'audio' ? undefined : 'Arrastra para cambiar su altura: lo de arriba tapa lo de abajo'}>
       {editando ? (
         <input
           className="cab-nombre-input"
           autoFocus
-          defaultValue={pista.nombre}
+          defaultValue={pista.nombre ?? ''}
+          placeholder={nombre}
+          title="Vacío: el nombre automático"
           onBlur={(e) => {
-            cambiarPista({ nombre: e.target.value.trim() || pista.nombre });
+            if (!cancelado.current && e.target.value.trim() !== (pista.nombre ?? '')) renombrarPista(pista.id, e.target.value);
             setEditando(false);
           }}
           onKeyDown={(e) => {
+            e.stopPropagation();
+            cancelado.current = e.key === 'Escape';
             if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
           }}
         />
       ) : (
-        <span className="cab-nombre" onDoubleClick={() => pista.tipo !== 'texto' && setEditando(true)} title="Doble clic para cambiar el nombre">
-          {pista.nombre}
+        <span className="cab-nombre" onDoubleClick={() => setEditando(true)} title={`Doble clic para cambiar el nombre${pista.papel && PAPEL_AUDIO[pista.papel] ? `\nPista de ${PAPEL_AUDIO[pista.papel]}` : ''}`}>
+          {nombre}
         </span>
       )}
       <div className="cab-botones">
@@ -646,41 +729,13 @@ function CabeceraPista({ pista }: { pista: Pista }) {
         <button className={pista.bloqueada ? 'encendido' : ''} title={pista.bloqueada ? 'Desbloquear' : 'Bloquear'} onClick={() => cambiarPista({ bloqueada: !pista.bloqueada })}>
           <Icono n="candado" t={13} />
         </button>
-        {pista.tipo !== 'texto' && hermanas > 1 && (
+        {sobra && (
           <button className="quitar-pista" title="Quitar la pista con lo que tenga (⌘Z la devuelve)" onClick={() => borrarPista(pista.id)}>
             ×
           </button>
         )}
       </div>
     </div>
-  );
-}
-
-/** Rombos de los keyframes del clip (todas las propiedades), en su sitio del montaje. Clic: ir ahí. Los de velocidad, en azul. */
-function RombosClaves({ c, zoom }: { c: Clip; zoom: number }) {
-  const ts = new Map<number, boolean>(); // segundo del clip → solo de velocidad
-  for (const k of TODAS_CLAVES)
-    for (const cl of c.claves?.[k as 'escala'] || []) {
-      const t = Math.round(localDeFuente(c, cl.t) * 1000) / 1000;
-      ts.set(t, (ts.get(t) ?? true) && k === 'velocidad');
-    }
-  return (
-    <>
-      {[...ts]
-        .filter(([t]) => t >= 0 && t <= c.dur)
-        .map(([t, vel]) => (
-          <div
-            key={t}
-            className={`rombo-clave${vel ? ' velocidad' : ''}`}
-            style={{ left: t * zoom - 5 }}
-            title={vel ? 'Keyframe de velocidad (clic: llevar el cabezal aquí)' : 'Keyframe (clic: llevar el cabezal aquí)'}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              irA(c.start + t);
-            }}
-          />
-        ))}
-    </>
   );
 }
 
@@ -795,7 +850,7 @@ const ClipVista = memo(function ClipVista(props: {
   const cargando = st && st.proxyPct !== undefined && st.proxyPct < 1 && !st.error;
   return (
     <div
-      className={`clip clip-${tipo}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
+      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
       data-clip={c.id}
       onPointerDown={props.onPointerDown}
@@ -830,6 +885,11 @@ const ClipVista = memo(function ClipVista(props: {
       <div className="clip-nombre">
         {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
+        {(hayPila(c) || hayFusion(c)) && (
+          <span className="marca-fx" title="Lleva efectos o un modo de fusión (Inspector)">
+            fx
+          </span>
+        )}
         {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
         {st?.error ? ' · error' : ''}
         {esConstante(c) ? (
@@ -839,7 +899,7 @@ const ClipVista = memo(function ClipVista(props: {
         ) : null}
       </div>
       {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
-      {c.claves && <RombosClaves c={c} zoom={zoom} />}
+      {c.claves && <RombosClip c={c} zoom={zoom} seleccionado={props.seleccionado} />}
       {(c.grafico?.tipo === 'cabeza' || c.grafico?.tipo === 'terminal') && props.seleccionado && <PalabrasEnClip c={c} zoom={zoom} />}
       {tipo === 'video' && c.transicion?.entra && <MarcaFundido c={c} lado="entra" />}
       {tipo === 'video' && c.transicion?.sale && <MarcaFundido c={c} lado="sale" />}

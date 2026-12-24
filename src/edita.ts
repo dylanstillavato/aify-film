@@ -24,7 +24,7 @@ const bueno = (a: unknown): a is AnalisisBruto => !!a && !(a as any).error && Ar
 
 /** Brutos que cuentan: vídeos y fotos del proyecto. */
 export function brutosDe(p: Proyecto): [string, Medio][] {
-  return Object.entries(p.medios).filter(([, m]) => m.tipo === 'video' || m.tipo === 'imagen');
+  return Object.entries(p.medios).filter(([, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !m.incluido);
 }
 
 /** Transcribe (si hace falta) y analiza todos los brutos. */

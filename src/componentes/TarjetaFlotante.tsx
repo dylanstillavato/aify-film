@@ -15,6 +15,8 @@ import {
   desenfoqueMovimiento,
   estadoIcono,
   estadoPalabra,
+  estadoPalabraSube,
+  deriveTarjeta,
   estadoTarjeta,
   flotar,
   leerLineas,
@@ -82,12 +84,13 @@ function rgba(hex: string, a: number) {
 
 /** Palabras de una línea, cada una con su entrada. */
 type Cuenta = { desde: number; dur: number; curva: string } | null;
-function Palabras({ texto, tiempos, local, k, color, cuenta }: { texto: string; tiempos: number[]; local: number; k: number; color: string; cuenta?: Cuenta }) {
+function Palabras({ texto, tiempos, local, k, color, cuenta, sube }: { texto: string; tiempos: number[]; local: number; k: number; color: string; cuenta?: Cuenta; sube?: boolean }) {
   const ps = palabras(texto);
   return (
     <span style={{ whiteSpace: 'nowrap' }}>
       {ps.map((w, i) => {
-        const e = estadoPalabra(local, tiempos[i] ?? 0);
+        const s = sube ? estadoPalabraSube(local, tiempos[i] ?? 0) : null;
+        const e = s ? { a: s.a, gris: 1, dy: 0, escala: 1, blur: 0 } : estadoPalabra(local, tiempos[i] ?? 0);
         return (
           <span key={i}>
             {i > 0 && ' '}
@@ -96,7 +99,7 @@ function Palabras({ texto, tiempos, local, k, color, cuenta }: { texto: string; 
                 display: 'inline-block',
                 color,
                 opacity: e.a * e.gris,
-                transform: e.dy > 0.01 || e.escala < 0.999 ? `translateY(${e.dy * k}px) scale(${e.escala})` : undefined,
+                transform: s ? (s.dyEm > 0.002 ? `translateY(${s.dyEm.toFixed(4)}em)` : undefined) : e.dy > 0.01 || e.escala < 0.999 ? `translateY(${e.dy * k}px) scale(${e.escala})` : undefined,
                 transformOrigin: '0% 80%',
                 fontVariantNumeric: cuenta ? 'tabular-nums' : undefined,
                 filter: e.blur > 0.15 ? `blur(${e.blur * k}px)` : undefined,
@@ -138,6 +141,11 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
   const ritmo = Math.max(0.02, n('ritmo', 0.18));
   const porPalabra = d.palabra !== 'no';
   const crece = d.crece !== 'no';
+  // «Entrada de las palabras»: 'sube' = desde abajo y de gris a blanco (la referencia); si no, de desenfocada a nítida.
+  const sube = d.palabraEntra === 'sube';
+  const brillo = d.borde === 'brillo';
+  const juntas = n('tracking', -0.005);
+  const hueco = n('espacio', 0);
   const fondo = g.fondo || COLORES_TARJETA.fondo;
   const colorTexto = g.color || COLORES_TARJETA.texto;
   const acento = g.acento || COLORES_TARJETA.acento;
@@ -163,6 +171,8 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
   const bx = desenfoqueMovimiento(est.vx, recorridoX / k, fps) * k;
   const by = desenfoqueMovimiento(est.vy, recorridoY / k, fps) * k;
   const fl = d.flota === 'no' ? { x: 0, y: 0, giroY: 0, giroX: 0 } : flotar(local);
+  // Deriva de la referencia: nunca está quieta, se va girando muy despacio mientras se ve.
+  const deriva = n('deriva', 0) * deriveTarjeta(local, c.dur);
   const sombra = Math.max(0, n('sombra', 1));
   const idMov = `tf-mov-${c.id.replace(/[^\w-]/g, '')}`;
 
@@ -181,7 +191,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
         <div style={{ flex: 'none', width: lado * k, height: lado * k, opacity: ic.a, transform: `scale(${ic.escala})`, display: 'grid', placeItems: 'center' }}>
           {l.icono && <IconoTarjeta icono={l.icono} color={acento} lado={lado * k} />}
         </div>
-        <Palabras texto={l.texto} tiempos={ts} local={local} k={k} color={colorTexto} cuenta={cuenta} />
+        <Palabras texto={l.texto} tiempos={ts} local={local} k={k} color={colorTexto} cuenta={cuenta} sube={sube} />
       </div>
     );
   };
@@ -211,7 +221,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
           <div
             style={{
               transformOrigin: '30% 50%',
-              transform: `rotateX(${n('giroX', 4) + fl.giroX}deg) rotateY(${n('giroY', 8) + fl.giroY + est.giro}deg) rotateZ(${n('giroZ', 1.5)}deg) scale(${est.escala})`,
+              transform: `rotateX(${n('giroX', 4) + fl.giroX}deg) rotateY(${n('giroY', 8) + fl.giroY + est.giro}deg) rotateZ(${n('giroZ', 1.5) + deriva}deg) scale(${est.escala})`,
               filter: sombra > 0 ? `drop-shadow(0 ${12 * k * sombra}px ${28 * k * sombra}px rgba(0,0,0,${Math.min(0.85, 0.42 * sombra)})) drop-shadow(0 ${2 * k}px ${5 * k}px rgba(0,0,0,${Math.min(0.6, 0.25 * sombra)}))` : undefined,
             }}
           >
@@ -222,8 +232,8 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
                 flexDirection: 'column',
                 background: rgba(fondo, Math.max(0, Math.min(1, n('opacidad', 0.97)))),
                 borderRadius: radio * k,
-                padding: `${relleno * k}px ${relleno * 3.4 * k}px ${relleno * k}px ${relleno * 1.85 * k}px`,
-                minWidth: pw,
+                padding: `${relleno * k}px ${n('rellenoDer', relleno * 3.4) * k}px ${relleno * k}px ${relleno * 1.85 * k}px`,
+                minWidth: Math.max(pw, n('anchoMin', 0) * k),
                 minHeight: ph,
                 boxSizing: 'border-box',
                 clipPath: recorte,
@@ -233,7 +243,7 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
               }}
             >
               {/* Borde de 1 px un poco más claro (y la caja que mide ⌘T). */}
-              <div style={{ position: 'absolute', inset: 0, borderRadius: radio * k, boxShadow: `inset 0 0 0 ${Math.max(1, k)}px rgba(255,255,255,0.07)`, pointerEvents: 'none' }} />
+              <div style={{ position: 'absolute', inset: 0, borderRadius: radio * k, boxShadow: brillo ? `inset 0 0 ${13 * k}px ${1.5 * k}px rgba(104,110,146,0.5), inset 0 ${-5 * k}px ${12 * k}px ${-3 * k}px rgba(150,154,180,0.42)` : `inset 0 0 0 ${Math.max(1, k)}px rgba(255,255,255,0.07)`, pointerEvents: 'none' }} />
               <div style={{ opacity: est.contenido }}>
                 {hayTitulo && (
                   <div style={{ height: (filaT + tam * 0.25) * k, display: 'flex', alignItems: 'center', gap: tamT * 0.4 * k, fontSize: tamT * k, fontWeight: 800, letterSpacing: '-0.01em', paddingBottom: tam * 0.25 * k, boxSizing: 'border-box' }}>
@@ -242,10 +252,10 @@ export function TarjetaFlotante({ c, local: local0, ancho, alto: alto0, fps: fps
                         <ImagenTarjeta id={d.logo} alto={tamT * 1.1 * k} />
                       </div>
                     )}
-                    {titulo.texto.trim() && <Palabras texto={titulo.texto} tiempos={tsT} local={local} k={k} color={colorTexto} cuenta={cuenta} />}
+                    {titulo.texto.trim() && <Palabras texto={titulo.texto} tiempos={tsT} local={local} k={k} color={colorTexto} cuenta={cuenta} sube={sube} />}
                   </div>
                 )}
-                <div style={{ fontSize: tam * k, fontWeight: 640, letterSpacing: '-0.005em' }}>{lineas.map(filaLinea)}</div>
+                <div style={{ fontSize: tam * k, fontWeight: n('peso', 640), letterSpacing: `${juntas}em`, wordSpacing: hueco ? `${hueco}em` : undefined }}>{lineas.map(filaLinea)}</div>
               </div>
             </div>
           </div>

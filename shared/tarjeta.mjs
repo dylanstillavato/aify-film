@@ -51,6 +51,7 @@ export const DATOS_TARJETA = {
   giroZ: '1.5', // grados: inclinada en el sentido de las agujas
   perspectiva: '900', // px a 1080: cuanto menos, más se nota el giro
   flota: 'si',
+  deriva: '0', // grados que se va inclinando de más mientras está en pantalla
   crece: 'si', // la tarjeta crece al llegar cada línea; si no, guarda sitio para todas desde el principio
   entra: 'izquierda',
   durEntra: '0.3',
@@ -163,6 +164,16 @@ export function estadoPalabra(local, tw) {
   return { a: lim((local - tw) / (DUR_PALABRA * 0.6)), blur: 10 * (1 - u), dy: 12 * (1 - u), escala: 0.82 + 0.18 * u, gris: 0.4 + 0.6 * g };
 }
 
+/**
+ * Entrada «sube» (la de la referencia de Mejuto, fotograma a fotograma): la palabra llega desde
+ * abajo y pasa de gris oscuro a blanco, siempre nítida. `dy` en partes del tamaño de la letra.
+ */
+export function estadoPalabraSube(local, tw) {
+  if (local < tw) return { a: 0, dyEm: 0.62 };
+  const u = easeOut((local - tw) / 0.42);
+  return { a: 0.12 + 0.88 * lim((local - tw) / 0.24), dyEm: 0.62 * (1 - u) };
+}
+
 /** Icono de una línea: pop de 0,6 a 1 con fundido, en unos 5 fotogramas. */
 export function estadoIcono(local, ti) {
   if (local < ti) return { a: 0, escala: 0.6 };
@@ -257,6 +268,12 @@ export function estadoTarjeta(local, dur, d = {}) {
 export function desenfoqueMovimiento(v, recorrido, fps = 25, tope = 70) {
   return Math.min(tope, (Math.abs(v) * recorrido) / fps / 2.2);
 }
+
+/** Deriva del giro (0 al entrar → 1 al irse), a ritmo casi constante. */
+export const deriveTarjeta = (local, dur) => {
+  const u = lim(local / Math.max(0.1, dur));
+  return 0.75 * u + 0.25 * u * u * (3 - 2 * u);
+};
 
 /** Flotar: deriva lenta arriba y abajo y un poco de giro (px a 1080 y grados). */
 export function flotar(local) {

@@ -1,10 +1,13 @@
 // Efectos de cámara en la vista previa (zoom de golpe, temblor, latido, glitch): mueve las capas
-// de vídeo y las de la persona recortada (todo lo que lleva `data-camara`), no los textos. El
+// de vídeo y las de la persona recortada (`data-camara` = su pista de vídeo) que tiene por debajo, no
+// los textos. El
 // cálculo es el de shared/efectos.mjs, el mismo que escribe la exportación para ffmpeg.
 import { useEffect, useRef } from 'react';
-import { camaraEn, clipsCamara } from '../../shared/efectos.mjs';
+import { camaraEn } from '../../shared/efectos.mjs';
+import { camaraDePista } from '../../shared/capas.mjs';
 import { EFECTOS_SILUETA, siluetaEn } from '../../shared/documental.mjs';
 import { almacen, reloj } from '../estado';
+import type { Clip, Proyecto } from '../tipos';
 
 export type Cam = { e: number; x: number; y: number; rgb: number };
 
@@ -41,38 +44,56 @@ export function FiltroRgb({ id, desplazamiento }: { id: string; desplazamiento?:
   );
 }
 
+const QUIETA = { tr: '', filtro: '' };
+/** Siluetas (vlog documental) de las pistas que hay por encima de la de vídeo `id`. */
+function siluetasEncima(p: Proyecto, id: string) {
+  const encima = new Set(p.pistas.slice(0, p.pistas.findIndex((x) => x.id === id)).filter((x) => !x.oculta).map((x) => x.id));
+  return p.clips.filter((c) => c.grafico && EFECTOS_SILUETA.includes(c.grafico.tipo) && encima.has(c.pista));
+}
+
 /** Aplica la cámara del cabezal a las capas del lienzo en cada fotograma. */
 export function CamaraVisor({ lienzo }: { lienzo: React.RefObject<HTMLDivElement | null> }) {
   const svg = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let vivo = true;
-    let ultimo = '';
+    let deProyecto: Proyecto | null = null;
+    let dxPuesto = 0;
+    const porPista = new Map<string, { camara: Clip[]; siluetas: Clip[] }>();
     const paso = () => {
       if (!vivo) return;
       requestAnimationFrame(paso);
       const el = lienzo.current;
       if (!el) return;
       const p = almacen.get().proyecto;
-      const clips = clipsCamara(p);
-      const cam: Cam = clips.length ? camaraEn(clips, reloj.get().t) : { e: 1, x: 0, y: 0, rgb: 0 };
-      const ancho = el.clientWidth;
-      const dx = Math.round(cam.rgb * ancho);
-      const tr = transformCamara(cam);
-      const clave = `${tr}|${dx}|${reloj.get().t.toFixed(3)}`;
-      if (clave === ultimo) return;
-      ultimo = clave;
-      for (const o of svg.current?.querySelectorAll<SVGElement>('feConvolveMatrix') || []) {
-        const k = nucleo(o.dataset.rgb === 'b' ? -dx : dx);
-        o.setAttribute('order', k.order);
-        o.setAttribute('kernelMatrix', k.kernelMatrix);
-        o.setAttribute('targetX', k.targetX);
+      const t = reloj.get().t;
+      if (p !== deProyecto) {
+        deProyecto = p;
+        porPista.clear();
+        for (const x of p.pistas) if (x.tipo === 'video') porPista.set(x.id, { camara: camaraDePista(p, x.id) as Clip[], siluetas: siluetasEncima(p, x.id) });
       }
-      // Rebote de exposición después de la silueta en negro: el vídeo (no los textos) ×1,35 … ×1,03.
-      const ocultas = new Set(p.pistas.filter((x) => x.oculta).map((x) => x.id));
-      const sil = siluetaEn(p.clips.filter((c) => c.grafico && EFECTOS_SILUETA.includes(c.grafico.tipo) && !ocultas.has(c.pista)), reloj.get().t, p.fps);
-      const brillo = sil && sil.brillo !== 1 ? ` brightness(${sil.brillo})` : '';
-      const filtro = `${dx ? 'url(#camara-rgb)' : ''}${brillo}`.trim();
+      const ancho = el.clientWidth;
+      const estados = new Map<string, { tr: string; filtro: string }>();
+      let dx = 0;
+      for (const [id, { camara, siluetas }] of porPista) {
+        const cam: Cam = camara.length ? camaraEn(camara, t) : { e: 1, x: 0, y: 0, rgb: 0 };
+        const d = Math.round(cam.rgb * ancho);
+        if (d) dx = d;
+        // Rebote de exposición después de la silueta en negro: el vídeo (no los textos) ×1,35 … ×1,03.
+        const sil = siluetas.length ? siluetaEn(siluetas, t, p.fps) : null;
+        const brillo = sil && sil.brillo !== 1 ? ` brightness(${sil.brillo})` : '';
+        estados.set(id, { tr: transformCamara(cam), filtro: `${d ? 'url(#camara-rgb)' : ''}${brillo}`.trim() });
+      }
+      if (dx !== dxPuesto) {
+        dxPuesto = dx;
+        for (const o of svg.current?.querySelectorAll<SVGElement>('feConvolveMatrix') || []) {
+          const k = nucleo(o.dataset.rgb === 'b' ? -dx : dx);
+          o.setAttribute('order', k.order);
+          o.setAttribute('kernelMatrix', k.kernelMatrix);
+          o.setAttribute('targetX', k.targetX);
+        }
+      }
       for (const capa of el.querySelectorAll<HTMLElement>('[data-camara]')) {
+        const { tr, filtro } = estados.get(capa.dataset.camara || '') ?? QUIETA;
         if (capa.style.transform !== tr) capa.style.transform = tr;
         if (capa.style.filter !== filtro) capa.style.filter = filtro;
       }

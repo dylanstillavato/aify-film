@@ -237,15 +237,15 @@ export function PanelPlantilla() {
         </button>
       )}
 
-      <h4>Subtítulos (T1)</h4>
+      <h4>Subtítulos</h4>
       <EditorEstilo rol="subtitulo" e={proyecto.estilos.subtitulo} />
-      <h4>Títulos (T2)</h4>
+      <h4>Títulos</h4>
       <EditorEstilo rol="titulo" e={proyecto.estilos.titulo} />
 
       <h4>Música</h4>
       <label className="interruptor">
         <input type="checkbox" checked={proyecto.ducking !== false} onChange={(e) => cambiar((p) => ({ ...p, ducking: e.target.checked }))} />
-        Bajar la música cuando se habla (A2 bajo A1)
+        Bajar la música cuando se habla
       </label>
       {actual?.sfx && <p className="ayuda">{actual.sfx}</p>}
 

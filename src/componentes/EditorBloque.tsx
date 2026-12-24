@@ -7,6 +7,8 @@ import { borrarSubtitulos, editarLinea, unirCon } from '../acciones';
 import { almacen, cambiar, palabrasSel, marcarPaso } from '../estado';
 import { tiempoPalabra, anadirLinea } from '../acciones';
 import type { AnimTexto, Clip, Diseno, EfectoTexto, Entrada, LineaDiseno, Salida } from '../tipos';
+import { devolverPalabras } from '../../shared/palabras.mjs';
+import { NumerosPalabra } from './CajaPalabra';
 import { SelectorColor } from './SelectorColor';
 
 const COLORES: { n: string; color: string; negativo: boolean; tono?: 'azul' | 'naranja'; liquido?: boolean; brillo?: boolean }[] = [
@@ -105,7 +107,7 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
   // Una parte abierta cada vez (la primera al elegir el subtítulo); las demás, plegadas.
   const [abierta, setAbierta] = useState(0);
   useEffect(() => setAbierta(0), [c.id]);
-  const conPersona = !!almacen.get().proyecto.estilos.subtitulo.detras;
+  const conPersona = !!(c.estilo ?? almacen.get().proyecto.estilos.subtitulo).detras || !!c.detras;
   // Solo cambia esta parte de este subtítulo (nunca otros seleccionados).
   const lineaDe = (i: number, cambios: Partial<LineaDiseno>) =>
     cambiar((p) => ({
@@ -266,8 +268,9 @@ function EditorLineas({ c, d, palabras, fuentesMac }: { c: Clip; d: Diseno; pala
 
       <h4 className="seccion-editor">Palabras</h4>
       <PalabrasTiempo c={c} />
+      <NumerosPalabra c={c} />
       {c.desplazaPalabras && Object.keys(c.desplazaPalabras).length > 0 && (
-        <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, desplazaPalabras: undefined } : x)) }))}>
+        <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? (devolverPalabras(x) as Clip) : x)) }))}>
           Recolocar las palabras
         </button>
       )}
@@ -350,7 +353,7 @@ function PalabrasTiempo({ c }: { c: Clip }) {
   return (
     <div className="bloque-palabras">
       <div className="campo-cabecera">
-        <span className="tenue">Bordes: cuándo entra y sale. Clic: elegirla para moverla.</span>
+        <span className="tenue">Bordes: cuándo entra y sale. Clic: elegirla para moverla o cambiarle el tamaño y el giro (⌘T).</span>
         {elegidas.length > 0 && <span className="tenue">{elegidas.length} elegida{elegidas.length > 1 ? 's' : ''}: muévelas en el visor</span>}
       </div>
       <div className="palabras-tiempo" style={{ height: ws.length * 19 + 6 }}>
@@ -376,6 +379,25 @@ function PalabrasTiempo({ c }: { c: Clip }) {
         <button className="boton-sec" onClick={() => palabrasSel.set({ clip: c.id, idx: ws.map((_, i) => i) })}>Elegir todas</button>
         {elegidas.length > 0 && (
           <button className="boton-sec" onClick={() => palabrasSel.set({ clip: '', idx: [] })}>Quitar selección</button>
+        )}
+        {elegidas.length === 1 && ws[elegidas[0]] && (
+          <label className="campo" title="Segundo desde el principio del subtítulo en que entra esta palabra">
+            <span>Entra en</span>
+            <input
+              type="number"
+              step={0.04}
+              min={0}
+              max={+(c.dur - 0.05).toFixed(2)}
+              value={+ws[elegidas[0]].s.toFixed(2)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (!Number.isFinite(v)) return;
+                marcarPaso();
+                tiempoPalabra(c.id, elegidas[0], Math.max(0, Math.min((c.finPalabras?.[elegidas[0]] ?? c.dur) - 0.08, v)), c.finPalabras?.[elegidas[0]] ?? null, false);
+              }}
+            />
+            <span className="valor">s</span>
+          </label>
         )}
         {c.finPalabras && (
           <button className="boton-sec" onClick={() => cambiar((p) => ({ ...p, clips: p.clips.map((x) => (x.id === c.id ? { ...x, finPalabras: undefined } : x)) }))}>

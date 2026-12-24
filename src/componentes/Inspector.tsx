@@ -21,10 +21,15 @@ import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, vol
 import { cambiar, useEstado, useMedios, useReloj } from '../estado';
 import type { Clip, Formato } from '../tipos';
 import { claveEn, localDeFuente, medioFotograma, velocidadEn } from '../../shared/modelo.mjs';
+import { nombrePista, papelTexto } from '../../shared/pistas.mjs';
 import { curvaClaveEncuadre } from '../acciones';
 import { alternarClaveVelocidad, cambiarVelocidadCabezal, curvaClaveVelocidad, quitarClavesVelocidad } from '../acciones';
 import { irA } from '../estado';
 import { OrigenClip } from './Reemplazar';
+import { partesDe } from '../../shared/capas.mjs';
+import { esAjuste } from '../../shared/pila.mjs';
+import { EditorEfectos, EditorFusion } from './PilaEfectos';
+import { EditorFondo, EditorIncluido } from './Incluidos';
 import { EditorVentana } from './VentanaFlotante';
 import { EditorDesenfoque } from './EditorDesenfoque';
 import { congelarAqui, duracionCongelado, ponerDuracionCongelado } from '../acciones';
@@ -41,6 +46,8 @@ function Deslizador(props: { etiqueta: string; valor: number; min: number; max: 
   );
 }
 
+const ROL = { titulo: 'Título', subtitulo: 'Subtítulo', grafico: 'Gráfico' } as const;
+
 export function Inspector() {
   const proyecto = useEstado((e) => e.proyecto);
   const seleccion = useEstado((e) => e.seleccion);
@@ -56,7 +63,7 @@ export function Inspector() {
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
-  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : pista.papel === 'grafico' ? 'Gráfico' : 'Subtítulo'} bloques={pista.papel === 'subtitulo' && !!proyecto.estilos.subtitulo.bloques} />;
+  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={clip.grafico ? 'Gráfico' : ROL[papelTexto(proyecto, clip)]} bloques={!clip.grafico && papelTexto(proyecto, clip) === 'subtitulo' && !!(clip.diseno || (clip.estilo ?? proyecto.estilos.subtitulo).bloques)} />;
   if (!clip || !medio || !pista) {
     return (
       <div className="panel inspector">
@@ -94,7 +101,7 @@ export function Inspector() {
             <br />
             <b>Atajos</b>
             <br />
-            Espacio reproducir · J/K/L · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · G pegar a la izquierda (⇧G, todos los huecos) · Esc deseleccionar · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · ⇧F congelar el fotograma del cabezal · Alt al arrastrar un borde = solo ese clip, sin su enlazado · Y deslizar · ⌥ + arrastrar dentro de un clip = deslizar (qué parte del bruto se ve) · ⌥, / ⌥. deslizar un fotograma · ⌥ + soltar un medio encima de un clip = reemplazarlo
+            Espacio reproducir · J atrás, K parar, L adelante (otra vez, más deprisa) · Q / W quitar hasta el cabezal lo de antes / lo de después · M marcador (⇧M, el siguiente) · arrastrar un corte lo mueve; ⌘ + arrastrar un borde recorta y cierra el hueco; ⌥⌘ + arrastrar un clip lo desliza entre sus vecinos · en el monitor de un medio: I / O marcan el tramo, coma lo inserta y punto lo sobrescribe · ←/→ fotograma · ↑/↓ punto de edición · ⌘B cortar en el cabezal · B cuchilla · A selección · ⌫ borrar · ⇧⌫ borrar y cerrar hueco · G pegar a la izquierda (⇧G, todos los huecos) · Esc deseleccionar · N imán · ⌘Z deshacer · ⇧Z ver todo · ⌘A seleccionar todo · ⌥⌘←/→ rotar · U ver los keyframes del clip por propiedades (con ellos elegidos: arrastrar, ⌥ + arrastrar duplica, ⌘C / ⌘V y ⌫; F9 suave) · ⌘T transformar en el visor (escala, giro, perspectiva, recorte) · ⇧F congelar el fotograma del cabezal · Alt al arrastrar un borde = solo ese clip, sin su enlazado · Y deslizar · ⌥ + arrastrar dentro de un clip = deslizar (qué parte del bruto se ve) · ⌥, / ⌥. deslizar un fotograma · ⌥ + soltar un medio encima de un clip = reemplazarlo
           </p>
         </div>
       </div>
@@ -107,7 +114,7 @@ export function Inspector() {
     <div className="panel inspector">
       <div className="panel-titulo">
         <span>{clips.length > 1 ? `${clips.length} clips` : 'Clip'}</span>
-        <span className="tenue">{pista.nombre}</span>
+        <span className="tenue">{nombrePista(proyecto, pista)}</span>
       </div>
       <div className="inspector-cuerpo">
         {ambos && (
@@ -124,12 +131,23 @@ export function Inspector() {
         </div>
         <div className="dato tenue">
           Entra {timecode(clip.start, proyecto.fps)} · dura {clip.dur.toFixed(2)} s
-          <br />
-          Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(finFuente(clip), proyecto.fps)}
+          {!esAjuste(medio) && (
+            <>
+              <br />
+              Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(finFuente(clip), proyecto.fps)}
+            </>
+          )}
         </div>
-        <OrigenClip clip={clip} />
-        {pista.tipo === 'video' && (
+        {esAjuste(medio) && (
           <>
+            <EditorFusion clip={clip} />
+            <EditorEfectos clip={clip} />
+          </>
+        )}
+        {!esAjuste(medio) && <OrigenClip clip={clip} />}
+        {pista.tipo === 'video' && !esAjuste(medio) && (
+          <>
+            <EditorIncluido clip={clip} />
             <h4>Encuadre{clips.length > 1 ? ` · ${clips.filter((c) => c.pista === clip.pista || proyecto.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length} clips` : ''}</h4>
             <div className="fila-giro">
               <button className="boton-sec" onClick={() => rotarSeleccion(-90)} title="Rotar a la izquierda (⌥⌘←)">
@@ -145,11 +163,14 @@ export function Inspector() {
             </div>
             <Encuadre clip={clip} />
             <PanelTransformar clip={clip} ids={seleccion} />
+            <EditorFusion clip={clip} />
+            <EditorEfectos clip={clip} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && !clip.congelado && <Velocidad clip={clip} video />}
             <EditorMovimiento clip={clip} />
             <EditorFundido clip={clip} />
             <Congelar clip={clip} fps={proyecto.fps} />
+            {!medio.incluido && <EditorFondo clip={clip} />}
             <EditorVentana clip={clip} />
             <EditorDesenfoque clip={clip} fps={proyecto.fps} />
             <p className="ayuda">El color (look, a mano y trato de cine) está en la pestaña Color, a la izquierda.</p>
@@ -256,6 +277,13 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             <EditorMovimiento clip={clip} />
             <h4 className="seccion-editor">Movimiento</h4>
             <Encuadre clip={clip} texto />
+          </>
+        )}
+        {/* Los efectos de cámara, el flash y las siluetas no pintan nada propio: cambian el vídeo de debajo. */}
+        {!(clip.grafico && !partesDe(almacen.get().proyecto, clip).length) && (
+          <>
+            <EditorFusion clip={clip} texto />
+            <EditorEfectos clip={clip} />
           </>
         )}
         <PanelTransformar clip={clip} ids={almacen.get().seleccion} />

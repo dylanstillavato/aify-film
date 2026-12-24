@@ -14,6 +14,7 @@
 // 5. Versiones v1, v2… guardadas en el proyecto y las elecciones que se aprenden.
 
 import { aFotograma, nuevoId } from './modelo.mjs';
+import { esTitulo, pistaDePapel } from './pistas.mjs';
 
 const lim = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
@@ -382,10 +383,11 @@ export function montarVersion(p, v) {
   const v1 = p.pistas.find((t) => t.id === 'v1') || p.pistas.filter((t) => t.tipo === 'video').pop();
   const v2 = p.pistas.find((t) => t.tipo === 'video' && t.id !== v1?.id);
   const voz = p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'voz');
-  const tit = p.pistas.find((t) => t.tipo === 'texto' && t.papel === 'titulo');
+  const tit = pistaDePapel(p, 'titulo');
   if (!v1) return p;
-  const fuera = new Set([v1.id, v2?.id, voz?.id, tit?.id].filter(Boolean));
-  const clips = p.clips.filter((c) => !fuera.has(c.pista));
+  const fuera = new Set([v1.id, v2?.id, voz?.id].filter(Boolean));
+  // De la pista de títulos, solo los títulos (puede tener gráficos u otros textos puestos a mano).
+  const clips = p.clips.filter((c) => !fuera.has(c.pista) && !(c.pista === tit?.id && !c.grafico && esTitulo(p, c)));
   let t = 0;
   for (const c of v.cortes) {
     const m = p.medios[c.medio];

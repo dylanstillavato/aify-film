@@ -17,13 +17,19 @@ import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from 
 import { audioDe, despertarAudio } from './audioPrevia';
 import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
 import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
+import { marcha } from './marcha';
+import { crearGrupo, FondoVisor } from './fondoVisor';
 import { crearMarco, movido, vestirMarco, type Movido } from './movimientoVisor';
+import { conOpacidad, esAjuste, hayPila } from '../shared/pila.mjs';
+import { FiltroPila, fusionVista, opacidadVista, opacoVista } from './pilaVisor';
 import type { Clip, EstadoMedio, Medio, Proyecto } from './tipos';
 
 interface Ranura {
   el: HTMLMediaElement;
   marco: HTMLElement | null; // entrada, salida y zoom de la escena (src/movimientoVisor.ts)
+  fondo?: FondoVisor | null; // fondo del clip (src/fondoVisor.ts)
   lut?: LienzoLut | null; // lienzo con el LUT en directo (vídeo con un look .cube)
+  pila?: FiltroPila; // sus efectos, mientras dura un encadenado (cada lado lleva los suyos)
   clipId: string | null;
   src: string;
   objetivo: number | null;
@@ -61,6 +67,7 @@ class MotorPista {
   img: HTMLImageElement | null = null;
   lutImg: LienzoLut | null = null;
   marcoImg: HTMLElement | null = null;
+  fondoImg: FondoVisor | null = null;
   /** Envoltura de los medios de la pista: lleva el tratamiento del clip activo (filtro y viñeta). */
   envoltura: HTMLDivElement | null = null;
   vineta: HTMLDivElement | null = null;
@@ -71,6 +78,9 @@ class MotorPista {
   lienzoFondo: HTMLCanvasElement | null = null;
   /** Zonas desenfocadas del clip activo (encima de los medios, dentro de la envoltura). */
   capaZonas: HTMLDivElement | null = null;
+  /** Todo lo de la pista (ventana y medios): lleva la pila de efectos y la opacidad del clip activo. */
+  caja: HTMLDivElement | null = null;
+  pila: FiltroPila | null = null;
   efectosClave = '';
   constructor(
     public pistaId: string,
@@ -79,14 +89,19 @@ class MotorPista {
   ) {
     let capa = capaPista;
     if (esVideo && capaPista) {
+      this.caja = document.createElement('div');
+      this.caja.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+      capaPista.appendChild(this.caja);
+      this.pila = new FiltroPila(`pila-${pistaId}`);
       this.envoltura = document.createElement('div');
       this.envoltura.className = 'capa-trato';
       this.envoltura.style.cssText = 'position:absolute;inset:0;overflow:hidden';
-      capaPista.appendChild(this.envoltura);
+      this.caja.appendChild(this.envoltura);
       capa = this.envoltura;
     }
     const crear = () => {
-      const marco = esVideo && capa ? crearMarco(capa) : null;
+      const grupo = esVideo && capa ? crearGrupo(capa) : null;
+      const marco = grupo ? crearMarco(grupo) : null;
       const el = esVideo ? document.createElement('video') : document.createElement('audio');
       el.preload = 'auto';
       el.crossOrigin = 'anonymous';
@@ -98,7 +113,7 @@ class MotorPista {
         v.style.opacity = '0';
         marco?.appendChild(v);
       }
-      const r: Ranura = { el, marco, clipId: null, src: '', objetivo: null };
+      const r: Ranura = { el, marco, fondo: grupo ? new FondoVisor(grupo) : null, clipId: null, src: '', objetivo: null };
       if (marco) {
         const l = new LienzoLut();
         if (l.disponible) {
@@ -119,7 +134,9 @@ class MotorPista {
       this.img = document.createElement('img');
       this.img.className = 'capa-medio';
       this.img.style.opacity = '0';
-      this.marcoImg = crearMarco(capa);
+      const grupo = crearGrupo(capa);
+      this.fondoImg = new FondoVisor(grupo);
+      this.marcoImg = crearMarco(grupo);
       this.marcoImg.appendChild(this.img);
       const l = new LienzoLut();
       if (l.disponible) {
@@ -142,7 +159,7 @@ class MotorPista {
       this.lienzoFondo = document.createElement('canvas');
       this.lienzoFondo.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:none';
       this.fondoVentana.appendChild(this.lienzoFondo);
-      capaPista.insertBefore(this.fondoVentana, this.envoltura);
+      this.caja!.insertBefore(this.fondoVentana, this.envoltura);
     }
   }
 
@@ -324,6 +341,33 @@ class MotorPista {
     }
   }
 
+  /**
+   * Pila de efectos, opacidad y modo de fusión (shared/pila.mjs), después de todo lo demás del clip. En un
+   * encadenado cada lado lleva la suya, en el grupo de su reproductor.
+   */
+  private efectosPila(p: Proyecto, c: Clip | null, t: number, W: number, H: number, encadenado: boolean) {
+    const caja = this.caja;
+    if (!caja) return;
+    const poner = (el: HTMLElement, k: 'filter' | 'opacity' | 'mixBlendMode', v: string) => el.style[k] !== v && (el.style[k] = v as any);
+    const solo = c && !encadenado ? c : null;
+    poner(caja, 'filter', solo ? this.pila!.poner(p, solo, t, anchoDe(caja), W, H, opacoVista(p, solo, p.medios[solo.medio])) : '');
+    poner(caja, 'opacity', solo ? opacidadVista(p, solo, t) : '');
+    poner(caja.parentElement!, 'mixBlendMode', c ? fusionVista(p, this.pistaId, t) : '');
+    if (encadenado) return;
+    for (const r of this.ranuras) if (r.pila) this.vestirGrupo(r, '', '', '');
+  }
+  private vestirGrupo(r: Ranura, filtro: string, opacidad: string, z: string) {
+    const g = r.marco?.parentElement;
+    if (!g || (!filtro && !r.pila)) return;
+    if (!filtro) {
+      r.pila?.quitar();
+      r.pila = undefined;
+    }
+    g.style.filter = filtro;
+    g.style.opacity = opacidad;
+    g.style.zIndex = z;
+  }
+
   /** ¿El look del clip se pone en directo (LUT .cube en WebGL) en vez de con su proxy con color? */
   private lutVivo(c: Clip | null) {
     return !!c?.look && esCubo(c.look) && !cuboRoto(c.look) && (this.esVideo ? !!this.ranuras[0].lut : !!this.lutImg);
@@ -333,19 +377,34 @@ class MotorPista {
    * Enseña la ranura con su encuadre: el vídeo tal cual o, con un LUT en directo, su lienzo (el
    * vídeo sigue sonando y descodificando debajo, invisible). false si el LUT aún no ha llegado.
    */
-  private mostrar(r: Ranura, c: Clip, opacidad: number, z: string, enc: Clip, m: Medio | undefined, W: number, H: number, brillo: number, mov: Movido | null) {
+  private mostrar(r: Ranura, c: Clip, opacidad: number, z: string, enc: Clip, m: Medio | undefined, W: number, H: number, brillo: number, mov: Movido | null, lado: { p: Proyecto; t: number } | null = null) {
+    if (lado && r.marco && (hayPila(c) || conOpacidad(c))) {
+      // En un encadenado, los efectos y la mezcla van en su grupo: primero los efectos y luego la mezcla.
+      r.pila ??= new FiltroPila(`pila-${this.pistaId}-${this.ranuras.indexOf(r)}`);
+      const f = r.pila.poner(lado.p, c, lado.t, anchoDe(r.marco), W, H, opacoVista(lado.p, c, m));
+      this.vestirGrupo(r, f || 'none', String(+(opacidad * Number(opacidadVista(lado.p, c, lado.t) || 1)).toFixed(4)), z || '0');
+      if (opacidad > 0) opacidad = 1;
+    }
     const v = r.el as HTMLVideoElement;
     vestirMarco(r.marco, mov, r.marco ? anchoDe(r.marco) / W : 0, z);
+    // Con fondo, la mezcla de un encadenado es de los dos a la vez (el clip y su fondo).
+    const conFondo = (el: CanvasImageSource) => {
+      if (!c.fondo) return r.fondo?.quitar();
+      r.fondo?.pintar(c, m, el, W, H, { op: mov?.op, mezcla: opacidad, brillo, z });
+      if (opacidad > 0) opacidad = 1;
+    };
     if (this.lutVivo(c) && r.lut) {
       const cb = cubo(c.look!);
       const ok = !!cb && v.readyState >= 2 && r.lut.pintar(v, cb);
       v.style.opacity = '0';
+      conFondo(r.lut.canvas);
       r.lut.canvas.style.opacity = ok ? String(opacidad) : '0';
       r.lut.canvas.style.zIndex = z;
       colocarMedio(r.lut.canvas, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc, mov?.M);
       return ok || opacidad === 0;
     }
     if (r.lut) r.lut.canvas.style.opacity = '0';
+    conFondo(v);
     v.style.opacity = String(opacidad);
     v.style.zIndex = z;
     colocarMedio(v, enc, m, W, H, brillo, c.radio ? encuadreEn(c, 0) : enc, mov?.M);
@@ -371,7 +430,7 @@ class MotorPista {
   private piezas(p: Proyecto): Clip[] {
     if (this.cachePiezas.clips !== p.clips) {
       const propios = p.clips.filter((c) => c.pista === this.pistaId);
-      this.cachePiezas = { clips: p.clips, lista: this.esVideo ? piezasPista(propios, p.medios, p.fps) : propios.sort((a, b) => a.start - b.start) };
+      this.cachePiezas = { clips: p.clips, lista: this.esVideo ? piezasPista(propios.filter((c) => !esAjuste(p.medios[c.medio])), p.medios, p.fps) : propios.sort((a, b) => a.start - b.start) };
     }
     return this.cachePiezas.lista;
   }
@@ -409,6 +468,8 @@ class MotorPista {
         const enc = encuadreEn(activo, t - activo.start);
         const mov = movido(p, activo, p.medios[activo.medio], t - activo.start, W, H);
         vestirMarco(this.marcoImg, mov, this.marcoImg ? anchoDe(this.marcoImg) / W : 0);
+        if (activo.fondo) this.fondoImg?.pintar(activo, p.medios[activo.medio], this.lutVivo(activo) && this.lutImg ? this.lutImg.canvas : this.img, W, H, { op: mov?.op, brillo });
+        else this.fondoImg?.quitar();
         if (this.lutVivo(activo) && this.lutImg) {
           const cb = cubo(activo.look!);
           const ok = !!cb && this.img.complete && this.lutImg.pintar(this.img, cb);
@@ -423,6 +484,7 @@ class MotorPista {
         }
       } else {
         vestirMarco(this.marcoImg, null, 0);
+        this.fondoImg?.quitar();
         this.img.style.opacity = '0';
         if (this.lutImg) this.lutImg.canvas.style.opacity = '0';
       }
@@ -437,7 +499,7 @@ class MotorPista {
       // Con velocidad (constante o con claves), el bruto avanza a otro ritmo: el vídeo y su sonido
       // a la vez, el sonido sin cambiar el tono.
       const esperado = this.esVideo ? fuenteQuieta(activo!, t - activo!.start, p.fps, reproduciendo) : fuenteEn(activo!, t - activo!.start);
-      const ritmo = esConstante(real) ? factorConstante(real) : velocidadEn(real!, t - real!.start);
+      const ritmo = (esConstante(real) ? factorConstante(real) : velocidadEn(real!, t - real!.start)) * Math.max(1, marcha.get()); // con L, ×2, ×4…
       rActivo = this.ranuras.find((r) => r.clipId === activo!.id) || this.ranuras.find((r) => r.clipId !== siguiente?.id) || this.ranuras[0];
       // También si cambia la URL del mismo clip (proxy rehecho tras limpiarlo, o el de color ya listo).
       if (rActivo.clipId !== activo!.id || rActivo.src !== url(activo)) this.cargar(rActivo, activo!, url(activo)!, esperado);
@@ -464,7 +526,7 @@ class MotorPista {
         if (Math.abs(el.currentTime - esperado) > 1 / (2 * p.fps)) this.buscar(rActivo, esperado);
       }
       if (this.esVideo) {
-        if (!this.mostrar(rActivo, activo!, oculta ? 0 : 1, extra ? '1' : '', encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo, movido(p, activo!, p.medios[activo!.medio], t - activo!.start, W, H))) listo = false;
+        if (!this.mostrar(rActivo, activo!, oculta ? 0 : 1, extra ? '1' : '', encuadreEn(activo!, t - activo!.start), p.medios[activo!.medio], W, H, brillo, movido(p, activo!, p.medios[activo!.medio], t - activo!.start, W, H), extra ? { p, t } : null)) listo = false;
       } else {
         el.muted = muda;
         // Fundidos de entrada y salida del clip.
@@ -493,7 +555,7 @@ class MotorPista {
         if (rExtra.clipId !== extra.id || rExtra.src !== url(extra)) this.cargar(rExtra, extra, url(extra)!, esperadoB);
         const el = rExtra.el;
         // B con su velocidad (constante o con claves), como el clip activo.
-        const ritmoB = velocidadEn(extra, Math.max(0, local - ((extra as any)._congela || 0) / p.fps));
+        const ritmoB = velocidadEn(extra, Math.max(0, local - ((extra as any)._congela || 0) / p.fps)) * Math.max(1, marcha.get());
         if (Math.abs(el.playbackRate - ritmoB) > 0.01) el.playbackRate = Math.min(16, Math.max(0.0625, ritmoB));
         const desvio = Math.abs(el.currentTime - esperadoB);
         if (reproduciendo && !quieto) {
@@ -505,7 +567,7 @@ class MotorPista {
           if (!el.paused) el.pause();
           if (desvio > 1 / (2 * p.fps)) this.buscar(rExtra, esperadoB);
         }
-        this.mostrar(rExtra, extra, oculta ? 0 : mezcla, '2', encuadreEn(extra, local), p.medios[extra.medio], W, H, 1, movido(p, extra, p.medios[extra.medio], local, W, H));
+        this.mostrar(rExtra, extra, oculta ? 0 : mezcla, '2', encuadreEn(extra, local), p.medios[extra.medio], W, H, 1, movido(p, extra, p.medios[extra.medio], local, W, H), { p, t });
       }
     }
     if (this.esVideo) {
@@ -514,10 +576,12 @@ class MotorPista {
       if (vis && tipoActivo === 'imagen') el = this.lutVivo(vis) && this.lutImg ? this.lutImg.canvas : this.img;
       else if (vis && rActivo) el = this.lutVivo(vis) && rActivo.lut ? rActivo.lut.canvas : (rActivo.el as HTMLVideoElement);
       this.efectos(vis, t, p, W, H, el, vis ? p.medios[vis.medio] : undefined);
+      this.efectosPila(p, vis, t, W, H, !!extra);
     }
     for (const r of this.ranuras) {
       if (r === rActivo || r === rExtra) continue;
       vestirMarco(r.marco, null, 0);
+      r.fondo?.quitar();
       if (!r.el.paused) r.el.pause();
       if (this.esVideo) {
         (r.el as HTMLVideoElement).style.opacity = '0';
@@ -540,8 +604,11 @@ class MotorPista {
     this.img?.remove();
     for (const r of this.ranuras) r.lut?.canvas.remove();
     this.lutImg?.canvas.remove();
-    for (const r of this.ranuras) r.marco?.remove();
-    this.marcoImg?.remove();
+    for (const r of this.ranuras) r.marco?.parentElement?.remove();
+    this.marcoImg?.parentElement?.remove();
+    this.pila?.quitar();
+    for (const r of this.ranuras) r.pila?.quitar();
+    this.caja?.remove();
   }
 }
 
