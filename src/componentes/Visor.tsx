@@ -1,7 +1,8 @@
-import { detrasEfectivo, hayDetrasAMano } from '../../shared/detras.mjs';
-import { useEffect, useRef, useState } from 'react';
-import { efectoPersona } from './Efectos';
-import { duracionProyecto, FORMATOS, pistasVideoAbajoArriba, timecode, ZONA_SEGURA_REEL } from '../../shared/modelo.mjs';
+import { banderasCapas, fotosDeTanda, pilaDeCapas, tandasDe } from '../../shared/capas.mjs';
+import type { Tanda } from '../../shared/capas.mjs';
+import { EFECTOS_SILUETA } from '../../shared/documental.mjs';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { duracionProyecto, FORMATOS, timecode, ZONA_SEGURA_REEL } from '../../shared/modelo.mjs';
 import { saltarEdicion } from '../acciones';
 import { ajustar, almacen, medios, reloj, reproducir, useEstado, useReloj } from '../estado';
 import { Motor } from '../motor';
@@ -84,56 +85,50 @@ export function Visor() {
     return () => ro.disconnect();
   }, [w, h, calidad]);
 
-  const pistasV = pistasVideoAbajoArriba(proyecto);
   const z = ZONA_SEGURA_REEL;
 
-  // Detrás de la persona / negativo: del proyecto o de la plantilla de algún tramo.
-  const subDetras = !!proyecto.estilos.subtitulo.detras || proyecto.clips.some((c) => c.estilo?.detras || efectoPersona(c.grafico)) || hayDetrasAMano(proyecto);
-  const subNegativo = !!proyecto.estilos.subtitulo.negativo || proyecto.clips.some((c) => c.estilo?.negativo || (c.grafico?.tipo === 'emoji' && c.grafico.datos.unicolor === 'neg'));
-  // Algún texto marcado «delante de la persona»: se pinta en otra capa por encima de la silueta.
-  // Con algo marcado «detrás» a mano, lo demás (subtítulos de estilo normal, títulos…) va delante.
-  const hayDelante = subDetras && (proyecto.clips.some((c) => c.delante || c.detras === false || !!c.grafico || c.diseno?.lineas.some((l) => l.delante)) || (hayDetrasAMano(proyecto) && proyecto.clips.some((c) => !!c.texto && !detrasEfectivo(proyecto, c))));
+  // La pila de capas (shared/capas.mjs): el orden de las pistas es el de la pantalla. Cada pista de
+  // vídeo ocupa un nivel y cada tanda de textos y gráficos, unos cuantos seguidos.
+  const { nivel, tandas } = useMemo(() => {
+    const b = banderasCapas(proyecto);
+    const pila = pilaDeCapas(proyecto, { conPersona: b.subDetras && b.delante });
+    const unica = tandasDe(pila).length === 1;
+    const nivel = new Map<string, number>();
+    const tandas: { tanda: Tanda; z: number; fotos: ReturnType<typeof fotosDeTanda> }[] = [];
+    let n = 1;
+    for (const x of pila) {
+      if (x.tipo === 'video') nivel.set((x as { pista: string }).pista, n++);
+      else {
+        tandas.push({ tanda: x as Tanda, z: n, fotos: fotosDeTanda(proyecto, x, b, unica) });
+        n += NIVELES_TANDA;
+      }
+    }
+    return { nivel, tandas };
+  }, [proyecto]);
+  // Siempre en el mismo orden en el documento: al cambiar de sitio una pista solo cambia su nivel (mover
+  // un <video> de sitio lo pararía).
+  const pistasV = proyecto.pistas.filter((p) => p.tipo === 'video').sort((a, b) => (a.id < b.id ? -1 : 1));
   return (
     <div className="visor">
       <DefsColor />
       <div className="visor-caja" ref={caja}>
         <div className="lienzo" ref={lienzo}>
-          {pistasV.map((p, i) => (
-            <div
-              key={p.id}
-              className="capa"
-              data-camara=""
-              style={{ zIndex: i + 1 }}
-              ref={(el) => {
-                if (el) capas.current.set(p.id, el);
-              }}
-            />
-          ))}
-          {subDetras || subNegativo ? (
-            <>
-              <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
-                <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={subNegativo ? 'normal' : undefined} capa={hayDelante ? 'detras' : undefined} />
-              </div>
-              {subNegativo && <CapasNegativo ancho={anchoLienzo} lado={hayDelante ? 'detras' : undefined} />}
-              {subDetras && <CapaPersona capas={capas} />}
-              {hayDelante && (
-                <>
-                  <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>
-                    <CapaTextos ancho={anchoLienzo} solo="subtitulos" parte={subNegativo ? 'normal' : undefined} capa="delante" />
-                  </div>
-                  {subNegativo && <CapasNegativo ancho={anchoLienzo} lado="delante" z={42} />}
-                </>
-              )}
-              <div style={{ position: 'absolute', inset: 0, zIndex: 42, pointerEvents: 'none' }}>
-                <CapaTextos ancho={anchoLienzo} solo="titulos" />
-              </div>
-            </>
-          ) : (
-            <div style={{ position: 'absolute', inset: 0, zIndex: 40, pointerEvents: 'none' }}>
-              <CapaTextos ancho={anchoLienzo} />
-            </div>
-          )}
-          {proyecto.clips.some((c) => c.grafico?.tipo === 'flashpersona' || c.grafico?.tipo === 'siluetanegro' || c.grafico?.tipo === 'siluetaparpadeo') && <FlashPersona capas={capas} z={subDetras ? 41 : 39} />}
+          <div className="pila-capas">
+            {pistasV.map((p) => (
+              <div
+                key={p.id}
+                className="capa"
+                data-camara={p.id}
+                style={{ zIndex: nivel.get(p.id) ?? 0 }}
+                ref={(el) => {
+                  if (el) capas.current.set(p.id, el);
+                }}
+              />
+            ))}
+            {tandas.map(({ tanda, z, fotos }, i) => (
+              <TandaVisor key={tanda.id} tanda={tanda} z={z} fotos={fotos} primera={i === 0} ancho={anchoLienzo} capas={capas} />
+            ))}
+          </div>
           <CamaraVisor lienzo={lienzo} />
           <MoverEnVisor />
           <CajaTransformar />
@@ -174,6 +169,35 @@ export function Visor() {
         )}
       </div>
     </div>
+  );
+}
+
+/** Niveles que ocupa una tanda: plano repintado, detrás, persona y delante. */
+const NIVELES_TANDA = 4;
+
+/**
+ * Una tanda de textos y gráficos con lo que lleva alrededor, en el mismo orden en que la compone la
+ * exportación (ponerTanda, electron/exportar.mjs): efectos de la escena, lo que va detrás de la persona,
+ * la persona recortada y lo de delante; en cada paso, lo normal y luego lo que va en negativo.
+ */
+function TandaVisor({ tanda, z, fotos, primera, ancho, capas }: { tanda: Tanda; z: number; fotos: ReturnType<typeof fotosDeTanda>; primera: boolean; ancho: number; capas: React.MutableRefObject<Map<string, HTMLDivElement>> }) {
+  const conEfecto = useEstado((e) => e.proyecto.clips.some((c) => (c.grafico?.tipo === 'flashpersona' || EFECTOS_SILUETA.includes(c.grafico?.tipo as string)) && tanda.pistas.includes(c.pista)));
+  const paso = (f: typeof fotos.base, nivel: number) =>
+    f && (
+      <>
+        <div style={{ position: 'absolute', inset: 0, zIndex: nivel, pointerEvents: 'none' }}>
+          <CapaTextos ancho={ancho} pistas={f.pistas} cromos={f.cromos} parte={fotos.negativo ? 'normal' : undefined} capa={f.capa ?? undefined} />
+        </div>
+        {fotos.negativo && <CapasNegativo ancho={ancho} pistas={f.pistas} lado={f.capa ?? undefined} z={nivel} />}
+      </>
+    );
+  return (
+    <>
+      {paso(fotos.base, z + 1)}
+      {fotos.persona && <CapaPersona capas={capas} tanda={tanda} z={z + 2} zFondo={primera ? z : undefined} />}
+      {conEfecto && <FlashPersona capas={capas} tanda={tanda} z={fotos.persona ? z + 2 : z} />}
+      {paso(fotos.delante, z + 3)}
+    </>
   );
 }
 

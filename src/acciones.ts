@@ -12,6 +12,7 @@ import { lookEnDirecto } from './lutVivo';
 import { FUNDIDO_DEF, FUNDIDO_VOZ, clipAntes, clipDespues, durFundido } from '../shared/transiciones.mjs';
 import { COLOR_NEUTRO, congelarEn } from '../shared/modelo.mjs';
 import { cerrarHueco, cerrarTodos, huecoPara } from '../shared/huecos.mjs';
+import { enPista, esPistaVoz, esTitulo, papelTexto, pistaDePapel, reordenarPista } from '../shared/pistas.mjs';
 import { separarCompuesto, unirClips } from '../shared/compuestos.mjs';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
@@ -520,7 +521,27 @@ export function quitarSilencios(umbral = 0.45, respiro = 0.12) {
 }
 
 // ── Fase 4: subtítulos y títulos ─────────────────────────────────
-const pistaDe = (p: Proyecto, papel: string) => p.pistas.find((t) => t.tipo === 'texto' && t.papel === papel);
+type PapelTexto = NonNullable<Clip['papel']>;
+
+/** Un texto de ese papel que no es un gráfico (en su pista puede haber otras cosas puestas a mano). */
+const deEsePapel = (p: Proyecto, c: Clip, papel: PapelTexto) => !c.grafico && papelTexto(p, c) === papel;
+
+/**
+ * Pista para textos nuevos de ese papel: la de siempre (o una nueva si no hay). Si ahí hay algo de otro
+ * tipo que se pisaría (`estorba`: gráficos, títulos entre los subtítulos…), otra del mismo papel o una
+ * nueva justo encima. Devuelve también la de siempre (`principal`).
+ */
+function pistaParaTexto(p: Proyecto, papel: PapelTexto, estorba: (c: Clip) => boolean = () => true): { p: Proyecto; pista: Pista; principal: Pista } {
+  const principal = pistaDePapel(p, papel) as Pista | undefined;
+  const libre = (t: Pista) => !p.clips.some((c) => c.pista === t.id && !deEsePapel(p, c, papel) && estorba(c));
+  const pista = principal && [principal, ...p.pistas.filter((t) => t.tipo === 'texto' && t.papel === papel && t.id !== principal.id && !t.bloqueada && !p.clips.some((c) => c.pista === t.id))].find(libre);
+  if (principal && pista) return { p, pista, principal };
+  const n = nuevaPista(p, 'texto', principal?.id ?? null, papel);
+  const nueva = (n.p as Proyecto).pistas.find((t) => t.id === n.id)!;
+  return { p: n.p as Proyecto, pista: nueva, principal: principal ?? nueva };
+}
+/** ¿Toca el clip alguno de los tramos? (sin tramos, todo el montaje). */
+const tocaTramos = (rangos?: [number, number][]) => (c: Clip) => !rangos || rangos.some(([a, b]) => c.start < b && fin(c) > a);
 
 /** Agrupa las palabras del montaje según el modo y crea los subtítulos (sustituye los que haya). */
 export function generarSubtitulos(modo: 'palabra' | 'frase' | 'n-palabras', n = 3, rangos?: [number, number][]) {
@@ -552,8 +573,9 @@ export function generarSubtitulos(modo: 'palabra' | 'frase' | 'n-palabras', n = 
   }
   if (g.length) grupos.push(g);
   cambiar((p) => {
-    const pista = pistaDe(p, 'subtitulo');
-    if (!pista) return p;
+    const destino = pistaParaTexto(p, 'subtitulo', tocaTramos(rangos));
+    const { pista, principal } = destino;
+    p = destino.p;
     const fps = p.fps;
     const nuevos: Clip[] = grupos.map((gr, k) => {
       const ini = aFotograma(gr[0].s, fps);
@@ -571,7 +593,7 @@ export function generarSubtitulos(modo: 'palabra' | 'frase' | 'n-palabras', n = 
       return { id: nuevoId('c'), medio: '', pista: pista.id, start: ini, in: 0, dur: Math.max(1 / fps, aFotograma(finG, fps) - ini), texto, tiempos };
     });
     const dentro = (c: Clip) => !rangos || rangos.some(([a, b]) => c.start >= a - 0.02 && c.start < b);
-    return { ...p, modoSubtitulos: { modo, palabras: n }, clips: [...p.clips.filter((c) => !(c.pista === pista.id && dentro(c))), ...nuevos] };
+    return { ...p, modoSubtitulos: { modo, palabras: n }, clips: [...p.clips.filter((c) => !([pista.id, principal.id].includes(c.pista) && deEsePapel(p, c, 'subtitulo') && dentro(c))), ...nuevos] };
   });
   return grupos.length;
 }
@@ -643,10 +665,10 @@ export async function subtitulosConEstilo(pl: Plantilla, todo = false) {
 /** Los subtítulos de esos tramos llevan este estilo (su plantilla). */
 function marcarEstiloTramo(rangos: [number, number][], estilo: EstiloTexto) {
   cambiarSinPaso((p) => {
-    const pista = pistaDe(p, 'subtitulo');
+    const pista = pistaDePapel(p, 'subtitulo');
     if (!pista) return p;
     const dentro = (c: Clip) => rangos.some(([a, b]) => c.start >= a - 0.05 && c.start < b);
-    return { ...p, clips: p.clips.map((c) => (c.pista === pista.id && dentro(c) ? { ...c, estilo } : c)) };
+    return { ...p, clips: p.clips.map((c) => (!!c.texto && deEsePapel(p, c, 'subtitulo') && (c.pista === pista.id || !c.estilo) && dentro(c) ? { ...c, estilo } : c)) };
   });
 }
 
@@ -740,8 +762,9 @@ export async function generarBloques(planes: Record<string, Seg[]> | null, rango
   };
   const sonidos: { ruta: string; t: number; vol: number }[] = [];
   cambiar((p) => {
-    const pista = pistaDe(p, 'subtitulo');
-    if (!pista) return p;
+    const destino = pistaParaTexto(p, 'subtitulo', tocaTramos(rangos));
+    const { pista, principal } = destino;
+    p = destino.p;
     const fps = p.fps;
     const nuevos: Clip[] = [];
     grupos.forEach(([clipId, ws], gi) => {
@@ -782,23 +805,23 @@ export async function generarBloques(planes: Record<string, Seg[]> | null, rango
       }
     });
     const dentro = (c: Clip) => !rangos || rangos.some(([a, b]) => c.start >= a - 0.02 && c.start < b);
-    return { ...p, modoSubtitulos: { modo: 'palabra', palabras: 1 }, clips: [...p.clips.filter((c) => !(c.pista === pista.id && dentro(c))), ...nuevos] };
+    return { ...p, modoSubtitulos: { modo: 'palabra', palabras: 1 }, clips: [...p.clips.filter((c) => !([pista.id, principal.id].includes(c.pista) && deEsePapel(p, c, 'subtitulo') && dentro(c))), ...nuevos] };
   });
   if (sonidos.length) await ponerSonidosBloques(sonidos.filter((x) => x.ruta), rangos);
   return grupos.length;
 }
 
-/** Los efectos de los bloques van a su propia pista «SFX textos» (se rehacen enteros). */
+/** Los efectos de los bloques van a su propia pista de audio (`uso: 'sfx-textos'`; se rehacen enteros). */
 async function ponerSonidosBloques(lista: { ruta: string; t: number; vol: number }[], rangos?: [number, number][]) {
   const ids = await importar([...new Set(lista.map((x) => x.ruta))]);
   const porRuta = new Map<string, string>();
   const p0 = proy();
   for (const id of ids) porRuta.set(p0.medios[id]?.ruta, id);
   cambiar((p) => {
-    let pista = p.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX textos');
+    let pista = p.pistas.find((t) => t.uso === 'sfx-textos');
     if (!pista) {
       const r = nuevaPista(p, 'audio');
-      p = { ...(r.p as Proyecto), pistas: (r.p as Proyecto).pistas.map((t) => (t.id === r.id ? { ...t, nombre: 'SFX textos', papel: 'sfx' } : t)) };
+      p = { ...(r.p as Proyecto), pistas: (r.p as Proyecto).pistas.map((t) => (t.id === r.id ? { ...t, uso: 'sfx-textos' as const, papel: 'sfx' as const } : t)) };
       pista = p.pistas.find((t) => t.id === r.id)!;
     }
     const dentro = (c: Clip) => !rangos || rangos.some(([a, b]) => c.start >= a - 0.2 && c.start < b);
@@ -927,8 +950,9 @@ function insertarEn(rol: 'subtitulo' | 'titulo', t: number) {
   let hecho = false;
   cambiar(
     (p) => {
-      const pista = pistaDe(p, rol);
-      if (!pista) return p;
+      const destino = pistaParaTexto(p, rol, (c) => c.start < t + 0.3 && fin(c) > t + 1e-3);
+      const { pista } = destino;
+      p = destino.p;
       const h = hacerHueco(p, pista.id, t);
       if (!h) return p;
       hecho = true;
@@ -965,8 +989,7 @@ export function insertarJunto(id: string, dir: -1 | 1) {
   const p = proy();
   const c = p.clips.find((x) => x.id === id);
   if (!c) return null;
-  const pista = p.pistas.find((t) => t.id === c.pista);
-  const rol = pista?.papel === 'titulo' ? 'titulo' : 'subtitulo';
+  const rol = esTitulo(p, c) ? 'titulo' : 'subtitulo';
   const hermanos = p.clips.filter((x) => x.pista === c.pista).sort((a, b) => a.start - b.start);
   const k = hermanos.findIndex((x) => x.id === id);
   const fin0 = c.start + c.dur;
@@ -991,9 +1014,10 @@ export function insertarJunto(id: string, dir: -1 | 1) {
 /** Pone un título (hook) al principio, sustituyendo el que hubiera en ese tramo. */
 export function ponerTitulo(texto: string, start = 0) {
   cambiar((p) => {
-    const pista = pistaDe(p, 'titulo');
-    if (!pista) return p;
     const dur = p.estilos.titulo.duracion || 2.5;
+    const destino = pistaParaTexto(p, 'titulo', tocaTramos([[start, start + dur]]));
+    const { pista } = destino;
+    p = destino.p;
     const clips = sobrescribir(p.clips, pista.id, start, start + dur);
     return { ...p, clips: [...clips, { id: nuevoId('c'), medio: '', pista: pista.id, start, in: 0, dur, texto }] };
   });
@@ -1027,7 +1051,7 @@ const ASPECTO: (keyof EstiloTexto)[] = ['fuente', 'archivoFuente', 'negrita', 'c
 export function estiloATodos(id: string, rol: 'subtitulo' | 'titulo', alcance: 'pista' | 'todo') {
   cambiar((p) => {
     const e = p.clips.find((c) => c.id === id)?.estilo ?? p.estilos[rol];
-    const papel = (c: Clip) => (p.pistas.find((t) => t.id === c.pista)?.papel === 'titulo' ? 'titulo' : 'subtitulo');
+    const papel = (c: Clip) => (esTitulo(p, c) ? 'titulo' : 'subtitulo');
     const aspecto = Object.fromEntries(ASPECTO.map((k) => [k, e[k]])) as Partial<EstiloTexto>;
     const estilos =
       alcance === 'pista'
@@ -1138,13 +1162,19 @@ export function quitarSeguimientoCara(ids?: string[]) {
 }
 
 // ── Orden de capas ───────────────────────────────────────────────
-/** Sube (-1) o baja (+1) los clips seleccionados a la pista de vídeo de al lado; si arriba está ocupada o no hay, crea una. */
+/**
+ * Sube (-1) o baja (+1) los clips seleccionados a la pista de al lado de las suyas (vídeo con vídeo,
+ * textos y gráficos entre ellos); si arriba está ocupada o no hay, crea una. Las pistas enteras se
+ * recolocan arrastrando su cabecera.
+ */
 export function moverCapa(dir: -1 | 1) {
   const ids = new Set(almacen.get().seleccion);
   cambiar((p) => {
     let q = p;
     for (const c of p.clips.filter((x) => ids.has(x.id))) {
-      const pistasV = q.pistas.filter((t) => t.tipo === 'video');
+      const suya = q.pistas.find((t) => t.id === c.pista);
+      if (!suya || suya.tipo === 'audio') continue;
+      const pistasV = q.pistas.filter((t) => t.tipo === suya.tipo);
       const i = pistasV.findIndex((t) => t.id === c.pista);
       if (i < 0) continue;
       const otro = q.clips.filter((x) => x.id !== c.id);
@@ -1152,25 +1182,36 @@ export function moverCapa(dir: -1 | 1) {
       const ocupa = (pid: string) => otro.some((x) => x.pista === pid && x.start < c.start + c.dur - 1e-3 && c.start < x.start + x.dur - 1e-3);
       if (!destino || destino.bloqueada || ocupa(destino.id)) {
         if (dir === 1) continue; // debajo de todo no se crea nada
-        const r = nuevaPista(q, 'video', c.pista);
+        const r = nuevaPista(q, suya.tipo, c.pista, suya.papel as PapelTexto | undefined);
         q = r.p as Proyecto;
         destino = q.pistas.find((t) => t.id === r.id)!;
       }
-      q = { ...q, clips: q.clips.map((x) => (x.id === c.id ? { ...x, pista: destino!.id } : x)) };
+      q = { ...q, clips: q.clips.map((x) => (x.id === c.id ? (enPista(q, x, destino!.id) as Clip) : x)) };
     }
     return q;
   });
 }
 
 // ── Pistas ───────────────────────────────────────────────────────
-export function anadirPista(tipo: 'video' | 'audio') {
-  cambiar((p) => nuevaPista(p, tipo).p as Proyecto);
+/** Pista nueva: de vídeo encima de las de vídeo, de texto o gráficos encima de todo, de audio debajo. */
+export function anadirPista(clase: 'video' | 'audio' | 'texto' | 'graficos') {
+  cambiar((p) => (clase === 'video' || clase === 'audio' ? nuevaPista(p, clase) : nuevaPista(p, 'texto', null, clase === 'graficos' ? 'grafico' : 'subtitulo')).p as Proyecto);
+}
+/** Nombre puesto a mano; vacío = vuelve el automático. */
+export function renombrarPista(id: string, nombre: string) {
+  const n = nombre.trim();
+  cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.id === id ? (({ nombre: _n, ...r }) => (n ? { ...r, nombre: n } : r))(t) : t)) }));
+}
+/** Lleva una pista al hueco `hueco` (0 = arriba del todo): su sitio es su altura en pantalla. */
+export function moverPista(id: string, hueco: number) {
+  if (reordenarPista(proy(), id, hueco) === proy()) return;
+  cambiar((p) => reordenarPista(p, id, hueco) as Proyecto);
 }
 /** Quita una pista con lo que tenga (⌘Z la devuelve). Deja siempre una de vídeo y una de audio. */
 export function borrarPista(id: string) {
   cambiar((p) => {
     const t = p.pistas.find((x) => x.id === id);
-    if (!t || t.tipo === 'texto' || p.pistas.filter((x) => x.tipo === t.tipo).length <= 1) return p;
+    if (!t || (t.tipo !== 'texto' && p.pistas.filter((x) => x.tipo === t.tipo).length <= 1)) return p;
     return { ...p, pistas: p.pistas.filter((x) => x.id !== id), clips: p.clips.filter((c) => c.pista !== id) };
   }, { seleccion: [] });
 }
@@ -1303,8 +1344,8 @@ export async function brollConIA() {
     const porId = new Map(candidatos.map((c) => [c.id, c]));
     let puestos = 0;
     cambiar((q) => {
-      // Cada b-roll va a una pista de vídeo visible y libre encima de V1; si no hay, se crea una
-      // («B-roll IA»), para no pisar nada de lo que ya hay.
+      // Cada b-roll va a una pista de vídeo visible y libre encima de V1; si no hay, se crea una,
+      // para no pisar nada de lo que ya hay.
       // Los b-rolls que puso la IA la vez anterior se sustituyen (los tuyos no se tocan).
       let clips = q.clips.filter((c) => c.origen !== 'broll-ia');
       const pistaLibre = (s0: number, s1: number) => {
@@ -1312,7 +1353,7 @@ export async function brollConIA() {
         const libre = encima.find((t) => !ocupada({ ...q, clips }, t.id, s0, s1));
         if (libre) return libre;
         const n = nuevaPista(q, 'video', v1.id);
-        q = { ...(n.p as Proyecto), pistas: (n.p as Proyecto).pistas.map((t) => (t.id === n.id ? { ...t, nombre: 'B-roll IA' } : t)) };
+        q = n.p as Proyecto;
         return q.pistas.find((t) => t.id === n.id)!;
       };
       for (const b of (r.brolls || []).sort((a, z) => a.en - z.en)) {
@@ -1341,9 +1382,9 @@ export async function brollConIA() {
 /** Borra los subtítulos indicados (o todos) y los sonidos de texto que caen en ellos. */
 export function borrarSubtitulos(ids?: string[]) {
   cambiar((p) => {
-    const subPistas = new Set(p.pistas.filter((t) => t.tipo === 'texto' && t.papel !== 'titulo').map((t) => t.id));
-    const sfx = new Set(p.pistas.filter((t) => t.tipo === 'audio' && t.nombre === 'SFX textos').map((t) => t.id));
-    const quitar = p.clips.filter((c) => subPistas.has(c.pista) && (!ids || ids.includes(c.id)));
+    const textos = new Set(p.pistas.filter((t) => t.tipo === 'texto').map((t) => t.id));
+    const sfx = new Set(p.pistas.filter((t) => t.uso === 'sfx-textos').map((t) => t.id));
+    const quitar = p.clips.filter((c) => textos.has(c.pista) && (ids ? ids.includes(c.id) : !c.grafico && !esTitulo(p, c)));
     const fuera = new Set(quitar.map((c) => c.id));
     for (const c of p.clips)
       if (sfx.has(c.pista) && quitar.some((s) => c.start >= s.start - 0.15 && c.start < s.start + s.dur + 0.05)) fuera.add(c.id);
@@ -1495,17 +1536,14 @@ export function anadirLinea(id: string, idx: number, dir: -1 | 1) {
 /** La pista de gráficos (arriba del todo); si no hay, la crea. */
 /**
  * Pista de gráficos libre entre `ini` y `fin`: la primera que no tenga nada ahí. Si todas están
- * ocupadas, crea otra («Gráficos 2», «Gráficos 3»…) encima, para que salgan a la vez.
+ * ocupadas, crea otra encima, para que salgan a la vez.
  */
 function pistaGraficos(p: Proyecto, ini = 0, fin_ = 0): [Proyecto, string] {
   const graficas = p.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'grafico');
   const libre = graficas.find((t) => !t.bloqueada && !p.clips.some((c) => c.pista === t.id && c.start < fin_ - 1e-6 && c.start + c.dur > ini + 1e-6));
   if (libre) return [p, libre.id];
-  let n = 1;
-  while (p.pistas.some((t) => t.id === `g${n}`)) n++;
-  const id = `g${n}`;
-  const nombre = graficas.length ? `Gráficos ${graficas.length + 1}` : 'Gráficos';
-  return [{ ...p, pistas: [{ id, tipo: 'texto', nombre, papel: 'grafico', oculta: false, bloqueada: false } as Pista, ...p.pistas] }, id];
+  const r = nuevaPista(p, 'texto', null, 'grafico');
+  return [r.p as Proyecto, r.id];
 }
 
 /** Pone un gráfico en el cabezal (o en `t`), en su pista, sin pisar los demás gráficos. */
@@ -1582,7 +1620,7 @@ export async function graficosConIA() {
 // notificación, 💰 caja, ⏰ reloj…), bloque de texto → click (clave = click marcado). El pico
 // de cada sonido cae justo en el evento, nunca se repite un archivo con los dos anteriores de
 // su tipo, ni dos wooshes seguidos, y van unos 10 dB por debajo de la voz. Todo en la pista
-// «SFX vídeo», que se rehace entera cada vez (⌘Z lo deshace).
+// de los sonidos del vídeo (`uso: 'sfx-video'`), que se rehace entera cada vez (⌘Z lo deshace).
 type Cat = 'woosh' | 'click' | 'marcado' | 'destello' | 'notificacion' | 'glitch' | 'flash' | 'error' | 'caja' | 'reloj' | 'golpe' | 'subida' | 'contador';
 const PICOS = new Map<string, { t: number; db: number }>();
 /** Dónde está el pico de un sonido (s) y cuánto mide (dBFS). */
@@ -1609,7 +1647,7 @@ async function picoDe(url: string) {
  * no es silencio. Si no hay onda todavía, −6 dBFS.
  */
 function nivelVoz(p: Proyecto) {
-  const voz = p.pistas.filter((t) => t.tipo === 'audio' && (t.papel === 'voz' || /voz/i.test(t.nombre || '')) && !t.muda);
+  const voz = p.pistas.filter((t) => esPistaVoz(t) && !t.muda);
   const amps: number[] = [];
   for (const c of p.clips.filter((c) => voz.some((t) => t.id === c.pista) && c.medio && (c.volumen ?? 1) > 0)) {
     const pk = medios.get()[c.medio]?.picos;
@@ -1765,7 +1803,7 @@ export async function sfxDelVideo() {
         for (const k of leerClavesMarcador(g.datos)) if (k.t < c.dur) ev.push({ t: c.start + k.t, cat: 'contador', que: 'marcador sube', mom: 'graficos' });
       } else if (g.tipo === 'llamada') ev.push({ t: c.start, cat: 'notificacion', que: 'globo de llamada', mom: 'graficos' });
       else if (g.tipo !== 'pelicula') ev.push({ t: c.start + 0.1, cat: 'destello', que: `gráfico ${g.tipo}`, mom: 'graficos' });
-    } else if (pista.tipo === 'texto' && pista.papel !== 'titulo' && c.diseno && c.texto) {
+    } else if (pista.tipo === 'texto' && !esTitulo(p, c) && c.diseno && c.texto) {
       const clave = c.diseno.lineas.some((l) => l.tipo === 'clave' || l.tam === 'mega' || l.tam === 'enorme');
       if (DINERO.test(c.texto)) {
         ev.push({ t: c.start, cat: 'caja', que: `dinero «${c.texto.replace(/\*/g, '').slice(0, 30)}»`, mom: 'dinero' });
@@ -1814,7 +1852,7 @@ export async function sfxDelVideo() {
   const porRuta = new Map<string, string>();
   const p0 = proy();
   for (const id of ids) porRuta.set(p0.medios[id]?.ruta, id);
-  // Si aquí se encargan los textos, la pista «SFX textos» de los bloques se vacía (para no duplicar).
+  // Si aquí se encargan los textos, la pista de los sonidos de los bloques se vacía (para no duplicar).
   const quitaTextos = cfg.textos.on || cfg.claves.on;
   let vaciados = 0;
   // Golpes fuertes para el parón: palabras clave enormes o mega, y el dinero.
@@ -1822,13 +1860,13 @@ export async function sfxDelVideo() {
   const golpes = lista.filter((e) => e.fuerte || e.mom === 'dinero').map((e) => e.t);
   let parones = 0;
   cambiar((q) => {
-    let pista = q.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX vídeo');
+    let pista = q.pistas.find((t) => t.uso === 'sfx-video');
     if (!pista) {
       const r = nuevaPista(q, 'audio');
-      q = { ...(r.p as Proyecto), pistas: (r.p as Proyecto).pistas.map((t) => (t.id === r.id ? { ...t, nombre: 'SFX vídeo', papel: 'sfx' } : t)) };
+      q = { ...(r.p as Proyecto), pistas: (r.p as Proyecto).pistas.map((t) => (t.id === r.id ? { ...t, uso: 'sfx-video' as const, papel: 'sfx' as const } : t)) };
       pista = q.pistas.find((t) => t.id === r.id)!;
     }
-    const textos = quitaTextos ? q.pistas.find((t) => t.tipo === 'audio' && t.nombre === 'SFX textos') : undefined;
+    const textos = quitaTextos ? q.pistas.find((t) => t.uso === 'sfx-textos') : undefined;
     vaciados = textos ? q.clips.filter((c) => c.pista === textos.id).length : 0;
     const nuevos: Clip[] = [];
     for (const x of puestos) {
@@ -2177,7 +2215,7 @@ export async function borrarPlantilla(id: string) {
 }
 
 // ── Audio de la voz ──────────────────────────────────────────────
-const pistasVoz = (p: Proyecto) => new Set(p.pistas.filter((t) => t.tipo === 'audio' && (t.papel === 'voz' || /voz/i.test(t.nombre || ''))).map((t) => t.id));
+const pistasVoz = (p: Proyecto) => new Set(p.pistas.filter((t) => esPistaVoz(t)).map((t) => t.id));
 const clipsVoz = (p: Proyecto) => p.clips.filter((c) => pistasVoz(p).has(c.pista) && c.medio && p.medios[c.medio] && p.medios[c.medio].tipo !== 'imagen' && p.medios[c.medio].audio);
 
 /**
@@ -2264,7 +2302,9 @@ export function copiarClips() {
   if (!clips.length) return false;
   const medios: Record<string, Medio> = {};
   for (const c of clips) if (c.medio && p.medios[c.medio]) medios[c.medio] = p.medios[c.medio];
-  portapapeles = { clips: JSON.parse(JSON.stringify(clips)), medios: JSON.parse(JSON.stringify(medios)) };
+  // Los textos se copian con su papel: se pegan en la pista que sea y se ven igual.
+  const conPapel = clips.map((c) => (c.texto && !c.grafico ? { ...c, papel: papelTexto(p, c) } : c));
+  portapapeles = { clips: JSON.parse(JSON.stringify(conPapel)), medios: JSON.parse(JSON.stringify(medios)) };
   return true;
 }
 
@@ -2298,11 +2338,11 @@ export function pegarClips() {
           ...p.pistas.filter((x) => x.tipo === tipo && x.id !== pid && (x.papel ?? null) !== (origen?.papel ?? null)),
         ];
         let elegida = candidatas.find((x) => libre(x.id))?.id;
-        if (!elegida && (tipo === 'video' || tipo === 'audio')) {
-          const r = nuevaPista(p, tipo, origen ? pid : null);
+        if (!elegida) {
+          const r = nuevaPista(p, tipo, origen ? pid : null, (origen?.papel ?? (deEsta[0].grafico ? 'grafico' : 'subtitulo')) as PapelTexto);
           p = r.p;
           const nueva = p.pistas.find((x) => x.id === r.id)!;
-          if (origen?.papel) p = { ...p, pistas: p.pistas.map((x) => (x.id === nueva.id ? { ...x, papel: origen.papel } : x)) };
+          if (tipo !== 'texto' && origen?.papel) p = { ...p, pistas: p.pistas.map((x) => (x.id === nueva.id ? { ...x, papel: origen.papel } : x)) };
           elegida = r.id;
         }
         destino.set(pid, elegida ?? (origen ? pid : candidatas[0]?.id ?? pid));
@@ -2315,7 +2355,7 @@ export function pegarClips() {
           if (!enlaces.has(enlace)) enlaces.set(enlace, nuevoId('e'));
           enlace = enlaces.get(enlace);
         }
-        p.clips.push({ ...JSON.parse(JSON.stringify(c)), id, pista: destino.get(c.pista)!, start: aFotograma(t + c.start - inicio, p.fps), ...(enlace ? { enlace } : {}) });
+        p.clips.push({ ...(enPista(p, JSON.parse(JSON.stringify(c)), destino.get(c.pista)!) as Clip), id, start: aFotograma(t + c.start - inicio, p.fps), ...(enlace ? { enlace } : {}) });
       }
       return p;
     },

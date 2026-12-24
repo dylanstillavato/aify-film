@@ -28,6 +28,8 @@ import { proyectoCompuesto } from '../shared/compuestos.mjs';
 import { cfgVentana, coloresPuntos, esquinasVentana, estadoVentana, geqEsquinas, k1080, radiosContenido } from '../shared/ventana.mjs';
 import { desenfoqueTodo, rectSano, zonaAnimada, zonaEn, zonasDe } from '../shared/desenfoque.mjs';
 import { radioDe, radioEnLienzo } from '../shared/transformar.mjs';
+import { camaraDePista, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
+import { esTitulo, papelTexto } from '../shared/pistas.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 // Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
@@ -819,7 +821,14 @@ export function construirGrafo(proyecto, op = {}) {
   };
 
   // ── Vídeo ─────────────────────────────────────────────
-  const capas = [];
+  // La pila de capas, de abajo arriba (shared/capas.mjs): pistas de vídeo y, entre ellas, las tandas
+  // de textos y gráficos. La copia limpia, solo los vídeos.
+  const extras0 = op.limpia || op.soloAudio ? null : op.extras;
+  const pila = op.soloAudio ? [] : (extras0?.pila ?? pilaDeCapas(proyecto)).filter((x) => !op.limpia || x.tipo === 'video');
+  // Pistas de vídeo sin ningún texto por debajo.
+  const primeraTanda = pila.findIndex((x) => x.tipo === 'tanda');
+  const alFondo = new Set(pila.slice(0, primeraTanda < 0 ? pila.length : primeraTanda).map((x) => x.pista));
+  const tiras = new Map(); // pista de vídeo → etiqueta de su tira
   let k = 0;
   if (!op.soloAudio) pistasVideoAbajoArriba(proyecto).forEach((pista) => {
     if (pista.oculta) return;
@@ -832,7 +841,8 @@ export function construirGrafo(proyecto, op = {}) {
     ).filter((c) => fin(c) > A + 0.5 / fps && c.start < B - 0.5 / fps);
     if (!clips.length) return;
     // La pista de abajo es opaca (negro); las de encima, transparentes donde no hay clip.
-    const base = capas.length === 0;
+    // (con textos por debajo, tampoco es opaca: los taparía donde no hay clip)
+    const base = tiras.size === 0 && alFondo.has(pista.id);
     const fondo = base ? 'black' : 'black@0';
     const pix = base ? 'yuv420p' : 'yuva420p';
     const segs = [];
@@ -1042,7 +1052,7 @@ export function construirGrafo(proyecto, op = {}) {
     // Cada pista en fotogramas enteros (1/fps): con bases de tiempo distintas, overlay cogía el
     // fotograma anterior de la pista de encima y sus clips entraban un fotograma tarde.
     filtros.push(`${segs.map((s) => `[${s}]`).join('')}concat=n=${segs.length}:v=1:a=0,settb=1/${fps},setpts=N[${tira}]`);
-    capas.push(tira);
+    tiras.set(pista.id, tira);
   });
 
   // Tramos de la persona recortados al trozo (los segundos siguen siendo los del montaje).
@@ -1054,194 +1064,285 @@ export function construirGrafo(proyecto, op = {}) {
           tramos: x.tramos.map((tr) => ({ ...tr, a: Math.max(tr.a, A), b: Math.min(tr.b, B) })).filter((tr) => tr.b - tr.a > 0.5 / fps),
           clips: x.clips?.map((c) => ({ start: c.start - A, dur: c.dur })),
         };
-  let vfinal;
-  if (op.soloAudio) {
-    // Solo la mezcla de audio (exportación por trozos): el vídeo sale de los trozos.
-  } else if (!capas.length) {
-    vfinal = 'vnegro';
-    filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(total)}[${vfinal}]`);
-  } else {
-    vfinal = capas[0];
-    for (let j = 1; j < capas.length; j++) {
-      const et = `o${k++}`;
-      filtros.push(`[${vfinal}][${capas[j]}]overlay=0:0:format=auto[${et}]`);
-      vfinal = et;
-    }
-  }
-  // Efectos de cámara (zoom de golpe, temblor, latido, glitch): mueven el vídeo montado, no los
-  // textos; las máscaras de la persona pasan por el mismo movimiento. La copia limpia, sin ellos.
-  const camara = vfinal && !op.limpia ? filtrosCamara(proyecto, { fps, A, B, W }) : { geo: null, rgb: [] };
-  if (camara.geo || camara.rgb.length) {
-    const et = `cam${k++}`;
-    filtros.push(`[${vfinal}]${[camara.geo, ...camara.rgb].filter(Boolean).join(',')},format=yuv420p[${et}]`);
-    vfinal = et;
-  }
-  const moverMascara = (m) => {
-    if (!m || !camara.geo) return m;
-    const et = `mc${k++}`;
-    filtros.push(`[${m}]${camara.geo}[${et}]`);
+  const negro = () => {
+    const et = tiras.size || pila.some((x) => x.tipo === 'tanda') ? `vnegro${k++}` : 'vnegro';
+    filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(total)}[${et}]`);
     return et;
   };
-  // Subtítulos fotografiados de la vista previa (bloques) y la persona por delante.
-  const extras0 = op.limpia || op.soloAudio ? null : op.extras;
-  const extras = extras0 && { ...extras0, flash: enVentana(extras0.flash), persona: enVentana(extras0.persona) };
-  // Flash en la persona: su silueta se aclara hasta el blanco con la curva del fogonazo
-  // (sube en 0,04 s y se apaga). Solo se calcula dentro de cada flash.
-  if (extras?.flash?.tramos?.length) {
-    const masc = moverMascara(mascaraPersona(proyecto, extras.flash, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A }));
-    if (masc) {
-      const curva = extras.flash.clips
-        .map(({ start: s, dur: d }) => `between(T,${n(s)},${n(s + d)})*if(lt(T-${n(s)},0.04),(T-${n(s)})/0.04,pow(max(0,1-(T-${n(s)}-0.04)/${n(Math.max(0.05, d - 0.04))}),2))`)
-        .join('+');
-      const zonas = extras.flash.clips.map(({ start: s, dur: d }) => `between(t,${n(s)},${n(s + d)})`).join('+');
-      const [a, b, et] = [`fa${k++}`, `fb${k++}`, `fl${k++}`];
-      filtros.push(`[${vfinal}]format=gbrp[${a}]`);
-      filtros.push(`[${masc}]format=gbrp[${b}]`);
-      filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}'[${et}]`);
-      vfinal = et;
-    }
-  }
-  // Silueta en negro y parpadeo (vlog documental): en cada fotograma, el fondo por su factor,
-  // la silueta en blanco 242 encima y el rebote de exposición (shared/documental.mjs).
-  // Cada efecto con sus ajustes (Inspector › Silueta): color, opacidad y fondo van en la expresión;
-  // los que cambian la forma (borde, suavizado, desplazamiento, la persona delante) van en una
-  // pasada aparte con su máscara retocada. Sin tocar nada, una sola pasada como siempre.
-  if (extras?.silueta?.efectos?.length) {
+  // Efectos de cámara (zoom de golpe, temblor, latido, glitch): mueven los vídeos que tienen debajo, no
+  // los textos; las máscaras de la persona pasan por el mismo movimiento. La copia limpia, sin ellos.
+  const filtrosDe = (clips) => (op.limpia ? { geo: null, rgb: [] } : filtrosCamara({ ...proyecto, clips }, { fps, A, B, W }));
+  const conCamara = (et, clips, pix) => {
+    const cam = filtrosDe(clips);
+    if (!cam.geo && !cam.rgb.length) return et;
+    const r = `cam${k++}`;
+    filtros.push(`[${et}]${[cam.geo, ...cam.rgb].filter(Boolean).join(',')},format=${pix}[${r}]`);
+    return r;
+  };
+  /**
+   * Máscara de la persona de unos tramos, con el movimiento de cámara de la pista de cada uno (si unos
+   * están en una pista que la cámara mueve y otros no, una máscara por grupo).
+   */
+  const mascaraMovida = (datos) => {
     const grupos = new Map();
-    for (const c of extras.silueta.efectos) {
-      const e = estiloSilueta(c.grafico);
-      const clave = claveMascaraSilueta(e);
-      if (!grupos.has(clave)) grupos.set(clave, { e, efectos: [] });
-      grupos.get(clave).efectos.push(c);
+    for (const tr of datos.tramos) {
+      const cs = camaraDePista(proyecto, tr.clip.pista);
+      const clave = cs.map((c) => c.id).join('|');
+      if (!grupos.has(clave)) grupos.set(clave, { cs, tramos: [] });
+      grupos.get(clave).tramos.push(tr);
     }
-    const pasadas = [...grupos.values()].map((gr) => ({ ...gr, ex: expresionesSilueta(gr.efectos, fps, A) })).filter((gr) => gr.ex.hay);
-    if (pasadas.length) {
-      const sil = extras.silueta.tramos?.length ? enVentana(extras.silueta) : null;
-      let masc = sil?.tramos?.length ? moverMascara(mascaraPersona(proyecto, sil, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A })) : null;
-      if (!masc) {
-        masc = `sn${k++}`;
-        filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(total)},format=gray,setsar=1[${masc}]`);
+    let out = null;
+    for (const { cs, tramos } of grupos.values()) {
+      let m = mascaraPersona(proyecto, { ...datos, tramos }, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A });
+      if (!m) continue;
+      const { geo } = filtrosDe(cs);
+      if (geo) {
+        const et = `mc${k++}`;
+        filtros.push(`[${m}]${geo}[${et}]`);
+        m = et;
       }
-      // La máscara, una copia por uso (con la persona delante, otra más sin retocar).
-      const usos = pasadas.reduce((x, gr) => x + (gr.e.detras ? 2 : 1), 0);
-      const mascaras = [masc];
-      if (usos > 1) {
-        mascaras.length = 0;
-        for (let i = 0; i < usos; i++) mascaras.push(`sm${k++}`);
-        filtros.push(`[${masc}]split=${usos}${mascaras.map((x) => `[${x}]`).join('')}`);
+      if (out) {
+        const et = `mj${k++}`;
+        filtros.push(`[${out}][${m}]blend=all_mode=lighten[${et}]`);
+        m = et;
       }
-      const f0 = Math.round(A * fps);
-      for (const gr of pasadas) {
-        const { e, ex } = gr;
-        const zonas = gr.efectos
-          .map((c) => `between(n,${Math.round(c.start * fps) - f0},${Math.round(c.start * fps) - f0 + (FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0)})`)
+      out = m;
+    }
+    return out;
+  };
+  let vfinal = null; // lo compuesto hasta ahora, de abajo arriba
+  // Los vídeos solos, sin los textos que tienen entre medias: de ahí sale la persona que va por delante
+  // de los textos de las tandas de más arriba. Solo se monta si alguna lo pide.
+  const tandas = tandasDe(pila);
+  const extrasDe = (t) => {
+    const e = !extras0 ? null : extras0.tandas ? extras0.tandas[tandas.indexOf(t)] : t === tandas[tandas.length - 1] ? extras0 : null;
+    return e && { ...e, flash: enVentana(e.flash), persona: enVentana(e.persona) };
+  };
+  const pidePersona = (t) => !!extrasDe(t)?.persona?.tramos?.length;
+  let soloVideos = null;
+  const partirVideos = (i) => i >= 0 && tandas.slice(i).some((t, j) => i + j > 0 && pidePersona(t));
+  let quemarAlFinal = '';
+
+  /** Una tanda de textos y gráficos, encima de lo compuesto hasta ahora. */
+  const ponerTanda = (tanda, ultima) => {
+    const extras = extrasDe(tanda);
+    // Flash en la persona: su silueta se aclara hasta el blanco con la curva del fogonazo
+    // (sube en 0,04 s y se apaga). Solo se calcula dentro de cada flash.
+    if (extras?.flash?.tramos?.length) {
+      const masc = mascaraMovida(extras.flash);
+      if (masc) {
+        const curva = extras.flash.clips
+          .map(({ start: s, dur: d }) => `between(T,${n(s)},${n(s + d)})*if(lt(T-${n(s)},0.04),(T-${n(s)})/0.04,pow(max(0,1-(T-${n(s)}-0.04)/${n(Math.max(0.05, d - 0.04))}),2))`)
           .join('+');
-        let m = mascaras.shift();
-        const fm = filtrosMascaraSilueta(e, W, H);
-        if (fm.length) {
-          const et = `sr${k++}`;
-          filtros.push(`[${m}]format=gray,${fm.join(',')}[${et}]`);
-          m = et;
-        }
-        let original = null;
-        if (e.detras) {
-          const [v1, v2] = [`sv${k++}`, `sv${k++}`];
-          filtros.push(`[${vfinal}]split[${v1}][${v2}]`);
-          vfinal = v1;
-          original = v2;
-        }
-        const [a, b, et] = [`sa${k++}`, `sb${k++}`, `sl${k++}`];
-        // Las dos entradas numeradas igual (un fotograma de cada una por fotograma del trozo): si no,
-        // blend empareja mal la silueta (a 15 fps, interpolada) y N se adelanta.
-        filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
-        filtros.push(`[${m}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
-        const S = `${ex.S}*B/255`;
-        const expr = ex.porPlano ? [0, 1, 2].map((i) => `c${i}_expr='${blendSilueta(ex, S, i)}'`).join(':') : `all_expr='${blendSilueta(ex, S)}'`;
-        filtros.push(`[${a}][${b}]blend=${expr}:enable='${zonas}'[${et}]`);
+        const zonas = extras.flash.clips.map(({ start: s, dur: d }) => `between(t,${n(s)},${n(s + d)})`).join('+');
+        const [a, b, et] = [`fa${k++}`, `fb${k++}`, `fl${k++}`];
+        filtros.push(`[${vfinal}]format=gbrp[${a}]`);
+        filtros.push(`[${masc}]format=gbrp[${b}]`);
+        filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}'[${et}]`);
         vfinal = et;
-        if (original) {
-          // La persona (sin retocar) encima de la silueta en los fotogramas en que hay silueta.
-          const conSil = gr.efectos
-            .flatMap((c) => Array.from({ length: FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0 }, (_, j) => (siluetaFotograma(c.grafico.tipo, j)?.silueta ? `eq(n,${Math.round(c.start * fps) - f0 + j})` : null)))
-            .filter(Boolean)
+      }
+    }
+    // Silueta en negro y parpadeo (vlog documental): en cada fotograma, el fondo por su factor,
+    // la silueta en blanco 242 encima y el rebote de exposición (shared/documental.mjs).
+    // Cada efecto con sus ajustes (Inspector › Silueta): color, opacidad y fondo van en la expresión;
+    // los que cambian la forma (borde, suavizado, desplazamiento, la persona delante) van en una
+    // pasada aparte con su máscara retocada. Sin tocar nada, una sola pasada como siempre.
+    if (extras?.silueta?.efectos?.length) {
+      const grupos = new Map();
+      for (const c of extras.silueta.efectos) {
+        const e = estiloSilueta(c.grafico);
+        const clave = claveMascaraSilueta(e);
+        if (!grupos.has(clave)) grupos.set(clave, { e, efectos: [] });
+        grupos.get(clave).efectos.push(c);
+      }
+      const pasadas = [...grupos.values()].map((gr) => ({ ...gr, ex: expresionesSilueta(gr.efectos, fps, A) })).filter((gr) => gr.ex.hay);
+      if (pasadas.length) {
+        const sil = extras.silueta.tramos?.length ? enVentana(extras.silueta) : null;
+        let masc = sil?.tramos?.length ? mascaraMovida(sil) : null;
+        if (!masc) {
+          masc = `sn${k++}`;
+          filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n(total)},format=gray,setsar=1[${masc}]`);
+        }
+        // La máscara, una copia por uso (con la persona delante, otra más sin retocar).
+        const usos = pasadas.reduce((x, gr) => x + (gr.e.detras ? 2 : 1), 0);
+        const mascaras = [masc];
+        if (usos > 1) {
+          mascaras.length = 0;
+          for (let i = 0; i < usos; i++) mascaras.push(`sm${k++}`);
+          filtros.push(`[${masc}]split=${usos}${mascaras.map((x) => `[${x}]`).join('')}`);
+        }
+        const f0 = Math.round(A * fps);
+        for (const gr of pasadas) {
+          const { e, ex } = gr;
+          const zonas = gr.efectos
+            .map((c) => `between(n,${Math.round(c.start * fps) - f0},${Math.round(c.start * fps) - f0 + (FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0)})`)
             .join('+');
-          const [o1, o2, pa, et2] = [`so${k++}`, `so${k++}`, `sp${k++}`, `sd${k++}`];
-          filtros.push(`[${original}]format=gbrap,settb=1/${fps},setpts=N[${o1}]`);
-          filtros.push(`[${mascaras.shift()}]format=gray,lut=y='if(lte(val\\,16)\\,0\\,val)',settb=1/${fps},setpts=N[${o2}]`);
-          filtros.push(`[${o1}][${o2}]alphamerge[${pa}]`);
-          filtros.push(`[${vfinal}][${pa}]overlay=0:0:format=auto:enable='${conSil || 0}'[${et2}]`);
-          vfinal = et2;
+          let m = mascaras.shift();
+          const fm = filtrosMascaraSilueta(e, W, H);
+          if (fm.length) {
+            const et = `sr${k++}`;
+            filtros.push(`[${m}]format=gray,${fm.join(',')}[${et}]`);
+            m = et;
+          }
+          let original = null;
+          if (e.detras) {
+            const [v1, v2] = [`sv${k++}`, `sv${k++}`];
+            filtros.push(`[${vfinal}]split[${v1}][${v2}]`);
+            vfinal = v1;
+            original = v2;
+          }
+          const [a, b, et] = [`sa${k++}`, `sb${k++}`, `sl${k++}`];
+          // Las dos entradas numeradas igual (un fotograma de cada una por fotograma del trozo): si no,
+          // blend empareja mal la silueta (a 15 fps, interpolada) y N se adelanta.
+          filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
+          filtros.push(`[${m}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
+          const S = `${ex.S}*B/255`;
+          const expr = ex.porPlano ? [0, 1, 2].map((i) => `c${i}_expr='${blendSilueta(ex, S, i)}'`).join(':') : `all_expr='${blendSilueta(ex, S)}'`;
+          filtros.push(`[${a}][${b}]blend=${expr}:enable='${zonas}'[${et}]`);
+          vfinal = et;
+          if (original) {
+            // La persona (sin retocar) encima de la silueta en los fotogramas en que hay silueta.
+            const conSil = gr.efectos
+              .flatMap((c) => Array.from({ length: FOTOGRAMAS_SILUETA[c.grafico.tipo] || 0 }, (_, j) => (siluetaFotograma(c.grafico.tipo, j)?.silueta ? `eq(n,${Math.round(c.start * fps) - f0 + j})` : null)))
+              .filter(Boolean)
+              .join('+');
+            const [o1, o2, pa, et2] = [`so${k++}`, `so${k++}`, `sp${k++}`, `sd${k++}`];
+            filtros.push(`[${original}]format=gbrap,settb=1/${fps},setpts=N[${o1}]`);
+            filtros.push(`[${mascaras.shift()}]format=gray,lut=y='if(lte(val\\,16)\\,0\\,val)',settb=1/${fps},setpts=N[${o2}]`);
+            filtros.push(`[${o1}][${o2}]alphamerge[${pa}]`);
+            filtros.push(`[${vfinal}][${pa}]overlay=0:0:format=auto:enable='${conSil || 0}'[${et2}]`);
+            vfinal = et2;
+          }
         }
       }
     }
-  }
-  // Copia del vídeo montado (sin textos) de la que sale la persona que va por delante.
-  let fuentePersona = null;
-  if (extras?.persona?.tramos?.length) {
-    const [a, b] = [`vm${k++}`, `vp${k++}`];
-    filtros.push(`[${vfinal}]split[${a}][${b}]`);
-    vfinal = a;
-    fuentePersona = b;
-  }
-  const ponerTextos = (mov) => {
-    if (!mov) return;
-    const i = entradas.length;
-    entradas.push(['-i', mov]);
-    const et = `tx${k++}`;
-    filtros.push(`[${vfinal}][${i}:v]overlay=0:0:format=auto:eof_action=pass[${et}]`);
-    vfinal = et;
-  };
-  // Negativo teñido (igual que la vista previa): dentro de las letras, el vídeo invertido en
-  // gris multiplicado por el tinte de cada palabra y el tinte en trama al 55 %. La capa
-  // capturada trae las letras ya en su tinte y su alfa.
-  const ponerNegativo = (mov) => {
-    if (!mov) return;
-    const i = entradas.length;
-    entradas.push(['-i', mov]);
-    const [b1, b2, inv, nm1, nm2, tc, ta, col, cola, et] = ['nb1', 'nb2', 'ninv', 'nm1', 'nm2', 'ntc', 'nta', 'ncol', 'ncola', 'nfin'].map((x) => `${x}${k++}`);
-    filtros.push(`[${vfinal}]split[${b1}][${b2}]`);
-    filtros.push(`[${b2}]format=gbrp,negate,format=gray,gblur=sigma=1.2,format=gbrp[${inv}]`);
-    filtros.push(`[${i}:v]format=rgba,split[${nm1}][${nm2}]`);
-    filtros.push(`[${nm1}]format=gbrp[${tc}]`);
-    filtros.push(`[${nm2}]alphaextract[${ta}]`);
-    filtros.push(`[${inv}][${tc}]blend=all_expr='A*B/255+0.55*(255-(255-A*B/255)*(255-B)/255-A*B/255)':shortest=0[${col}]`);
-    filtros.push(`[${col}][${ta}]alphamerge[${cola}]`);
-    filtros.push(`[${b1}][${cola}]overlay=0:0:format=auto:eof_action=pass[${et}]`);
-    vfinal = et;
-  };
-  ponerTextos(extras?.textosMov);
-  ponerNegativo(extras?.negativoMov);
-  if (extras?.persona?.tramos?.length) {
-    const mascara = moverMascara(mascaraPersona(proyecto, extras.persona, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A }));
-    if (mascara) {
-      const [capa, et] = [`pc${k++}`, `pe${k++}`];
-      filtros.push(`[${fuentePersona}]format=yuva420p[${capa}x];[${capa}x][${mascara}]alphamerge[${capa}]`);
-      filtros.push(`[${vfinal}][${capa}]overlay=0:0:format=auto[${et}]`);
+    // Copia del vídeo montado (sin textos) de la que sale la persona que va por delante.
+    let fuentePersona = null;
+    if (extras?.persona?.tramos?.length) {
+      const [a, b] = [`vm${k++}`, `vp${k++}`];
+      if (soloVideos && tandas.indexOf(tanda) > 0) {
+        // Con textos por debajo: la persona, de los vídeos solos (como en la vista previa).
+        filtros.push(`[${soloVideos}]split[${a}][${b}]`);
+        soloVideos = a;
+      } else {
+        filtros.push(`[${vfinal}]split[${a}][${b}]`);
+        vfinal = a;
+      }
+      fuentePersona = b;
+    }
+    const ponerTextos = (mov) => {
+      if (!mov) return;
+      const i = entradas.length;
+      entradas.push(['-i', mov]);
+      const et = `tx${k++}`;
+      filtros.push(`[${vfinal}][${i}:v]overlay=0:0:format=auto:eof_action=pass[${et}]`);
       vfinal = et;
-    } else filtros.push(`[${fuentePersona}]nullsink`);
-  }
-  // Lo marcado «delante de la persona», encima de la silueta.
-  ponerTextos(extras?.textosDelanteMov);
-  ponerNegativo(extras?.negativoDelanteMov);
-  // Textos (subtítulos y títulos) quemados con libass; la copia limpia va sin ellos.
-  let quemar = '';
-  const pistasTexto = new Set(proyecto.pistas.filter((t) => t.tipo === 'texto' && !t.oculta && !(extras?.textosMov && t.papel === 'subtitulo') && !(extras?.textosMov && extras?.titulos && t.papel === 'titulo')).map((t) => t.id));
-  const textos = proyecto.clips
-    .filter((c) => pistasTexto.has(c.pista) && c.texto)
-    .map((c) => ({ ...c, rol: proyecto.pistas.find((t) => t.id === c.pista)?.papel || 'subtitulo' }));
-  if (!op.limpia && !op.soloAudio && textos.length && op.dirTmp) {
-    const estilos = proyecto.estilos;
-    const ass = path.join(op.dirTmp, 'textos.ass');
-    fs.writeFileSync(ass, construirAss(textos, estilos, W, H));
-    const fuentes = prepararFuentes(estilos, path.join(op.dirTmp, 'fuentes'));
-    const esc = (x) => x.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
-    quemar = `,ass=filename='${esc(ass)}':fontsdir='${esc(fuentes)}'`;
-    // En un trozo, libass ve los segundos del montaje y se vuelve a poner a 0 después.
-    if (A > 0) quemar = `,setpts=PTS+${n(A)}/TB${quemar},setpts=PTS-STARTPTS`;
-  }
+    };
+    // Negativo teñido (igual que la vista previa): dentro de las letras, el vídeo invertido en
+    // gris multiplicado por el tinte de cada palabra y el tinte en trama al 55 %. La capa
+    // capturada trae las letras ya en su tinte y su alfa.
+    const ponerNegativo = (mov) => {
+      if (!mov) return;
+      const i = entradas.length;
+      entradas.push(['-i', mov]);
+      const [b1, b2, inv, nm1, nm2, tc, ta, col, cola, et] = ['nb1', 'nb2', 'ninv', 'nm1', 'nm2', 'ntc', 'nta', 'ncol', 'ncola', 'nfin'].map((x) => `${x}${k++}`);
+      filtros.push(`[${vfinal}]split[${b1}][${b2}]`);
+      filtros.push(`[${b2}]format=gbrp,negate,format=gray,gblur=sigma=1.2,format=gbrp[${inv}]`);
+      filtros.push(`[${i}:v]format=rgba,split[${nm1}][${nm2}]`);
+      filtros.push(`[${nm1}]format=gbrp[${tc}]`);
+      filtros.push(`[${nm2}]alphaextract[${ta}]`);
+      filtros.push(`[${inv}][${tc}]blend=all_expr='A*B/255+0.55*(255-(255-A*B/255)*(255-B)/255-A*B/255)':shortest=0[${col}]`);
+      filtros.push(`[${col}][${ta}]alphamerge[${cola}]`);
+      filtros.push(`[${b1}][${cola}]overlay=0:0:format=auto:eof_action=pass[${et}]`);
+      vfinal = et;
+    };
+    ponerTextos(extras?.textosMov);
+    ponerNegativo(extras?.negativoMov);
+    if (extras?.persona?.tramos?.length) {
+      const mascara = mascaraMovida(extras.persona);
+      if (mascara) {
+        const [capa, et] = [`pc${k++}`, `pe${k++}`];
+        filtros.push(`[${fuentePersona}]format=yuva420p[${capa}x];[${capa}x][${mascara}]alphamerge[${capa}]`);
+        filtros.push(`[${vfinal}][${capa}]overlay=0:0:format=auto[${et}]`);
+        vfinal = et;
+      } else filtros.push(`[${fuentePersona}]nullsink`);
+    }
+    // Lo marcado «delante de la persona», encima de la silueta.
+    ponerTextos(extras?.textosDelanteMov);
+    ponerNegativo(extras?.negativoDelanteMov);
+    // Textos (subtítulos y títulos) que no se han fotografiado, quemados con libass, de la pista de más
+    // abajo a la de más arriba.
+    const fotografiada = !!extras?.fotografiada || !!extras?.textosMov;
+    const pistasTexto = tanda.pistas;
+    const textos = proyecto.clips
+      .filter((c) => c.texto && !c.grafico && pistasTexto.includes(c.pista) && !(fotografiada && (!esTitulo(proyecto, c) || extras?.titulos)))
+      .map((c) => ({ ...c, rol: papelTexto(proyecto, c) }))
+      .sort((x, y) => pistasTexto.indexOf(x.pista) - pistasTexto.indexOf(y.pista));
+    if (textos.length && op.dirTmp) {
+      const estilos = proyecto.estilos;
+      const ass = path.join(op.dirTmp, ultima ? 'textos.ass' : `textos-${tanda.id}.ass`);
+      fs.writeFileSync(ass, construirAss(textos, estilos, W, H));
+      const fuentes = prepararFuentes(estilos, path.join(op.dirTmp, 'fuentes'));
+      const esc = (x) => x.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+      let quemar = `,ass=filename='${esc(ass)}':fontsdir='${esc(fuentes)}'`;
+      // En un trozo, libass ve los segundos del montaje y se vuelve a poner a 0 después.
+      if (A > 0) quemar = `,setpts=PTS+${n(A)}/TB${quemar},setpts=PTS-STARTPTS`;
+      if (ultima) quemarAlFinal = quemar;
+      else {
+        const et = `qt${k++}`;
+        filtros.push(`[${vfinal}]format=yuv420p${quemar}[${et}]`);
+        vfinal = et;
+      }
+    }
+  };
+
+  // De abajo arriba. Los vídeos seguidos del fondo se montan juntos y luego pasan por la cámara; los que
+  // van por encima de algún texto, cada uno por la suya (los textos de debajo no se mueven).
+  const poner = (abajo, arriba) => {
+    const et = `o${k++}`;
+    filtros.push(`[${abajo}][${arriba}]overlay=0:0:format=auto[${et}]`);
+    return et;
+  };
+  let fondoListo = false;
+  const cerrarFondo = () => {
+    if (fondoListo) return;
+    fondoListo = true;
+    const primera = pila.find((x) => x.tipo === 'video' && tiras.has(x.pista));
+    if (vfinal && primera) vfinal = conCamara(vfinal, camaraDePista(proyecto, primera.pista), 'yuv420p');
+    vfinal ??= negro();
+    if (partirVideos(0)) {
+      const [a, b] = [`sv${k++}`, `sv${k++}`];
+      filtros.push(`[${vfinal}]split[${a}][${b}]`);
+      vfinal = a;
+      soloVideos = b;
+    }
+  };
+  pila.forEach((x, i) => {
+    if (x.tipo === 'tanda') {
+      cerrarFondo();
+      ponerTanda(x, i === pila.length - 1);
+      return;
+    }
+    const tira = tiras.get(x.pista);
+    if (!tira) return;
+    if (!fondoListo) {
+      vfinal = vfinal ? poner(vfinal, tira) : tira;
+      return;
+    }
+    let capa = conCamara(tira, camaraDePista(proyecto, x.pista), 'yuva420p');
+    if (soloVideos && partirVideos(tandas.findIndex((t) => t.videos.includes(x.pista)))) {
+      const [a, b] = [`sc${k++}`, `sc${k++}`];
+      filtros.push(`[${capa}]split[${a}][${b}]`);
+      capa = a;
+      soloVideos = poner(soloVideos, b);
+    }
+    vfinal = poner(vfinal, capa);
+  });
+  if (!op.soloAudio) cerrarFondo();
+  if (soloVideos) filtros.push(`[${soloVideos}]nullsink`);
   // Fotogramas numerados uno a uno: con tiempos que no caían justos, el codificador (-r) repetía
   // alguno y desde ahí todo salía un fotograma tarde.
-  if (!op.soloAudio) filtros.push(`[${vfinal}]format=yuv420p${quemar},setsar=1,settb=1/${fps},setpts=N[vout]`);
+  if (!op.soloAudio) filtros.push(`[${vfinal}]format=yuv420p${quemarAlFinal},setsar=1,settb=1/${fps},setpts=N[vout]`);
 
   // ── Audio ─────────────────────────────────────────────
   // En la copia limpia solo suenan las pistas de voz (sonido de cámara), sin música ni efectos.

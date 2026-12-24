@@ -6,6 +6,7 @@
 // empezando de cero al cambiar de plano. No reconoce a nadie: solo mira dónde está la silueta.
 import { encuadreEn, fuenteEn, FORMATOS } from '../../shared/modelo.mjs';
 import { clipArriba, conColocacion, silueta, type Silueta } from './CapaPersona';
+import { pistasDebajo } from '../../shared/pistas.mjs';
 import type { Clip, Proyecto } from '../tipos';
 
 const ANCHO = 480; // resolución a la que se mira la silueta en el lienzo
@@ -59,8 +60,10 @@ export function anclasCabeza(p: Proyecto, c: Clip, fps: number): ([number, numbe
   const { w: W, h: H } = FORMATOS[p.formato];
   const f0 = Math.ceil(c.start * fps - 1e-6);
   const f1 = Math.ceil((c.start + c.dur) * fps - 1e-6);
+  // La persona de su escena: la del vídeo que se ve por debajo de su pista.
+  const debajo = { ...p, pistas: pistasDebajo(p, c.pista) } as Proyecto;
   const planos: (Clip | null)[] = [];
-  for (let f = f0; f < f1; f++) planos.push(clipArriba(p, f / fps));
+  for (let f = f0; f < f1; f++) planos.push(clipArriba(debajo, f / fps));
   const clave = `${c.id}|${c.start}|${c.dur}|${planos.map((x) => (x ? `${x.id}:${x.start}:${x.in}:${x.escala}:${x.x}:${x.y}:${JSON.stringify(x.claves ?? '')}` : '-')).join(',')}`;
   const hecho = cache.get(clave);
   if (hecho) return hecho;

@@ -183,7 +183,7 @@ test('los proyectos de antes se ven igual', () => {
   const viejo = { ...p, version: 1, clips: [bloque({ escala: 1.7 }), { id: 'g', pista: 't1', start: 5, in: 0, dur: 1, escala: 2, grafico: { tipo: 'cifra', datos: {} } }, viejos[4], p.clips[0]] };
   const n = normalizarProyecto(JSON.parse(JSON.stringify(viejo)));
   assert.deepEqual(n.clips.map((c) => c.escala), [undefined, undefined, 1.4, 1]);
-  assert.equal(n.version, 2);
+  assert.equal(n.version, 3);
   const nuevo = normalizarProyecto(JSON.parse(JSON.stringify({ ...viejo, version: 2 })));
   assert.deepEqual(nuevo.clips.map((c) => c.escala), [1.7, 2, 1.4, 1]);
 });

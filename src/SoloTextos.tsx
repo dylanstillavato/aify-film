@@ -7,6 +7,15 @@ import { CapaTextos } from './componentes/CapaTextos';
 import { esperarSiluetas } from './componentes/CapaPersona';
 import type { Proyecto } from './tipos';
 
+/** Qué pinta la foto (electron/main.mjs, capturarSubtitulos): las pistas de una tanda y qué parte de ellas. */
+interface Foto {
+  pistas?: string[];
+  cromos?: string[];
+  parte?: 'normal' | 'negativo' | null;
+  capa?: 'detras' | 'delante' | null;
+  titulos?: boolean;
+}
+
 /** true si había siluetas por llegar (entonces hay que volver a pintar). */
 async function esperarSiluetasPedidas() {
   const antes = Date.now();
@@ -15,22 +24,18 @@ async function esperarSiluetasPedidas() {
 }
 
 export function SoloTextos() {
-  const [estado, setEstado] = useState<{ p: Proyecto; t: number; k: number; parte?: 'normal' | 'negativo'; capa?: 'detras' | 'delante'; titulos?: boolean } | null>(null);
+  const [estado, setEstado] = useState<{ p: Proyecto; t: number; k: number; foto: Foto; provisional?: boolean; otra?: number } | null>(null);
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     const raiz = document.getElementById('raiz');
     if (raiz) raiz.style.background = 'transparent';
     let proyecto: Proyecto | null = null;
-    let parte: 'normal' | 'negativo' | undefined;
-    let capa: 'detras' | 'delante' | undefined;
-    let titulos = false;
-    (window as any).__cargar = (json: string, p?: 'normal' | 'negativo', ca?: 'detras' | 'delante', ti?: boolean) => {
+    let foto: Foto = {};
+    (window as any).__cargar = (json: string, f?: Foto) => {
       proyecto = JSON.parse(json);
       (window as any).__proyectoCaptura = proyecto;
-      parte = p || undefined;
-      capa = ca || undefined;
-      titulos = !!ti;
+      foto = f || {};
       return true;
     };
     // `k` = número de serie: se pinta en el píxel (0,0) para que el proceso principal sepa
@@ -40,11 +45,11 @@ export function SoloTextos() {
         // Subtítulos detrás de la cabeza: hace falta la silueta de la persona antes de pintar. Si
         // aún no estaba, el primer pintado lleva la marca de «provisional» (azul 8): el proceso
         // principal espera al que lleva la marca buena (azul 7) y no fotografía el de sin silueta.
-        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, provisional: true } as any));
+        flushSync(() => setEstado({ p: proyecto!, t, k, foto, provisional: true }));
         await esperarSiluetasPedidas();
         // Sigue «provisional» hasta que estén también las imágenes y los vídeos: si no, el proceso
         // principal podía fotografiar un pintado con la marca buena y sin el logo aún dibujado.
-        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, provisional: true, otra: Math.random() } as any));
+        flushSync(() => setEstado({ p: proyecto!, t, k, foto, provisional: true, otra: Math.random() }));
         // Vídeos e imágenes de los efectos: al fotograma exacto antes de fotografiar.
         const esperas = [...document.querySelectorAll<HTMLVideoElement | HTMLImageElement>('[data-efecto]')].map(
           (el) =>
@@ -64,15 +69,16 @@ export function SoloTextos() {
             }),
         );
         await Promise.all(esperas);
-        flushSync(() => setEstado({ p: proyecto!, t, k, parte, capa, titulos, otra: Math.random() } as any));
+        flushSync(() => setEstado({ p: proyecto!, t, k, foto, otra: Math.random() }));
         requestAnimationFrame(() => res(true));
       });
   }, []);
   if (!estado) return null;
+  const { foto } = estado;
   return (
     <div style={{ position: 'fixed', inset: 0, overflow: 'hidden' }}>
-      <CapaTextos ancho={window.innerWidth} proyectoFijo={estado.p} tFijo={estado.t} solo="subtitulos" parte={estado.parte} capa={estado.capa} tinte={estado.parte === 'negativo'} conTitulos={estado.titulos} />
-      <div style={{ position: 'fixed', left: 0, top: 0, width: 2, height: 2, background: `rgb(${estado.k % 256}, ${Math.floor(estado.k / 256) % 256}, ${(estado as any).provisional ? 8 : 7})` }} />
+      <CapaTextos ancho={window.innerWidth} proyectoFijo={estado.p} tFijo={estado.t} pistas={foto.pistas} cromos={foto.cromos} sinTitulos={!foto.titulos} parte={foto.parte ?? undefined} capa={foto.capa ?? undefined} tinte={foto.parte === 'negativo'} />
+      <div style={{ position: 'fixed', left: 0, top: 0, width: 2, height: 2, background: `rgb(${estado.k % 256}, ${Math.floor(estado.k / 256) % 256}, ${estado.provisional ? 8 : 7})` }} />
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { desenlazar, editarClip, ponerLook, editarSeleccion, rotarSeleccion, vol
 import { cambiar, useEstado, useMedios, useReloj } from '../estado';
 import type { Clip, Formato } from '../tipos';
 import { claveEn, localDeFuente, medioFotograma, velocidadEn } from '../../shared/modelo.mjs';
+import { nombrePista, papelTexto } from '../../shared/pistas.mjs';
 import { curvaClaveEncuadre } from '../acciones';
 import { alternarClaveVelocidad, cambiarVelocidadCabezal, curvaClaveVelocidad, quitarClavesVelocidad } from '../acciones';
 import { irA } from '../estado';
@@ -40,6 +41,8 @@ function Deslizador(props: { etiqueta: string; valor: number; min: number; max: 
   );
 }
 
+const ROL = { titulo: 'Título', subtitulo: 'Subtítulo', grafico: 'Gráfico' } as const;
+
 export function Inspector() {
   const proyecto = useEstado((e) => e.proyecto);
   const seleccion = useEstado((e) => e.seleccion);
@@ -48,7 +51,7 @@ export function Inspector() {
   const medio = clip ? proyecto.medios[clip.medio] : null;
   const pista = clip ? proyecto.pistas.find((t) => t.id === clip.pista) : null;
 
-  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={pista.papel === 'titulo' ? 'Título' : pista.papel === 'grafico' ? 'Gráfico' : 'Subtítulo'} bloques={pista.papel === 'subtitulo' && !!proyecto.estilos.subtitulo.bloques} />;
+  if (clip && pista?.tipo === 'texto') return <InspectorTexto clip={clip} rol={clip.grafico ? 'Gráfico' : ROL[papelTexto(proyecto, clip)]} bloques={!clip.grafico && papelTexto(proyecto, clip) === 'subtitulo' && !!proyecto.estilos.subtitulo.bloques} />;
   if (!clip || !medio || !pista) {
     return (
       <div className="panel inspector">
@@ -99,7 +102,7 @@ export function Inspector() {
     <div className="panel inspector">
       <div className="panel-titulo">
         <span>{clips.length > 1 ? `${clips.length} clips` : 'Clip'}</span>
-        <span className="tenue">{pista.nombre}</span>
+        <span className="tenue">{nombrePista(proyecto, pista)}</span>
       </div>
       <div className="inspector-cuerpo">
         <div className="dato">

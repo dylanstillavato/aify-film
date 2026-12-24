@@ -2,6 +2,9 @@
 // Todo en segundos. Un clip ocupa [start, start + dur) en la línea de tiempo y lee
 // [in, finFuente(c)) de su medio (= [in, in + dur) a velocidad normal).
 
+import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
+import { ordenDeAntes } from './capas.mjs';
+
 /** Formatos de salida. */
 export const FORMATOS = {
   '9:16': { w: 1080, h: 1920, nombre: '9:16 Reel / TikTok' },
@@ -23,7 +26,9 @@ export function nuevoId(prefijo = 'x') {
 
 export function proyectoVacio(nombre = 'Sin título') {
   return {
-    version: 2, // 2 = la escala de los bloques y los gráficos (`clip.escala`) se ve
+    // 2 = la escala de los bloques y los gráficos (`clip.escala`) se ve; 3 = el orden de las pistas
+    // es el de la pantalla (shared/capas.mjs) y los nombres de las pistas son automáticos.
+    version: 3,
     nombre,
     formato: '9:16',
     fps: 30,
@@ -34,13 +39,13 @@ export function proyectoVacio(nombre = 'Sin título') {
     ducking: true,
     estilos: estilosPorDefecto(),
     pistas: [
-      { id: 't2', tipo: 'texto', papel: 'titulo', nombre: 'T2 Títulos', oculta: false, bloqueada: false },
-      { id: 't1', tipo: 'texto', papel: 'subtitulo', nombre: 'T1 Subtítulos', oculta: false, bloqueada: false },
-      { id: 'v2', tipo: 'video', nombre: 'V2 B-roll', oculta: false, bloqueada: false },
-      { id: 'v1', tipo: 'video', nombre: 'V1 Principal', oculta: false, bloqueada: false },
-      { id: 'a1', tipo: 'audio', papel: 'voz', nombre: 'A1 Voz', muda: false, bloqueada: false },
-      { id: 'a2', tipo: 'audio', papel: 'musica', nombre: 'A2 Música', muda: false, bloqueada: false },
-      { id: 'a3', tipo: 'audio', papel: 'sfx', nombre: 'A3 SFX', muda: false, bloqueada: false },
+      { id: 't2', tipo: 'texto', papel: 'titulo', oculta: false, bloqueada: false },
+      { id: 't1', tipo: 'texto', papel: 'subtitulo', oculta: false, bloqueada: false },
+      { id: 'v2', tipo: 'video', oculta: false, bloqueada: false },
+      { id: 'v1', tipo: 'video', oculta: false, bloqueada: false },
+      { id: 'a1', tipo: 'audio', papel: 'voz', muda: false, bloqueada: false },
+      { id: 'a2', tipo: 'audio', papel: 'musica', muda: false, bloqueada: false },
+      { id: 'a3', tipo: 'audio', papel: 'sfx', muda: false, bloqueada: false },
     ],
     clips: [],
   };
@@ -58,18 +63,30 @@ export function estilosPorDefecto() {
 export function normalizarProyecto(p) {
   const base = proyectoVacio(p.nombre);
   const out = { ...base, ...p, estilos: { ...base.estilos, ...(p.estilos || {}) } };
-  const faltan = base.pistas.filter((t) => t.tipo === 'texto' && !out.pistas.some((x) => x.id === t.id));
-  out.pistas = [...faltan, ...out.pistas];
-  const orden = { texto: 0, video: 1, audio: 2 };
-  out.pistas = [...out.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]);
+  // Antes de que el orden de las pistas fuera el de la pantalla (versión 3), los textos iban siempre
+  // encima de los vídeos: se colocan así (y entre ellos, como se pintaban) para que se vea igual.
+  const sinOrden = (p.version ?? 1) < 3;
+  const alDia = (q) => {
+    if (!sinOrden) return { ...q, pistas: audioAbajo(q.pistas) };
+    const faltan = base.pistas.filter((t) => t.tipo === 'texto' && !q.pistas.some((x) => x.id === t.id));
+    const orden = { texto: 0, video: 1, audio: 2 };
+    const pistas = [...faltan, ...q.pistas].sort((a, b) => orden[a.tipo] - orden[b.tipo]).map(sinNombreDeAntes);
+    return { ...q, ...ordenDeAntes({ ...q, pistas }) };
+  };
   // Las rampas de velocidad de antes pasan a claves de velocidad (se ven igual y se pueden retocar).
   // Antes de los keyframes de textos (versión 1), la escala fija de un bloque o de un gráfico no
   // hacía nada: se quita, para que esos proyectos se vean igual.
   const vieja = (p.version ?? 1) < 2;
   const alAbrir = (clips, pistas) => clips.map((c) => normalizarVelocidad(vieja ? sinEscalaMuerta(c, pistas, out.estilos) : c));
-  out.clips = repararEnlaces(alAbrir(out.clips || [], out.pistas));
-  if (Array.isArray(out.versiones)) out.versiones = out.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, clips: alAbrir(v.clips, v.pistas || out.pistas) } : v));
-  out.version = 2;
+  const deAntes = out.pistas; // las versiones sin pistas propias usaban estas
+  const montaje = ({ pistas, clips }) => {
+    const q = alDia({ estilos: out.estilos, medios: out.medios, pistas, clips: alAbrir(clips, pistas) });
+    return { pistas: q.pistas, clips: q.clips };
+  };
+  Object.assign(out, montaje({ pistas: deAntes, clips: out.clips || [] }));
+  out.clips = repararEnlaces(out.clips);
+  if (Array.isArray(out.versiones)) out.versiones = out.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, ...montaje({ pistas: v.pistas || deAntes, clips: v.clips }) } : v));
+  out.version = 3;
   return out;
 }
 function sinEscalaMuerta(c, pistas, estilos) {
@@ -445,25 +462,29 @@ export function hayVoz(c, { palabras, picos, frase } = {}) {
 }
 
 /**
- * Pista nueva. Vídeo: encima de `junto` (o encima de todas las de vídeo). Audio: debajo de
- * `junto` (o al final). Devuelve { p, id }.
+ * Pista nueva, sin nombre propio (sale el automático). Vídeo: encima de `junto` (o encima de todas las
+ * de vídeo). Texto y gráficos: encima de `junto` (o encima de todo). Audio: debajo de `junto` (o al
+ * final). Devuelve { p, id }.
  * @param {any} p
- * @param {'video'|'audio'} tipo
+ * @param {'video'|'audio'|'texto'} tipo
  * @param {string|null} [junto]
+ * @param {'subtitulo'|'titulo'|'grafico'} [papel] el de una pista de texto ('grafico' = pista de gráficos)
  */
-export function nuevaPista(p, tipo, junto = null) {
-  const mismas = p.pistas.filter((t) => t.tipo === tipo);
-  const letra = tipo === 'video' ? 'v' : 'a';
+export function nuevaPista(p, tipo, junto = null, papel = 'subtitulo') {
+  const mismas = p.pistas.filter((t) => t.tipo === tipo && (tipo !== 'texto' || (t.papel === 'grafico') === (papel === 'grafico')));
+  const letra = tipo === 'video' ? 'v' : tipo === 'audio' ? 'a' : papel === 'grafico' ? 'g' : 't';
   let n = mismas.length + 1;
   while (p.pistas.some((t) => t.id === `${letra}${n}`)) n++;
   const id = `${letra}${n}`;
   const pista = tipo === 'video'
-    ? { id, tipo, nombre: `V${n} Vídeo`, oculta: false, bloqueada: false }
-    : { id, tipo, nombre: `A${n} Audio`, muda: false, bloqueada: false };
+    ? { id, tipo, oculta: false, bloqueada: false }
+    : tipo === 'texto'
+      ? { id, tipo, papel, oculta: false, bloqueada: false }
+      : { id, tipo, muda: false, bloqueada: false };
   const pistas = [...p.pistas];
   const ref = junto ? pistas.findIndex((t) => t.id === junto) : -1;
-  if (tipo === 'video') {
-    const i = ref >= 0 ? ref : pistas.findIndex((t) => t.tipo === 'video');
+  if (tipo !== 'audio') {
+    const i = ref >= 0 ? ref : tipo === 'texto' ? 0 : pistas.findIndex((t) => t.tipo === 'video');
     pistas.splice(i < 0 ? pistas.length : i, 0, pista);
   } else {
     const ultima = pistas.map((t) => t.tipo).lastIndexOf('audio');

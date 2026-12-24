@@ -11,6 +11,7 @@ import { Bloque, FiltrosMovimiento, PalabraSuelta } from './Bloques';
 import { capaTexto } from '../../shared/animar-texto.mjs';
 import { pivoteTexto } from './Graficos';
 import { conLadoForzado } from '../../shared/detras.mjs';
+import { esTitulo } from '../../shared/pistas.mjs';
 
 const cargadas = new Set<string>();
 
@@ -96,8 +97,10 @@ function Karaoke({ c, e, local }: { c: Clip; e: EstiloTexto; local: number }) {
 }
 
 /**
- * Subtítulos y títulos activos en el cabezal, encima del vídeo. `ancho` = ancho del lienzo en px.
- * `solo`: 'subtitulos' o 'titulos' (con el texto detrás de la persona van en capas distintas).
+ * Subtítulos, títulos y gráficos activos en el cabezal. `ancho` = ancho del lienzo en px.
+ * `pistas`: las que pinta, de abajo arriba (las de su tanda, shared/capas.mjs); sin él, todas las que
+ * se ven. `cromos`: pistas de vídeo cuyas ventanas flotantes pintan aquí su barra y su sombra.
+ * `sinTitulos`: los títulos no salen (en la exportación los quema libass).
  * `parte`: con palabras en negativo, 'normal' pinta el resto y 'negativo' solo esas (esa capa
  * se mezcla con el vídeo en modo diferencia).
  * `proyectoFijo`/`tFijo`: para pintar fuera del visor (miniaturas, exportación).
@@ -114,7 +117,7 @@ function ladoTexto(c: Clip, e: EstiloTexto): 'detras' | 'delante' {
   return e.detras && !c.delante ? 'detras' : 'delante';
 }
 
-export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFijo, conTitulos }: { ancho: number; solo?: 'subtitulos' | 'titulos'; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number; conTitulos?: boolean }) {
+export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, tinte, capa, proyectoFijo, tFijo }: { ancho: number; pistas?: string[]; cromos?: string[]; sinTitulos?: boolean; parte?: 'normal' | 'negativo'; tinte?: boolean | string; capa?: 'detras' | 'delante'; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number }) {
   const delEstado = useEstado((e) => e.proyecto);
   const proyecto = proyectoFijo || delEstado;
   // Con tiempo fijo (miniaturas, exportación) no sigue al reloj: no se repinta al reproducir.
@@ -124,18 +127,14 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
   const escala = ancho / 1080;
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const alto = (ancho * H) / W;
-  // Los gráficos van siempre con los subtítulos (aunque estén en la pista de títulos): así se
-  // exportan, que la capa fotografiada es la de subtítulos.
-  const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!solo || solo === 'subtitulos' || p.papel === 'titulo'));
-  const cuerpo = (p: (typeof pistas)[number], c: Clip) => {
-    const e = c.estilo ?? (p.papel === 'titulo' ? est.titulo : est.subtitulo);
+  // De abajo arriba: lo de la pista de más arriba se pinta lo último, encima.
+  const pistas = proyecto.pistas.filter((p) => p.tipo === 'texto' && !p.oculta && (!cuales || cuales.includes(p.id))).reverse();
+  const cuerpo = (c: Clip) => {
+    // El papel es del clip (un título puede estar en una pista de gráficos y sigue siendo un título).
+    const titulo = !c.grafico && esTitulo(proyecto, c);
+    const e = c.estilo ?? (titulo ? est.titulo : est.subtitulo);
     const local = t - c.start;
-    // `conTitulos` (exportación con algún título transformado): los títulos también van en la capa fotografiada.
-    // Títulos marcados «detrás de la persona»: van con los subtítulos (las capas de delante y detrás).
-    const tituloDetras = p.papel === 'titulo' && !c.grafico && c.detras === true;
-    const tituloCapturado = ((!!conTitulos && solo === 'subtitulos') || (tituloDetras && solo === 'subtitulos')) && p.papel === 'titulo' && !c.grafico;
-    if (solo && (p.papel === 'titulo') !== (solo === 'titulos') && !(solo === 'subtitulos' && c.grafico) && !tituloCapturado) return null;
-    if (solo === 'titulos' && (c.grafico || tituloDetras)) return null;
+    if (titulo && sinTitulos) return null;
     // Marcado a mano: entero detrás (o entero delante) de la persona.
     const forzado = c.detras !== undefined && !!capa;
     const ladoForzado = c.detras ? 'detras' : 'delante';
@@ -153,15 +152,15 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
       const color = parte === 'negativo' ? (typeof tinte === 'string' ? tinte : tinte ? c.grafico.acento || '#1E78FF' : '#FFFFFF') : undefined;
       return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} fijo={tFijo !== undefined} />;
     }
-    if (p.papel !== 'titulo' && e.bloques) {
+    if (!titulo && e.bloques) {
       if (c.diseno) return <Bloque c={forzado ? (conLadoForzado(c) as Clip) : c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;
       if (capa && capa !== ladoTexto(c, e)) return null;
       return parte === 'negativo' ? null : <PalabraSuelta c={c} e={e} local={local} escala={escala} />;
     }
     if (parte === 'negativo') return null;
-    if (tituloCapturado) {
-      // Los títulos van por encima de la persona (como en el visor), salvo marcados «detrás».
-      if (capa && capa !== (tituloDetras ? 'detras' : 'delante')) return null;
+    if (titulo) {
+      // Los títulos van por encima de la persona, salvo marcados «detrás».
+      if (capa && capa !== (c.detras === true ? 'detras' : 'delante')) return null;
     } else if (capa && capa !== ladoTexto(c, e)) return null;
     const n = Math.floor(local * proyecto.fps + 1e-6);
     // Escala de este texto (como el zoom de un clip): la letra y el corte de líneas no cambian, solo crece o encoge.
@@ -192,7 +191,7 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
       <FiltrosMovimiento />
       {/* Barra y sombra de las ventanas flotantes (debajo de los textos; fuera de la capa del
           negativo y de la de delante de la persona). */}
-      {solo !== 'titulos' && parte !== 'negativo' && capa !== 'delante' && <CromosVentana p={proyecto} t={t} ancho={ancho} />}
+      {parte !== 'negativo' && capa !== 'delante' && <CromosVentana p={proyecto} t={t} ancho={ancho} solo={cromos} />}
       {pistas.map((p) => {
         const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && (x.texto || x.grafico));
         if (!c) return null;
@@ -201,7 +200,7 @@ export function CapaTextos({ ancho, solo, parte, tinte, capa, proyectoFijo, tFij
         // captura de la exportación.
         // Los rótulos documentales giran y escalan ellos mismos (sobre lo pintado): aquí solo el sitio.
         const capaClip = capaTexto(proyecto, c, t, { W, H, k: ancho / W, pivote: pivoteTexto(proyecto, c), porSuCuenta: esRotuloDocumental(c.grafico) });
-        const el = cuerpo(p, capaClip.v as Clip);
+        const el = cuerpo(capaClip.v as Clip);
         if (!el) return null;
         return (
           <div
@@ -242,10 +241,10 @@ export function useAncho<T extends HTMLElement>() {
  * 2) en su tinte con modo color (azul o naranja, con la luz del negativo) y 3) el tinte en
  * modo trama al 45 % para que no se apague sobre fondos claros. La exportación hace lo mismo.
  */
-export function CapasNegativo({ ancho, proyectoFijo, tFijo, lado, z = 40 }: { ancho: number; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number; lado?: 'detras' | 'delante'; z?: number }) {
+export function CapasNegativo({ ancho, proyectoFijo, tFijo, lado, z = 40, pistas }: { ancho: number; proyectoFijo?: import('../tipos').Proyecto; tFijo?: number; lado?: 'detras' | 'delante'; z?: number; pistas?: string[] }) {
   const capa = (modo: React.CSSProperties['mixBlendMode'], tinte: boolean | string, opacidad = 1) => (
     <div style={{ position: 'absolute', inset: 0, zIndex: z, pointerEvents: 'none', mixBlendMode: modo, opacity: opacidad }}>
-      <CapaTextos ancho={ancho} solo="subtitulos" parte="negativo" tinte={tinte} capa={lado} proyectoFijo={proyectoFijo} tFijo={tFijo} />
+      <CapaTextos ancho={ancho} pistas={pistas} parte="negativo" tinte={tinte} capa={lado} proyectoFijo={proyectoFijo} tFijo={tFijo} />
     </div>
   );
   // Reproduciendo en el visor: negativo en 2 mezclas en vez de 4 (vídeo invertido × tinte), que

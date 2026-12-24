@@ -12,6 +12,8 @@
 import { clipEn, dimsGiradas, encuadreEn, encuadreFinal, fuenteEn, PROPS_LIBRES_ANIMABLES, PROPS_TEXTO, tamanoEnLienzo, valorEn } from './modelo.mjs';
 import { aplicar, cssMatrix3d, cssTexto, encadenar, escalado, libre, parametrosTexto, matrizLibre, rotacion, traslacion } from './transformar.mjs';
 
+import { esTitulo, pistasDebajo } from './pistas.mjs';
+
 export { encuadreFinal, PROPS_TEXTO };
 
 const con = (c, k) => !!c?.claves?.[k]?.length;
@@ -26,8 +28,6 @@ export function encuadreTexto(c, local) {
   return out;
 }
 
-const papelDe = (p, c) => (p.pistas || []).find((t) => t.id === c.pista)?.papel;
-
 /**
  * Los textos normales (ni bloques ni gráficos) llevan su escala fija dentro, alrededor de su
  * propio centro. Con keyframes de escala, y en los bloques y los gráficos, la escala la pone la
@@ -35,7 +35,7 @@ const papelDe = (p, c) => (p.pistas || []).find((t) => t.id === c.pista)?.papel;
  */
 export function escalaPorDentro(p, c) {
   if (c.grafico) return false;
-  const titulo = papelDe(p, c) === 'titulo';
+  const titulo = esTitulo(p, c);
   const e = c.estilo ?? (titulo ? p.estilos?.titulo : p.estilos?.subtitulo) ?? {};
   return titulo || !e.bloques;
 }
@@ -66,11 +66,13 @@ function llena(p, c, W, H) {
 
 /**
  * El clip de vídeo o imagen que hace de escena en el segundo `t`: el de más arriba que llena el
- * lienzo; si ninguno lo llena, el de la pista más baja. null si ahí no hay vídeo.
+ * lienzo; si ninguno lo llena, el de la pista más baja. null si ahí no hay vídeo. Con `pistaTexto`,
+ * solo cuentan los vídeos que van por debajo de esa pista.
  */
-export function escenaDe(p, t, W, H) {
+export function escenaDe(p, t, W, H, pistaTexto = null) {
   let bajo = null;
-  for (const pista of p.pistas || []) {
+  const pistas = p.pistas || [];
+  for (const pista of pistaTexto && pistas.some((x) => x.id === pistaTexto) ? pistasDebajo(p, pistaTexto) : pistas) {
     if (pista.tipo !== 'video' || pista.oculta) continue;
     const c = clipEn(p, pista.id, t);
     if (!c || !p.medios?.[c.medio]) continue;
@@ -83,7 +85,7 @@ export function escenaDe(p, t, W, H) {
 /** Matriz de la escena en el segundo `t` (px del lienzo W×H), o null si no hay nada que seguir. */
 export function matrizEscena(p, c, t, W, H) {
   if (!c.seguirEscena || !puedeSeguirEscena(c)) return null;
-  const v = escenaDe(p, t, W, H);
+  const v = escenaDe(p, t, W, H, c.pista);
   if (!v || !(v.escenaFinal || ['escala', 'x', 'y'].some((k) => con(v, k)))) return null;
   const a = encuadreEn(v, Math.max(0, t - v.start));
   const f = encuadreFinal(v);

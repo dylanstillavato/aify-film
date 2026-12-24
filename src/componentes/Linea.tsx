@@ -6,7 +6,7 @@ import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, TODAS_CLAV
 import { deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
 import { moverPalabra, moverTiemposGrafico } from '../../shared/parametros-documental.mjs';
 import './palabras-linea.css';
-import { anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
+import { moverPista, renombrarPista, anadirSubtitulo, anadirPista, bordesSubtitulo, borrarPista, brollArriba, brollConIA, sfxDelVideo, igualarVolumen, mejorarVoz, ajustarZoomATodo, colocar, colocarRuta, cortarEn, importar, seleccionar } from '../acciones';
 import { ajustar, almacen, cambiar, cambiarSinPaso, irA, marcarPaso, reloj, reproducir, useEstado, useMedios } from '../estado';
 import type { Clip, EstadoMedio, Medio, Pista, Proyecto } from '../tipos';
 import { Icono } from './Iconos';
@@ -15,6 +15,7 @@ import './claves.css';
 import { separarSeleccion } from '../acciones';
 import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } from '../reemplazo';
 import { medioCompatible } from '../../shared/reemplazar.mjs';
+import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
 
 const CAB = 156;
@@ -41,13 +42,11 @@ function aplicar(p: Proyecto, a: Arrastre): Clip[] {
   return p.clips.map((c) => {
     if (!a.ids.has(c.id)) return c;
     if (a.tipo === 'mover') {
-      let pista = c.pista;
       const idx = mismas.findIndex((t) => t.id === c.pista);
-      if (a.dp && idx >= 0) {
-        const nueva = mismas[idx + a.dp];
-        if (nueva && !nueva.bloqueada) pista = nueva.id;
-      }
-      return { ...c, start: c.start + a.dx, pista };
+      const nueva = a.dp && idx >= 0 ? mismas[idx + a.dp] : undefined;
+      // Un texto o gráfico puede ir a cualquier pista de texto o de gráficos: se lleva su papel y se ve igual.
+      const q = nueva && !nueva.bloqueada && nueva.id !== c.pista ? (enPista(p, c, nueva.id) as Clip) : c;
+      return { ...q, start: c.start + a.dx };
     }
     // Con velocidad, el borde izquierdo cae en el segundo del bruto que se veía ahí (las claves de
     // velocidad van pegadas al bruto, así que lo demás del clip no cambia de sitio).
@@ -103,6 +102,8 @@ export function Linea() {
   }, [proyecto.pistas, proyecto.clips, proyecto.medios]);
   const [menu, setMenu] = useState<{ x: number; y: number; pista: string } | null>(null);
   const cerrarMenu = useCallback(() => setMenu(null), []);
+  // Pista que se está recolocando y el hueco donde caería.
+  const [ordena, setOrdena] = useState<{ id: string; hueco: number } | null>(null);
   // Recuadro de selección (arrastrar en una zona vacía de la línea de tiempo)
   const [caja, setCaja] = useState<{ x0: number; y0: number; x1: number; y1: number; sumar: boolean; base: string[] } | null>(null);
 
@@ -208,6 +209,43 @@ export function Linea() {
       window.removeEventListener('pointerup', soltar);
     };
   }, [arr !== null, zoom, iman, puntosIman]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Arrastrar la cabecera de una pista: la lleva a otro sitio, y con él a otra altura en pantalla (lo de
+   * arriba tapa lo de abajo). Vídeo, texto y gráficos se mezclan como se quiera; el audio, siempre abajo.
+   */
+  const arrastrarPista = (e: React.PointerEvent, pista: Pista) => {
+    if (e.button !== 0 || e.ctrlKey || (e.target as HTMLElement).closest('button, input')) return;
+    const y0 = e.clientY;
+    let hueco: number | null = null;
+    const mover = (ev: PointerEvent) => {
+      if (hueco === null && Math.abs(ev.clientY - y0) < 5) return;
+      const filas = [...contenido.current!.querySelectorAll<HTMLElement>('[data-fila]')].map((el) => el.getBoundingClientRect());
+      hueco = filas.filter((b) => ev.clientY > b.top + b.height / 2).length;
+      const visuales = almacen.get().proyecto.pistas.filter((t) => t.tipo !== 'audio').length;
+      hueco = pista.tipo === 'audio' ? Math.max(visuales, hueco) : Math.min(visuales, hueco);
+      setOrdena({ id: pista.id, hueco });
+    };
+    const quitar = () => {
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', soltar);
+      window.removeEventListener('keydown', tecla, true);
+      setOrdena(null);
+    };
+    const soltar = () => {
+      quitar();
+      if (hueco !== null) moverPista(pista.id, hueco);
+    };
+    // Esc: se deja donde estaba.
+    const tecla = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || hueco === null) return;
+      ev.stopPropagation();
+      quitar();
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', soltar);
+    window.addEventListener('keydown', tecla, true);
+  };
 
   /** Clic derecho o control + clic: el menú del clip (si no estaba seleccionado, se selecciona solo él). */
   const abrirMenu = (e: React.MouseEvent, c: Clip, pista: Pista) => {
@@ -442,7 +480,7 @@ export function Linea() {
           </button>
           <button
             className="boton-texto"
-            title="Tu Claude mira los planos sin voz y lo que se dice, y pone cada b-roll donde mejor ilustra la frase (en la pista de b-roll, encima de V1)"
+            title="Tu Claude mira los planos sin voz y lo que se dice, y pone cada b-roll donde mejor ilustra la frase (en una pista de vídeo, encima de la principal)"
             onClick={async () => {
               setAvisoLinea('Tu Claude está mirando los planos y lo que se dice…');
               const r = await brollConIA();
@@ -454,11 +492,11 @@ export function Linea() {
           </button>
           <button
             className="boton-texto"
-            title="Pone a cada cosa que pasa en pantalla su sonido de tu librería: woosh en los b-roll, flash en las fotos, el suyo a cada emoji, clicks en los textos (pista «SFX vídeo»)"
+            title="Pone a cada cosa que pasa en pantalla su sonido de tu librería: woosh en los b-roll, flash en las fotos, el suyo a cada emoji, clicks en los textos (en su propia pista de audio)"
             onClick={async () => {
               setAvisoLinea('Poniendo los sonidos del vídeo…');
               const r = await sfxDelVideo();
-              setAvisoLinea(r.ok ? `${r.puestos.length} sonidos en la pista «SFX vídeo». La lista, en la pestaña Sonidos. ⌘Z para deshacer.` : r.motivo);
+              setAvisoLinea(r.ok ? `${r.puestos.length} sonidos en su pista de audio. La lista, en la pestaña Sonidos. ⌘Z para deshacer.` : r.motivo);
               setTimeout(() => setAvisoLinea(null), 7000);
             }}
           >
@@ -500,7 +538,7 @@ export function Linea() {
           </button>
           <button
             className={`boton-texto${soloVoz ? ' activo' : ''}`}
-            title="Oculta V2 para trabajar solo con los clips con voz"
+            title="Oculta los vídeos de encima del principal para trabajar solo con los clips con voz"
             onClick={() => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.tipo === 'video' && t.id !== 'v1' ? { ...t, oculta: !soloVoz } : t)) }))}
           >
             Solo voz
@@ -526,9 +564,14 @@ export function Linea() {
               <LineaTrozos zoom={zoom} />
             </Regla>
           </div>
-          {proyecto.pistas.map((pista) => (
-            <div className={`fila fila-${pista.tipo}`} key={pista.id} style={{ height: ALTO[pista.tipo] }}>
-              <CabeceraPista pista={pista} />
+          {proyecto.pistas.map((pista, i) => (
+            <div
+              className={`fila fila-${pista.tipo}${ordena?.id === pista.id ? ' moviendo' : ''}${ordena?.hueco === i ? ' hueco-arriba' : ''}${ordena && ordena.hueco === proyecto.pistas.length && i === proyecto.pistas.length - 1 ? ' hueco-abajo' : ''}`}
+              data-fila={pista.id}
+              key={pista.id}
+              style={{ height: ALTO[pista.tipo] }}
+            >
+              <CabeceraPista pista={pista} nombre={nombrePista(proyecto, pista)} arrastrar={(e) => arrastrarPista(e, pista)} />
               <div
                 className={`carril${pista.bloqueada ? ' bloqueada' : ''}`}
                 data-pista={pista.id}
@@ -560,14 +603,20 @@ export function Linea() {
               </div>
             </div>
           ))}
-          <div className="fila fila-nueva" style={{ height: 40 }}>
+          <div className="fila fila-nueva" style={{ height: 52 }}>
             <div className="cab cab-nueva">
-              <button onClick={() => anadirPista('video')} title="Añadir una pista de vídeo encima de las demás">
-                + Vídeo
-              </button>
-              <button onClick={() => anadirPista('audio')} title="Añadir una pista de audio debajo de las demás">
-                + Audio
-              </button>
+              {(
+                [
+                  ['video', '+ Vídeo', 'Pista de vídeo nueva, encima de las demás de vídeo'],
+                  ['texto', '+ Texto', 'Pista de texto nueva, arriba del todo'],
+                  ['graficos', '+ Gráficos', 'Pista de gráficos nueva, arriba del todo'],
+                  ['audio', '+ Audio', 'Pista de audio nueva, debajo de las demás'],
+                ] as const
+              ).map(([clase, nombre, ayuda]) => (
+                <button key={clase} onClick={() => anadirPista(clase)} title={ayuda}>
+                  {nombre}
+                </button>
+              ))}
             </div>
             <div
               className={`carril carril-nueva${fantasma?.pista === '__nueva' ? ' sobre' : ''}`}
@@ -609,28 +658,36 @@ export function Linea() {
   );
 }
 
-function CabeceraPista({ pista }: { pista: Pista }) {
+const PAPEL_AUDIO: Record<string, string> = { voz: 'voz', musica: 'música (baja sola cuando hay voz)', sfx: 'efectos de sonido' };
+
+function CabeceraPista({ pista, nombre, arrastrar }: { pista: Pista; nombre: string; arrastrar: (e: React.PointerEvent) => void }) {
   const cambiarPista = (c: Partial<Pista>) => cambiar((p) => ({ ...p, pistas: p.pistas.map((t) => (t.id === pista.id ? { ...t, ...c } : t)) }));
-  const hermanas = useEstado((e) => e.proyecto.pistas.filter((t) => t.tipo === pista.tipo).length);
+  // Siempre queda al menos una de vídeo y una de audio.
+  const sobra = useEstado((e) => pista.tipo === 'texto' || e.proyecto.pistas.filter((t) => t.tipo === pista.tipo).length > 1);
   const [editando, setEditando] = useState(false);
+  const cancelado = useRef(false);
   return (
-    <div className={`cab cab-${pista.tipo}`}>
+    <div className={`cab cab-${pista.tipo}`} onPointerDown={arrastrar} title={pista.tipo === 'audio' ? undefined : 'Arrastra para cambiar su altura: lo de arriba tapa lo de abajo'}>
       {editando ? (
         <input
           className="cab-nombre-input"
           autoFocus
-          defaultValue={pista.nombre}
+          defaultValue={pista.nombre ?? ''}
+          placeholder={nombre}
+          title="Vacío: el nombre automático"
           onBlur={(e) => {
-            cambiarPista({ nombre: e.target.value.trim() || pista.nombre });
+            if (!cancelado.current && e.target.value.trim() !== (pista.nombre ?? '')) renombrarPista(pista.id, e.target.value);
             setEditando(false);
           }}
           onKeyDown={(e) => {
+            e.stopPropagation();
+            cancelado.current = e.key === 'Escape';
             if (e.key === 'Enter' || e.key === 'Escape') (e.target as HTMLInputElement).blur();
           }}
         />
       ) : (
-        <span className="cab-nombre" onDoubleClick={() => pista.tipo !== 'texto' && setEditando(true)} title="Doble clic para cambiar el nombre">
-          {pista.nombre}
+        <span className="cab-nombre" onDoubleClick={() => setEditando(true)} title={`Doble clic para cambiar el nombre${pista.papel && PAPEL_AUDIO[pista.papel] ? `\nPista de ${PAPEL_AUDIO[pista.papel]}` : ''}`}>
+          {nombre}
         </span>
       )}
       <div className="cab-botones">
@@ -646,7 +703,7 @@ function CabeceraPista({ pista }: { pista: Pista }) {
         <button className={pista.bloqueada ? 'encendido' : ''} title={pista.bloqueada ? 'Desbloquear' : 'Bloquear'} onClick={() => cambiarPista({ bloqueada: !pista.bloqueada })}>
           <Icono n="candado" t={13} />
         </button>
-        {pista.tipo !== 'texto' && hermanas > 1 && (
+        {sobra && (
           <button className="quitar-pista" title="Quitar la pista con lo que tenga (⌘Z la devuelve)" onClick={() => borrarPista(pista.id)}>
             ×
           </button>
@@ -795,7 +852,7 @@ const ClipVista = memo(function ClipVista(props: {
   const cargando = st && st.proxyPct !== undefined && st.proxyPct < 1 && !st.error;
   return (
     <div
-      className={`clip clip-${tipo}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
+      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
       data-clip={c.id}
       onPointerDown={props.onPointerDown}

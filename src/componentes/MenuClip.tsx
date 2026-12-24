@@ -79,6 +79,10 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
           { t: 'Llenar el lienzo (zoom 100 %)', fn: () => editarSeleccion({ escala: 1, x: 0, y: 0 }) },
           { t: 'Restablecer encuadre y giro', fn: restablecerEncuadre },
           '-',
+        ] as Item[])
+      : []),
+    ...(nVideo || nTexto
+      ? ([
           { t: 'Traer adelante (capa de arriba)', fn: () => moverCapa(-1) },
           { t: 'Enviar atrás (capa de abajo)', fn: () => moverCapa(1) },
           '-',

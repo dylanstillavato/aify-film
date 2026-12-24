@@ -5,6 +5,8 @@
 // estilo, sus líneas o el efecto). Lo usan la vista previa (Visor, CapaTextos, CapaPersona) y la
 // exportación (electron/main.mjs), así que deciden lo mismo.
 
+import { esTitulo } from './pistas.mjs';
+
 /** Efectos de Gráficos que ya van en parte detrás de la persona (cada uno decide qué parte). */
 export const EFECTOS_PERSONA = ['muro', 'orbita', 'cabeza'];
 
@@ -24,7 +26,7 @@ export const hayDetrasAMano = (p) => (p.clips || []).some((c) => detrasAMano(p, 
  */
 export function detrasPorDefecto(p, c) {
   if (c.grafico) return EFECTOS_PERSONA.includes(c.grafico.tipo);
-  if (pistaDe(p, c)?.papel === 'titulo') return false;
+  if (esTitulo(p, c)) return false;
   const e = c.estilo ?? p.estilos?.subtitulo ?? {};
   return !!e.detras && !c.delante;
 }
