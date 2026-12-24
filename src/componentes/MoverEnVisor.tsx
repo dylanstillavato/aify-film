@@ -1,7 +1,7 @@
 // Arrastrar en el visor: mueve el texto, la imagen o el vídeo que tengas debajo del ratón
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
 import { alCentro, quitarGuias } from '../guias';
-import { centroVisible } from './CajaTransformar';
+import { centroVisible, ocupaPunto } from './CajaTransformar';
 import { useEffect, useRef } from 'react';
 import { encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave } from '../../shared/modelo.mjs';
 import { encuadreTexto, escalaDeCapa, matrizEscena } from '../../shared/animar-texto.mjs';
@@ -28,13 +28,29 @@ function visualArriba(t: number, preferidos: string[]) {
   return null;
 }
 
+/**
+ * ¿Tapa a este texto, en ese punto de la pantalla, algún vídeo o imagen de una pista de más arriba?
+ * (El texto seleccionado se puede arrastrar igual, aunque esté tapado).
+ */
+function tapado(id: string, x: number, y: number) {
+  const { proyecto: p, seleccion } = almacen.get();
+  const c0 = p.clips.find((c) => c.id === id);
+  const base = document.querySelector('.lienzo')?.getBoundingClientRect();
+  if (!c0 || !base?.width || seleccion.includes(id)) return false;
+  const t = reloj.get().t;
+  const { w, h } = FORMATOS[p.formato];
+  const punto: [number, number] = [((x - base.left) / base.width) * w, ((y - base.top) / base.height) * h];
+  const encima = new Set(p.pistas.slice(0, p.pistas.findIndex((q) => q.id === c0.pista)).filter((q) => q.tipo === 'video' && !q.oculta).map((q) => q.id));
+  return p.clips.some((c) => encima.has(c.pista) && t >= c.start && t < fin(c) && ocupaPunto(p, c, t, punto));
+}
+
 /** Palabra de un bloque bajo el punto: { clip, i }. */
 function palabraEn(x: number, y: number) {
   for (const el of [...document.querySelectorAll<HTMLElement>('.lienzo [data-clip] [data-palabra]')].reverse()) {
     const b = el.getBoundingClientRect();
     if (b.width && x >= b.left - 4 && x <= b.right + 4 && y >= b.top - 4 && y <= b.bottom + 4) {
       const clip = el.closest<HTMLElement>('[data-clip]')!.dataset.clip!;
-      return { clip, i: Number(el.dataset.palabra) };
+      if (!tapado(clip, x, y)) return { clip, i: Number(el.dataset.palabra) };
     }
   }
   return null;
@@ -48,7 +64,7 @@ function textoEn(x: number, y: number) {
     r.selectNodeContents(el);
     const b = r.getBoundingClientRect();
     const m = 8;
-    if (b.width && x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m) return el.dataset.clip!;
+    if (b.width && x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m && !tapado(el.dataset.clip!, x, y)) return el.dataset.clip!;
   }
   return null;
 }

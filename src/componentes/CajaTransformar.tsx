@@ -133,6 +133,11 @@ export function centroVisible(p: Proyecto, c: Clip, t: number): number[] | null 
   const geo = geometria(p, c, t, null);
   return geo ? centroDe(esquinasVisibles(geo.M, geo.rect)) : null;
 }
+/** ¿Se ve el vídeo o la imagen `c` en el punto [x, y] (px del proyecto) en el segundo `t`? */
+export function ocupaPunto(p: Proyecto, c: Clip, t: number, punto: [number, number]) {
+  const geo = geometria(p, c, t, null);
+  return !!geo && dentro(esquinasVisibles(geo.E ? encadenar(geo.E, geo.M) : geo.M, geo.rect), punto);
+}
 /** Geometría del clip en el cabezal (píxeles del proyecto). */
 function geometria(p: Proyecto, c: Clip, t: number, medida: Caja | null): Geo | null {
   const { w: W, h: H } = FORMATOS[p.formato];
