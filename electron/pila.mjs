@@ -44,9 +44,11 @@ function filtro(nombre, vals, { fps, dirTmp }, fijas = '') {
   return `sendcmd=f='${escapar(ruta)}',${id}=${ops(vals[0])}${cola}`;
 }
 
-/** Desenfoque de Gauss de `sigmas` (px, uno por fotograma o uno solo). Los grandes, a menos tamaño: sale igual y tarda mucho menos. */
-function gauss(sigmas, { W, H, ...op }) {
-  const min = Math.min(...sigmas);
+/**
+ * Desenfoque de Gauss de `sigmas` (px, uno por fotograma o uno solo). Los grandes, a menos tamaño: sale
+ * igual y tarda mucho menos (`min` = el más pequeño de todo el clip, para que todos los trozos lo hagan igual).
+ */
+function gauss(sigmas, min, { W, H, ...op }) {
   let q = 1;
   while (q < 8 && min / (q * 2) >= 4 && W % (q * 2) === 0 && H % (q * 2) === 0) q *= 2;
   const g = filtro('gblur', sigmas.map((s) => ({ sigma: Math.max(0.01, s / q), sigmaV: Math.max(0.01, s / q) })), op, 'steps=3');
@@ -78,6 +80,12 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
   };
   const junta = (as, cadena) => {
     const r = nueva();
+    // Las órdenes de un filtro de varias entradas viajan por la primera.
+    const orden = /^(sendcmd=f='[^']*'),/.exec(cadena);
+    if (orden) {
+      as = [fluye(as[0], orden[1]), ...as.slice(1)];
+      cadena = cadena.slice(orden[0].length);
+    }
     filtros.push(`${as.map((x) => `[${x}]`).join('')}${cadena}[${r}]`);
     return r;
   };
@@ -92,9 +100,9 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
   const quieta = `loop=loop=${N + 8}:size=1,settb=1/${fps},setpts=N`;
 
   let cur = fluye(et, `settb=1/${fps},setpts=N`);
-  for (const { tipo, vs } of efectos) {
+  for (const { tipo, vs, min = vs[0] } of efectos) {
     const f = (nombre, fn, fijas) => filtro(nombre, vs.map(fn), op, fijas);
-    if (tipo === 'gaussiano') cur = fluye(cur, cad(PRE, gauss(vs.map((v) => v.radio * K), op), DES));
+    if (tipo === 'gaussiano') cur = fluye(cur, cad(PRE, gauss(vs.map((v) => v.radio * K), min.radio * K, op), DES));
     else if (tipo === 'direccional') {
       const pasos = vs.map((v) => copiasDireccional(v, K));
       const n = Math.max(...pasos.map((x) => x.length));
@@ -107,7 +115,7 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
           return { rh: dx, rv: dy, gh: dx, gv: dy, bh: dx, bv: dy, ah: dx, av: dy };
         }), op, 'edge=smear');
         const [a, b] = doble(cur);
-        cur = junta([fluye(a, de(0)), fluye(b, de(2))], 'mix=inputs=2:weights=1 1');
+        cur = junta([fluye(a, de(0)), fluye(b, de(2))], 'blend=all_mode=average');
       }
       cur = fluye(cur, `crop=${W}:${H}:${m}:${m}:exact=1,unpremultiply=inplace=1,format=${pix}`);
       if (!opaco) {
@@ -119,11 +127,11 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
     } else if (tipo === 'nitidez') {
       const [a, b0] = doble(cur);
       // (con transparencia, el desenfoque va con el color ya sin ella: el contorno no cambia)
-      const b = fluye(b0, cad(PRE, gauss(vs.map((v) => v.radio * K), op), DES));
+      const b = fluye(b0, cad(PRE, gauss(vs.map((v) => v.radio * K), min.radio * K, op), DES));
       cur = junta([a, b], `${f('mix', (v) => ({ weights: `'${n5(1 + v.cantidad)} ${n5(-v.cantidad)}'` }), `inputs=2:scale=1:planes=7`)}`);
     } else if (tipo === 'resplandor') {
       const [a, b0] = doble(cur);
-      const luz = cad(f('lutrgb', (v) => canales([1, 1, 1].map(() => 1 / (1 - v.umbral)), -v.umbral / (1 - v.umbral))), PRE, opaco ? null : 'format=gbrp10le', gauss(vs.map((v) => v.radio * K), op), f('lutrgb', (v) => canales([v.intensidad, v.intensidad, v.intensidad], 0)));
+      const luz = cad(f('lutrgb', (v) => canales([1, 1, 1].map(() => 1 / (1 - v.umbral)), -v.umbral / (1 - v.umbral))), PRE, opaco ? null : 'format=gbrp10le', gauss(vs.map((v) => v.radio * K), min.radio * K, op), f('lutrgb', (v) => canales([v.intensidad, v.intensidad, v.intensidad], 0)));
       const g = fluye(b0, luz);
       if (opaco) cur = junta([a, g], 'blend=all_mode=screen');
       else {

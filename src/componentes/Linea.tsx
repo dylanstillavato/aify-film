@@ -1,4 +1,7 @@
 import { colocarIncluido, reemplazarPorIncluido } from '../incluidos';
+import { esAjuste, hayFusion, hayPila } from '../../shared/pila.mjs';
+import { nuevaCapaAjuste } from '../pila';
+import './pila-efectos.css';
 import { soltarIncluido } from './Incluidos';
 import { TIPOS_GRAFICO } from './Graficos';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
@@ -562,6 +565,9 @@ export function Linea() {
           <button className="boton-texto" title="Añadir un subtítulo en el cabezal para escribirlo a mano (también T)" onClick={() => anadirSubtitulo()}>
             + Subtítulo
           </button>
+          <button className="boton-texto" title="Capa de ajuste en el cabezal: sus efectos se aplican a todo lo que tiene debajo" onClick={nuevaCapaAjuste}>
+            + Capa de ajuste
+          </button>
           {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
         </div>
         <div className="grupo">
@@ -844,7 +850,7 @@ const ClipVista = memo(function ClipVista(props: {
   const cargando = st && st.proxyPct !== undefined && st.proxyPct < 1 && !st.error;
   return (
     <div
-      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
+      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
       data-clip={c.id}
       onPointerDown={props.onPointerDown}
@@ -879,6 +885,11 @@ const ClipVista = memo(function ClipVista(props: {
       <div className="clip-nombre">
         {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
         {tipo === 'texto' ? (c.grafico ? `◆ ${TIPOS_GRAFICO[c.grafico.tipo]?.nombre ?? 'Gráfico'}` : (c.texto || '').replace(/\*/g, '')) : m?.nombre ?? '¿?'}
+        {(hayPila(c) || hayFusion(c)) && (
+          <span className="marca-fx" title="Lleva efectos o un modo de fusión (Inspector)">
+            fx
+          </span>
+        )}
         {cargando ? ` · proxy ${Math.round((st!.proxyPct ?? 0) * 100)}%` : ''}
         {st?.error ? ' · error' : ''}
         {esConstante(c) ? (

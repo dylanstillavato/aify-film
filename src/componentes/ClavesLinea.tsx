@@ -4,13 +4,15 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { clavesVisibles, idClave, propsConClaves } from '../../shared/claves.mjs';
 import { tiradoresDe } from '../../shared/curvas.mjs';
+import { deProp, nombreFx } from '../../shared/pila.mjs';
 import { fuenteEn, localDeFuente, valorEn, velocidadEn } from '../../shared/modelo.mjs';
 import { clavesSel, clavesVista, desplegar, ponerCurvaElegidas, pulsarClave, pulsarTirador, recuadroClaves, type RefClave } from '../claves';
 import { useEstado, useReloj } from '../estado';
 import type { AtajoCurva, Clave, Clip, PropClave } from '../tipos';
 import './claves-linea.css';
 
-const NOMBRES: Record<PropClave, string> = { escala: 'Zoom', x: 'Horizontal', y: 'Vertical', giro: 'Rotación', opacidad: 'Opacidad', recorte: 'Recorte', esquinas: 'Perspectiva', volumen: 'Volumen', velocidad: 'Velocidad' };
+const FIJOS: Partial<Record<PropClave, string>> = { escala: 'Zoom', x: 'Horizontal', y: 'Vertical', giro: 'Rotación', opacidad: 'Opacidad', recorte: 'Recorte', esquinas: 'Perspectiva', volumen: 'Volumen', velocidad: 'Velocidad' };
+const nombreDe = (prop: PropClave) => FIJOS[prop] ?? nombreFx(prop);
 const COLORES = ['#ffd84a', '#6fb6ff', '#8fe3b8', '#ff9db0', '#b9a6ff', '#ffb547', '#c6ff3d', '#e6e7ea'];
 const ATAJOS: { id: AtajoCurva; t: string; ayuda: string }[] = [
   { id: 'lineal', t: 'Lineal', ayuda: 'Llega y sale en línea recta' },
@@ -23,6 +25,8 @@ const ATAJOS: { id: AtajoCurva; t: string; ayuda: string }[] = [
 const coma = (x: number, dec: number) => String(Math.round(x * 10 ** dec) / 10 ** dec).replace('.', ',');
 function mostrar(prop: PropClave, v: unknown) {
   if (typeof v !== 'number') return '';
+  const fx = deProp(prop);
+  if (fx) return (fx.a as { fmt: (v: number) => string }).fmt(v);
   if (prop === 'velocidad') return `×${coma(v, 2)}`;
   if (prop === 'giro') return `${coma(v, 1)}°`;
   return `${coma(v * 100, 1)}${prop === 'x' || prop === 'y' ? '' : '%'}`;
@@ -69,7 +73,7 @@ function Rombo({ c, zoom, left, refs, elegida }: { c: Clip; zoom: number; left: 
       className={`rombo-clave${velocidad ? ' velocidad' : ''}${elegida ? ' elegida' : ''}`}
       style={{ left }}
       data-claves={JSON.stringify(refs)}
-      title={`${refs.map((r) => NOMBRES[r.prop]).join(', ')}\nClic: elegirlo (⇧ suma) · arrastrar: moverlo · ⌥ + arrastrar: duplicarlo · ⌘C / ⌘V en el cabezal · ⌫ lo borra`}
+      title={`${refs.map((r) => nombreDe(r.prop)).join(', ')}\nClic: elegirlo (⇧ suma) · arrastrar: moverlo · ⌥ + arrastrar: duplicarlo · ⌘C / ⌘V en el cabezal · ⌫ lo borra`}
       onPointerDown={(e) => pulsarClave(e, c, refs, zoom)}
       onDoubleClick={(e) => e.stopPropagation()}
     />
@@ -94,7 +98,7 @@ export function FilasClaves({ pista, zoom }: { pista: string; zoom: number }) {
             <div key={`${c.id}-${prop}`}>
               <div className="fila fila-clave">
                 <div className="cab cab-clave">
-                  <span className="cab-nombre">{NOMBRES[prop]}</span>
+                  <span className="cab-nombre" title={nombreDe(prop)}>{nombreDe(prop)}</span>
                   <ValorAhora c={c} prop={prop} />
                   <button
                     className={conCurva ? 'activo' : ''}
@@ -259,7 +263,7 @@ function EditorCurvas({ c, prop, zoom, sel, alRecuadro }: { c: Clip; prop: PropC
                       data-claves={JSON.stringify([r])}
                       onPointerDown={(e) => pulsarClave(e, c, [r], zoom, typeof k.v === 'number' ? (max - min) / (ALTO - 2 * MARGEN) : 0)}
                     >
-                      <title>{mostrar(prop, k.v) || NOMBRES[prop]}</title>
+                      <title>{mostrar(prop, k.v) || nombreDe(prop)}</title>
                     </rect>
                   );
                 }),

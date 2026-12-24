@@ -1,5 +1,6 @@
 // Arrastrar en el visor: mueve el texto, la imagen o el vídeo que tengas debajo del ratón
 // (o el seleccionado). Un solo paso de deshacer por arrastre. Imanta al centro.
+import { esAjuste } from '../../shared/pila.mjs';
 import { alCentro, quitarGuias } from '../guias';
 import { arrastrarPalabras } from './CajaPalabra';
 import { centroVisible, ocupaPunto } from './CajaTransformar';
@@ -19,7 +20,7 @@ const escalaEscena = (c: Clip, t: number) => {
 /** Clip visual (vídeo o imagen) que se ve arriba del todo en t. */
 function visualArriba(t: number, preferidos: string[]) {
   const p = almacen.get().proyecto;
-  const activos = p.clips.filter((c) => t >= c.start && t < fin(c) && ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) && !p.pistas.find((x) => x.id === c.pista)?.oculta);
+  const activos = p.clips.filter((c) => t >= c.start && t < fin(c) && ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) && !esAjuste(p.medios[c.medio]) && !p.pistas.find((x) => x.id === c.pista)?.oculta);
   const sel = activos.find((c) => preferidos.includes(c.id));
   if (sel) return sel;
   for (const pista of p.pistas) {

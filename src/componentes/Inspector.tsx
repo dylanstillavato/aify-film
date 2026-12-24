@@ -26,6 +26,9 @@ import { curvaClaveEncuadre } from '../acciones';
 import { alternarClaveVelocidad, cambiarVelocidadCabezal, curvaClaveVelocidad, quitarClavesVelocidad } from '../acciones';
 import { irA } from '../estado';
 import { OrigenClip } from './Reemplazar';
+import { partesDe } from '../../shared/capas.mjs';
+import { esAjuste } from '../../shared/pila.mjs';
+import { EditorEfectos, EditorFusion } from './PilaEfectos';
 import { EditorFondo, EditorIncluido } from './Incluidos';
 import { EditorVentana } from './VentanaFlotante';
 import { EditorDesenfoque } from './EditorDesenfoque';
@@ -128,11 +131,21 @@ export function Inspector() {
         </div>
         <div className="dato tenue">
           Entra {timecode(clip.start, proyecto.fps)} · dura {clip.dur.toFixed(2)} s
-          <br />
-          Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(finFuente(clip), proyecto.fps)}
+          {!esAjuste(medio) && (
+            <>
+              <br />
+              Del bruto: {timecode(clip.in, proyecto.fps)} → {timecode(finFuente(clip), proyecto.fps)}
+            </>
+          )}
         </div>
-        <OrigenClip clip={clip} />
-        {pista.tipo === 'video' && (
+        {esAjuste(medio) && (
+          <>
+            <EditorFusion clip={clip} />
+            <EditorEfectos clip={clip} />
+          </>
+        )}
+        {!esAjuste(medio) && <OrigenClip clip={clip} />}
+        {pista.tipo === 'video' && !esAjuste(medio) && (
           <>
             <EditorIncluido clip={clip} />
             <h4>Encuadre{clips.length > 1 ? ` · ${clips.filter((c) => c.pista === clip.pista || proyecto.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length} clips` : ''}</h4>
@@ -150,6 +163,8 @@ export function Inspector() {
             </div>
             <Encuadre clip={clip} />
             <PanelTransformar clip={clip} ids={seleccion} />
+            <EditorFusion clip={clip} />
+            <EditorEfectos clip={clip} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && !clip.congelado && <Velocidad clip={clip} video />}
             <EditorMovimiento clip={clip} />
@@ -262,6 +277,13 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
             <EditorMovimiento clip={clip} />
             <h4 className="seccion-editor">Movimiento</h4>
             <Encuadre clip={clip} texto />
+          </>
+        )}
+        {/* Los efectos de cámara, el flash y las siluetas no pintan nada propio: cambian el vídeo de debajo. */}
+        {!(clip.grafico && !partesDe(almacen.get().proyecto, clip).length) && (
+          <>
+            <EditorFusion clip={clip} texto />
+            <EditorEfectos clip={clip} />
           </>
         )}
         <PanelTransformar clip={clip} ids={almacen.get().seleccion} />

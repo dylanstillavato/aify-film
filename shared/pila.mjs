@@ -9,7 +9,7 @@
 //            cortar, mover, copiar, cambiar la velocidad y el editor de curvas ya saben tratarlos.
 // Los efectos se aplican sobre el lienzo, después de todo lo que el clip ya lleva (color, encuadre, trato,
 // desenfoque, ventana, entrada y salida). Las medidas van en px con el lado corto del lienzo a 1080.
-import { FORMATOS, dimsGiradas, encuadreEn, fin, fuenteEn, valorEn } from './modelo.mjs';
+import { FORMATOS, dimsGiradas, encuadreEn, fin, fuenteEn, localDeFuente, valorEn } from './modelo.mjs';
 import { libre } from './transformar.mjs';
 import { translucido } from './incluidos.mjs';
 import { seMueve } from './movimiento.mjs';
@@ -66,7 +66,7 @@ export function deProp(prop) {
 }
 export const nombreFx = (prop) => {
   const d = deProp(prop);
-  return d ? `${EFECTOS_PILA[d.tipo].nombre}: ${d.a.n.toLowerCase()}` : prop;
+  return d ? `${d.a.n} (${EFECTOS_PILA[d.tipo].nombre.toLowerCase()})` : prop;
 };
 export function limitarFx(prop, v) {
   const d = deProp(prop);
@@ -136,7 +136,8 @@ export function pilaEn(c, local, opaco = false) {
 
 /**
  * Lo mismo para `N` fotogramas seguidos desde el fotograma `desdeF` del clip: [{ id, tipo, vs: [valores
- * de cada fotograma], fijo (no cambian) }]. Es lo que usa la exportación, que lee los clips por tramos.
+ * de cada fotograma], fijo (no cambian), min (lo más bajo de cada ajuste en todo el clip) }]. Es lo que usa la
+ * exportación, que lee los clips por tramos: lo que decida con `min` no cambia de un trozo a otro.
  */
 export function pilaPorFotogramas(c, desdeF, N, fps, opaco = false) {
   return efectosDe(c)
@@ -145,7 +146,8 @@ export function pilaPorFotogramas(c, desdeF, N, fps, opaco = false) {
       const con = EFECTOS_PILA[e.tipo].ajustes.some((a) => c.claves?.[propFx(e, a.k)]?.length);
       const vs = Array.from({ length: con ? Math.max(1, N) : 1 }, (_, j) => valoresFx(c, e, (desdeF + j) / fps));
       const fijo = vs.every((v) => Object.keys(v).every((k) => v[k] === vs[0][k]));
-      return { id: e.id, tipo: e.tipo, vs: fijo ? [vs[0]] : vs, fijo };
+      const min = Object.fromEntries(EFECTOS_PILA[e.tipo].ajustes.filter((a) => !a.color).map((a) => [a.k, Math.min(...(c.claves?.[propFx(e, a.k)]?.map((k) => lim(k.v, a.min, a.max)) ?? [vs[0][a.k]]))]));
+      return { id: e.id, tipo: e.tipo, vs: fijo ? [vs[0]] : vs, fijo, min };
     })
     .filter((e) => e.vs.some((v) => !nada(e.tipo, v)));
 }
@@ -175,7 +177,7 @@ export const desplaza = (largo, angulo) => [Math.round(largo * Math.cos((angulo 
  * Desenfoque direccional: media de 2^n copias repartidas en el largo. Se hace en n pasadas, cada una
  * la media de dos copias separadas la mitad que en la anterior: [[ax, ay, bx, by] px de cada copia].
  */
-export const pasadasDireccional = (largo) => lim(Math.ceil(Math.log2(Math.max(2, largo / 1.5))), 1, 8);
+export const pasadasDireccional = (largo) => lim(Math.ceil(Math.log2(Math.max(2, largo / 2.5))), 1, 8);
 export function copiasDireccional(v, K) {
   const n = pasadasDireccional(v.largo * K);
   const L = v.largo * K;
@@ -273,4 +275,73 @@ export function tapaLienzo(p, c, m) {
   }
   tapados.set(c, { clave, r });
   return r && !seMueve(p, c);
+}
+
+// ── Editar la pila ────────────────────────────────────────────────────
+const conPila = (c, pila, claves = c.claves) => {
+  const { pila: _p, claves: _k, ...resto } = c;
+  return { ...resto, ...(pila.length ? { pila } : {}), ...(claves && Object.keys(claves).length ? { claves } : {}) };
+};
+const sinClavesDe = (claves, e) => (claves ? Object.fromEntries(Object.entries(claves).filter(([k]) => !k.startsWith(`fx.${e.tipo}.${e.id}.`))) : claves);
+/** Un id que no use ningún efecto del clip. */
+const idLibre = (pila) => {
+  let n = pila.length + 1;
+  while (pila.some((e) => e.id === `e${n}`)) n++;
+  return `e${n}`;
+};
+/** El clip con un efecto más, al final (se aplica el último), con sus ajustes de fábrica. */
+export function anadirEfecto(c, tipo) {
+  if (!EFECTOS_PILA[tipo]) return c;
+  const pila = c.pila || [];
+  return conPila(c, [...pila, { id: idLibre(pila), tipo, v: Object.fromEntries(EFECTOS_PILA[tipo].ajustes.map((a) => [a.k, a.de])) }]);
+}
+export function quitarEfecto(c, id) {
+  const e = c.pila?.find((x) => x.id === id);
+  return e ? conPila(c, c.pila.filter((x) => x !== e), sinClavesDe(c.claves, e)) : c;
+}
+/** Todos fuera, con sus keyframes. */
+export const quitarPila = (c) => (c.pila || []).reduce((x, e) => quitarEfecto(x, e.id), c);
+/** El efecto pasa a la posición `a` de la pila. */
+export function moverEfecto(c, id, a) {
+  const de = (c.pila || []).findIndex((x) => x.id === id);
+  if (de < 0 || a === de) return c;
+  const pila = [...c.pila];
+  const [e] = pila.splice(de, 1);
+  pila.splice(Math.max(0, Math.min(pila.length, a)), 0, e);
+  return conPila(c, pila);
+}
+/** Una copia justo debajo, con sus keyframes. */
+export function duplicarEfecto(c, id) {
+  const i = (c.pila || []).findIndex((x) => x.id === id);
+  if (i < 0) return c;
+  const e = c.pila[i];
+  const n = { ...structuredClone(e), id: idLibre(c.pila) };
+  const claves = { ...c.claves };
+  for (const a of EFECTOS_PILA[e.tipo].ajustes) if (c.claves?.[propFx(e, a.k)]) claves[propFx(n, a.k)] = structuredClone(c.claves[propFx(e, a.k)]);
+  return conPila(c, [...c.pila.slice(0, i + 1), n, ...c.pila.slice(i + 1)], claves);
+}
+/**
+ * Lo que se copia de una pila (`ids`: solo esos): cada efecto con sus keyframes en segundos desde el
+ * principio del clip.
+ * @param {any} c
+ * @param {string[] | null} [ids]
+ */
+export function copiarEfectos(c, ids = null) {
+  return (c.pila || [])
+    .filter((e) => EFECTOS_PILA[e.tipo] && (!ids || ids.includes(e.id)))
+    .map((e) => ({
+      ...structuredClone(e),
+      claves: Object.fromEntries(EFECTOS_PILA[e.tipo].ajustes.filter((a) => c.claves?.[propFx(e, a.k)]?.length).map((a) => [a.k, c.claves[propFx(e, a.k)].map((k) => ({ ...structuredClone(k), t: localDeFuente(c, k.t) }))])),
+    }));
+}
+/** Pega efectos copiados al final de la pila del clip; sus keyframes, a la misma distancia del principio. */
+export function pegarEfectos(c, copia) {
+  const pila = [...(c.pila || [])];
+  const claves = { ...c.claves };
+  for (const { claves: ks, ...e } of copia) {
+    const n = { ...structuredClone(e), id: idLibre(pila) };
+    pila.push(n);
+    for (const [k, l] of Object.entries(ks || {})) claves[propFx(n, k)] = l.map((x) => ({ ...structuredClone(x), t: Math.round(fuenteEn(c, x.t) * 1e6) / 1e6 }));
+  }
+  return conPila(c, pila, claves);
 }

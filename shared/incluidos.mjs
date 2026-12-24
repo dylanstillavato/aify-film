@@ -59,6 +59,7 @@ export const GALERIA_INCLUIDOS = [
       ['Foco', '#FFFFFF', '#BFC4CE', 'radial', 0],
     ].map(([nombre, color, color2, forma, angulo]) => ({ nombre, d: { tipo: 'degradado', color, color2, forma, angulo } })),
   },
+  { titulo: 'Ajuste', items: [{ nombre: 'Capa de ajuste', d: { tipo: 'ajuste' } }] },
   { titulo: 'Texturas', items: ['grano', 'papel', 'ruido', 'vineta', 'destellos'].map((tipo) => ({ nombre: INCLUIDOS[tipo].nombre, d: { tipo } })) },
 ];
 

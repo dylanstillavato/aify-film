@@ -17,6 +17,7 @@ const muestras = new Map<string, string>();
 /** Fondo CSS con la muestra de un incluido. */
 function muestra(d: Incluido): string {
   const c = cfgIncluido(d);
+  if (c.tipo === 'ajuste') return 'repeating-linear-gradient(135deg, #5a4a86 0 8px, #524479 8px 16px)';
   if (c.tipo === 'color') return c.color;
   if (c.tipo === 'degradado') return cssDegradado(c);
   const k = JSON.stringify(c);

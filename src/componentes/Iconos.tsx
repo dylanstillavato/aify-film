@@ -17,6 +17,8 @@ const RUTAS: Record<string, string> = {
   rehacer: 'M15 7V3l6 6-6 6v-4h-5a4 4 0 000 8h2v2h-2a6 6 0 010-12z',
   exportar: 'M11 3h2v10l3-3 1.4 1.4L12 17l-5.4-5.6L8 10l3 3zM4 19h16v2H4z',
   carpeta: 'M3 5h7l2 2h9v12H3z',
+  copiar: 'M8 3h12v2H10v10h8V5h2v12H8zM4 7h2v12h10v2H4z',
+  duplicar: 'M8 3h12v2H10v10h8V5h2v12H8zM4 7h2v12h10v2H4zM13 7h2v2h2v2h-2v2h-2v-2h-2V9h2z',
 };
 
 export function Icono({ n, t = 16 }: { n: string; t?: number }) {

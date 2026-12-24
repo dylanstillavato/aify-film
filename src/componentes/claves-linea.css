@@ -5,7 +5,7 @@
 .fila-clave { height: 24px; }
 .fila-clave .cab, .editor-curvas .cab { background: #17181b; }
 .fila-clave .cab { flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; padding: 0 6px 0 16px; }
-.fila-clave .cab-nombre { flex: 1; font-weight: 500; white-space: nowrap; }
+.fila-clave .cab-nombre { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fila-clave .cab button { padding: 2px 4px; }
 .fila-clave .rombo-clave { bottom: 6px; }
 .barra-clave { position: absolute; top: 4px; bottom: 4px; background: rgba(255, 181, 71, 0.08); border: 1px solid rgba(255, 181, 71, 0.25); border-radius: 3px; pointer-events: none; }

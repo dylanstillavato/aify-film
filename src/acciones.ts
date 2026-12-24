@@ -2,7 +2,8 @@ import { conPalabrasDe } from '../shared/palabras.mjs';
 import { ajustarCaja } from '../shared/animar-texto.mjs';
 import { leerClavesMarcador } from '../shared/marcador.mjs';
 import { TIPOS_GRAFICO } from './componentes/Graficos';
-import { claveEn, encuadreEn, fuenteEn, localDeFuente, medioFotograma, ponerCurva, PROPS_ANIMABLES, PROPS_LIBRES_ANIMABLES, TODAS_CLAVES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
+import { propsConClaves } from '../shared/claves.mjs';
+import { claveEn, encuadreEn, fuenteEn, localDeFuente, medioFotograma, ponerCurva, PROPS_ANIMABLES, PROPS_LIBRES_ANIMABLES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, crearAlmacen, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
@@ -1259,7 +1260,7 @@ export function seleccionarMismoBruto() {
 }
 
 /** Copiar y pegar ajustes (encuadre, giro, color, volumen) de un clip a otros. */
-const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'color', 'trato', 'volumen', 'fundidoEntra', 'fundidoSale', 'radio', 'ventana', 'fondo'] as const;
+const AJUSTES = ['escala', 'x', 'y', 'rot', 'espejoH', 'espejoV', 'giro', 'escalaX', 'escalaY', 'recorte', 'esquinas', 'look', 'color', 'trato', 'volumen', 'fundidoEntra', 'fundidoSale', 'radio', 'ventana', 'fondo', 'fusion'] as const;
 let ajustesCopiados: { tipo: string; v: Partial<Clip> } | null = null;
 export function copiarAjustes() {
   const p = proy();
@@ -1973,7 +1974,7 @@ export function saltarClave(dir: -1 | 1) {
   const c = e.proyecto.clips.find((x) => e.seleccion.includes(x.id) && x.claves);
   if (!c) return;
   const t = reloj.get().t;
-  const ts = TODAS_CLAVES.flatMap((k) => (c.claves?.[k as PropAnimable] || []).map((cl) => c.start + localDeFuente(c, cl.t)))
+  const ts = propsConClaves(c).flatMap((k) => (c.claves?.[k as PropAnimable] || []).map((cl) => c.start + localDeFuente(c, cl.t)))
     .filter((x) => x >= c.start - 1e-6 && x <= c.start + c.dur + 1e-6)
     .sort((a, b) => a - b);
   const sig = dir > 0 ? ts.find((x) => x > t + 1e-3) : [...ts].reverse().find((x) => x < t - 1e-3);

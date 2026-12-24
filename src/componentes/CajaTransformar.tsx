@@ -9,6 +9,7 @@
 // Con varios clips seleccionados, una sola caja abraza a todos (CajaGrupo): escalar, estirar, mover,
 // girar, recortar y la perspectiva se hacen a todos a la vez, desde el centro del grupo, y cada uno
 // guarda su sitio respecto a los demás. Un paso de deshacer para todo el grupo.
+import { esAjuste } from '../../shared/pila.mjs';
 import { alCentro, quitarGuias } from '../guias';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { encuadreTexto, escalaDeCapa, escalaPorDentro, matrizEscena, matrizMovimiento, parametrosAnimado } from '../../shared/animar-texto.mjs';
@@ -64,7 +65,7 @@ export function tipoTransformable(p: Proyecto, c: Clip | undefined): Tipo | null
   if (!c) return null;
   const pista = p.pistas.find((t) => t.id === c.pista);
   if (!pista || pista.oculta) return null;
-  if (pista.tipo === 'video') return ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) ? 'medio' : null;
+  if (pista.tipo === 'video') return ['video', 'imagen'].includes(p.medios[c.medio]?.tipo as string) && !esAjuste(p.medios[c.medio]) ? 'medio' : null;
   if (pista.tipo === 'texto') {
     if (c.grafico) return esEfecto(c.grafico) && !esRotuloDocumental(c.grafico) ? null : 'texto';
     return c.texto ? 'texto' : null;

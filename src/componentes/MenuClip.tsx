@@ -33,6 +33,7 @@ import {
 import { almacen } from '../estado';
 import { abrirReemplazar } from '../reemplazo';
 import { ponerFondo, verEntero } from '../incluidos';
+import { conEfectos, copiarPila, fueraEfectos, hayEfectosCopiados, pegarPila } from '../pila';
 
 type Item = { t: string; atajo?: string; fn: () => void; off?: boolean } | '-';
 
@@ -107,6 +108,14 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
     { t: 'Cortar', atajo: '⌘X', fn: cortarClips, off: n === 0 },
     { t: 'Pegar en el cabezal', atajo: '⌘V', fn: pegarClips, off: !hayClipsCopiados() },
     '-',
+    ...(conEfectos(p).length
+      ? ([
+          { t: 'Copiar efectos', fn: () => copiarPila(conEfectos(p).find((c) => c.pila?.length)!), off: !conEfectos(p).some((c) => c.pila?.length) },
+          { t: conEfectos(p).length > 1 ? `Pegar efectos en ${conEfectos(p).length} clips` : 'Pegar efectos', fn: () => void pegarPila(), off: !hayEfectosCopiados() },
+          { t: 'Quitar los efectos', fn: fueraEfectos, off: !conEfectos(p).some((c) => c.pila?.length) },
+          '-',
+        ] as Item[])
+      : []),
     { t: 'Copiar ajustes', atajo: '⌥⌘C', fn: copiarAjustes, off: n !== 1 },
     { t: n > 1 ? `Pegar ajustes en ${n} clips` : 'Pegar ajustes', atajo: '⌥⌘V', fn: pegarAjustes, off: !hayAjustesCopiados() },
     '-',
