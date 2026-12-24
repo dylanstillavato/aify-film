@@ -17,9 +17,13 @@ const at = (x) => x.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 /**
  * Las primitivas del filtro. `efectos` = pilaEn(…); `k` = px de pantalla por px del lienzo; `cuadro` =
  * fotograma del montaje (el grano); `opaco` = lo que llega llena el lienzo sin transparencia; `grano` =
- * dirección de la baldosa de grano (PNG).
+ * dirección de la baldosa de grano (PNG). `mascaras` = SVG de las máscaras (svgMascaras): { clip: la que lo
+ * recorta, antes de sus efectos; fx: { id del efecto: la que dice dónde actúa }; capa: la de una capa de
+ * ajuste, que dice dónde actúa entera }.
+ * @param {any} efectos
+ * @param {{ W: number, H: number, k: number, cuadro?: number, opaco?: boolean, grano?: string, mascaras?: { clip?: string, capa?: string, fx?: Record<string, string> } | null }} op
  */
-export function primitivasPila(efectos, { W, H, k, cuadro = 0, opaco = false, grano = '' }) {
+export function primitivasPila(efectos, { W, H, k, cuadro = 0, opaco = false, grano = '', mascaras = null }) {
   const K = k1080(W, H);
   const [AW, AH] = [W * k, H * k];
   const out = [];
@@ -57,8 +61,17 @@ export function primitivasPila(efectos, { W, H, k, cuadro = 0, opaco = false, gr
     imagenes.push(href);
     return at(href);
   };
+  const mascara = (svg) => pon('feImage', { href: foto(uri(svg)), preserveAspectRatio: 'none' });
+  /** `despues` donde se ve la máscara y `antes` en lo demás. */
+  const soloEn = (antes, despues, svg) => {
+    const m = mascara(svg);
+    const r = sumar(dentroDe(despues, m), pon('feComposite', { in: antes, in2: m, operator: 'out' }), 1, 1);
+    return opaco ? color(r, [...IGUAL, TAPADO]) : r;
+  };
   let cur = 'SourceGraphic';
-  for (const { tipo, v } of efectos) {
+  if (mascaras?.clip) cur = dentroDe(cur, mascara(mascaras.clip));
+  for (const { id, tipo, v } of efectos) {
+    const antes = cur;
     if (tipo === 'gaussiano') cur = limpio(cur, (x) => gauss(x, v.radio * K));
     else if (tipo === 'direccional') {
       const pasos = copiasDireccional(v, K);
@@ -143,7 +156,9 @@ export function primitivasPila(efectos, { W, H, k, cuadro = 0, opaco = false, gr
       cur = pon('feDisplacementMap', { in: b, in2: mapa, scale: f(B * k), xChannelSelector: 'R', yChannelSelector: 'G' });
       if (opaco) cur = color(cur, [...IGUAL, TAPADO]);
     }
+    if (mascaras?.fx?.[id]) cur = soloEn(antes, cur, mascaras.fx[id]);
   }
+  if (mascaras?.capa && cur !== 'SourceGraphic') cur = soloEn('SourceGraphic', cur, mascaras.capa);
   return { cuerpo: out.join(''), hay: out.length > 0, imagenes, zona: [-margen, -margen, AW + 2 * margen, AH + 2 * margen].map(f) };
 
   /** Desenfoque de algo que ya no lleva transparencia (la luz del resplandor, sobre negro). */

@@ -9,9 +9,10 @@ import { alternarClaveAjuste, alternarOpacidad, cambiarAjuste, cambiarOpacidad, 
 import type { Clip, EfectoPila, Fusion, PropClave } from '../tipos';
 import { FilaColor } from './CamposGrafico';
 import { Icono } from './Iconos';
+import { EditorMascaras } from './Mascaras';
 import './pila-efectos.css';
 
-interface Ficha {
+export interface Ficha {
   k: string;
   n: string;
   de: any;
@@ -25,7 +26,7 @@ interface Ficha {
 const TIPOS = EFECTOS_PILA as unknown as Record<string, { nombre: string; ajustes: Ficha[]; ayuda?: string }>;
 
 /** Deslizador con el rombo de sus keyframes. */
-function Animable({ clip, prop, n, a, valor, poner, alternar }: { clip: Clip; prop: PropClave; n: string; a: Ficha; valor: number; poner: (v: number) => void; alternar?: () => void }) {
+export function Animable({ clip, prop, n, a, valor, poner, alternar }: { clip: Clip; prop: PropClave; n: string; a: Ficha; valor: number; poner: (v: number) => void; alternar?: () => void }) {
   const { t } = useReloj();
   const tol = medioFotograma(useEstado((e) => e.proyecto.fps));
   const enCabezal = !!claveEn(clip, prop, fuenteEn(clip, Math.min(clip.dur, Math.max(0, t - clip.start))), tol);
@@ -45,7 +46,7 @@ function Animable({ clip, prop, n, a, valor, poner, alternar }: { clip: Clip; pr
   );
 }
 
-const useLocal = (clip: Clip) => {
+export const useLocal = (clip: Clip) => {
   const { t } = useReloj();
   return Math.min(clip.dur, Math.max(0, t - clip.start));
 };
@@ -88,6 +89,7 @@ function Tarjeta({ clip, e, i, arrastre, alArrastrar }: { clip: Clip; e: EfectoP
             return <Animable key={a.k} clip={clip} prop={prop} n={a.n} a={a} valor={valor} poner={(v) => cambiarAjuste(clip, prop, v)} alternar={a.fijo ? undefined : () => alternarClaveAjuste(clip, prop)} />;
           })}
           {def.ayuda && <p className="ayuda">{def.ayuda}</p>}
+          <EditorMascaras clip={clip} efecto={e.id} />
         </>
       )}
     </div>
@@ -130,7 +132,7 @@ export function EditorEfectos({ clip }: { clip: Clip }) {
   const cuantos = useEstado((e) => conEfectos(e.proyecto, clip).length);
   const ajuste = useEstado((e) => esAjuste(e.proyecto.medios[clip.medio]));
   const pila = clip.pila || [];
-  const animado = Object.keys(clip.claves || {}).some((k) => k.startsWith('fx.'));
+  const animado = Object.keys(clip.claves || {}).some((k) => k.startsWith('fx.') && !k.startsWith('fx.mascara.'));
 
   const arrastrar = (ev: React.PointerEvent, id: string) => {
     if (ev.button !== 0) return;

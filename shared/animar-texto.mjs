@@ -133,10 +133,11 @@ export function matrizMovimiento(c, t, [cx, cy], W, H) {
  * Lo que pone la capa de un texto o gráfico en el segundo `t` del montaje.
  * `op`: { W, H (lienzo), k (px de pantalla por px del lienzo), pivote (sin recuadro guardado, dónde
  * está su centro, en fracciones), porSuCuenta (rótulos que giran y crecen ellos mismos) }.
- * Devuelve { v (el clip que se pinta), transform, clip, opacidad, blur (px de pantalla, por fuera de
+ * Devuelve { v (el clip que se pinta), transform, clip, opacidad, M (la matriz del transform, en px del
+ * lienzo: con ella van sus máscaras), blur (px de pantalla, por fuera de
  * todo lo demás) }. Un clip sin keyframes, sin escala de capa, sin entrada ni salida y sin seguir la
  * escena da exactamente lo de siempre.
- * @returns {{ v: any, transform: string, clip: string, opacidad: number, origen?: string, blur?: number }}
+ * @returns {{ v: any, transform: string, clip: string, opacidad: number, M: number[], origen?: string, blur?: number }}
  */
 export function capaTexto(p, c, t, { W, H, k, pivote = { x: 0.5, y: 0.5 }, porSuCuenta = false }) {
   const v = encuadreTexto(c, t - c.start);
@@ -150,10 +151,11 @@ export function capaTexto(p, c, t, { W, H, k, pivote = { x: 0.5, y: 0.5 }, porSu
   const mueveCapa = tieneMovimiento(c);
   const animado = !!c.seguirEscena || mueveCapa || tieneClavesTexto(c) || (!porSuCuenta && s !== 1);
   const mueve = traslacion((v.x ?? 0) * W * k, (v.y ?? 0) * H * k);
+  const enLienzo = (M) => encadenar(escalado(1 / k, 1 / k), M, escalado(k, k));
   if (!animado) {
     const css = !porSuCuenta && c.cajaTexto && libre(c) ? cssTexto(c, W, H, k) : null;
-    if (css) return { v: pinta, transform: css.transform, clip: css.clip, opacidad, origen: '0 0' };
-    return { v: pinta, transform: c.x || c.y ? `translate(${(c.x ?? 0) * W * k}px, ${(c.y ?? 0) * H * k}px)` : '', clip: '', opacidad };
+    if (css) return { v: pinta, transform: css.transform, clip: css.clip, opacidad, origen: '0 0', M: enLienzo(css.M) };
+    return { v: pinta, transform: c.x || c.y ? `translate(${(c.x ?? 0) * W * k}px, ${(c.y ?? 0) * H * k}px)` : '', clip: '', opacidad, M: traslacion((c.x ?? 0) * W, (c.y ?? 0) * H) };
   }
   let M = mueve;
   let clip = '';
@@ -183,7 +185,7 @@ export function capaTexto(p, c, t, { W, H, k, pivote = { x: 0.5, y: 0.5 }, porSu
     op *= e.op;
   }
   if (E) M = encadenar(escalado(k, k), E, escalado(1 / k, 1 / k), M);
-  return { v: pinta, transform: cssMatriz(M), clip, opacidad: op, origen: '0 0', ...(blur > 0.05 ? { blur } : {}) };
+  return { v: pinta, transform: cssMatriz(M), clip, opacidad: op, origen: '0 0', M: enLienzo(M), ...(blur > 0.05 ? { blur } : {}) };
 }
 
 // ── Edición ───────────────────────────────────────────────────────────

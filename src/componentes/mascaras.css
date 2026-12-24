@@ -1,0 +1,26 @@
+/* Máscaras: la caja del visor (CajaMascara.tsx) y su editor en el inspector (Mascaras.tsx) */
+.caja-mascara { z-index: 47; }
+.caja-mascara.dibujar { cursor: crosshair; }
+.caja-mascara .trazo { fill: none; stroke: #ffd84a; vector-effect: non-scaling-stroke; }
+.caja-mascara .trazo.lleno { fill: rgba(255, 216, 74, 0.06); }
+.caja-mascara .trazo.sigue { stroke-dasharray: 4 3; }
+.caja-mascara .tirador { stroke: #ffd84a; opacity: 0.8; vector-effect: non-scaling-stroke; }
+.caja-mascara .zona-trazo { fill: none; stroke: transparent; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: copy; }
+.caja-transformar.caja-mascara .asa { border-color: #ffd84a; }
+.caja-mascara .punto { position: absolute; width: var(--asa); height: var(--asa); transform: translate(-50%, -50%); box-sizing: border-box; background: #ffd84a; border: 1.5px solid #1a1a1a; pointer-events: auto; cursor: move; }
+.caja-mascara .punto.elegido, .caja-mascara .punto.cierra { background: #fff; outline: 1.5px solid #ffd84a; }
+.caja-mascara .punto.tira { border-radius: 50%; background: #1a1a1a; border-color: #ffd84a; }
+
+.fila-mascaras { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #a1a1aa; }
+.fila-mascaras > span { flex: 1; }
+.fila-mascaras .boton-sec { display: inline-flex; align-items: center; gap: 5px; }
+.efecto-pila.mascara { border-color: #4a4430; }
+.efecto-pila .efecto-pila.mascara { background: #232326; }
+.efecto-pila.mascara.editando { border-color: #ffd84a; }
+.mascara .campos-mascara { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.mascara .campos-mascara .fila-animable { justify-content: space-between; min-width: 0; }
+.mascara .campos-mascara label { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; font-size: 12px; color: #a1a1aa; }
+.mascara .campos-mascara label span { white-space: nowrap; }
+.mascara .campos-mascara input { width: 50px; background: #1c1c20; color: #e4e4e7; border: 1px solid #333; border-radius: 6px; padding: 2px 5px; font: inherit; font-size: 12px; }
+.mascara .fila-modo { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #a1a1aa; }
+.mascara .fila-modo select { flex: 1; min-width: 0; background: #2a2a2e; color: #e8e8ea; border: 1px solid #3a3a40; border-radius: 6px; padding: 3px 6px; font: inherit; }

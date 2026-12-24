@@ -38,7 +38,9 @@ import { A_BT709, archivoIncluido } from './incluidos.mjs';
 import { fondoDeClip, SIN_CLIP } from './fondo.mjs';
 import { conChip, esPuntual, fichasDe, lecturaCorta, pasoFijoDe } from './acelerar.mjs';
 import { conOpacidad, efectosDe, esAjuste, fusionPista, hayFusion, hayPila, opacidadEn, pilaPorFotogramas, tapaLienzo } from '../shared/pila.mjs';
-import { aRgb, aVideo, mezclaFusion, opacidadPorFotogramas, ponerPila } from './pila.mjs';
+import { aRgb, aVideo, DE_GRIS_A_TODO, mezclaFusion, opacidadPorFotogramas, ponerPila, recortarCon } from './pila.mjs';
+import { hayMascaraClip } from '../shared/mascaras.mjs';
+import { mascarasPorFotogramas, ponerMascaras } from './mascaras.mjs';
 
 const n = (x) => Number(x).toFixed(4);
 // Nombres únicos de filtros con comandos y de sus archivos (también dentro de los clips unidos).
@@ -534,7 +536,7 @@ export function entradaVideo(ruta, desde, d, fpsFuente = 0) {
  * lecturas, el paso de 29,97 a 30 fps elegía a veces fotogramas distintos y la persona salía
  * doble al moverse (fantasma).
  */
-function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entradas, filtros, sig, origen = 0 }) {
+function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entradas, filtros, sig, origen = 0, dirTmp }) {
   const par = (x) => Math.round(x / 2) * 2;
   const segs = [];
   // Con `origen` (exportación por trozos) la tira empieza en ese segundo del montaje.
@@ -569,6 +571,14 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
     const im = entradas.length;
     entradas.push(['-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${s.w}x${s.h}`, '-framerate', String(s.fps), '-i', s.ruta]);
     const et = `ps${sig()}`;
+    // Con máscaras, la persona solo está donde se ve su clip.
+    const poner = () => {
+      if (!hayMascaraClip(c)) return segs.push(et);
+      const m = ponerMascaras(mascarasPorFotogramas(proyecto, c, Math.round(local0 * fps), nf, fps), { W, H, fps, N: nf, filtros, entradas, sig, dirTmp });
+      const [a, b, r] = [`pn${sig()}`, `pn${sig()}`, `pn${sig()}`];
+      filtros.push(`[${et}]format=gbrp,settb=1/${fps},setpts=N[${a}];[${m}]format=gbrp,trim=end_frame=${nf}[${b}];[${a}][${b}]blend=all_mode=multiply,extractplanes=g,setsar=1[${r}]`);
+      segs.push(r);
+    };
     // La silueta es pequeña (256 px): se lleva al tiempo del montaje y se escala al tamaño del bruto.
     const fuente = [
       `[${im}:v]trim=start=${n(desde)}:duration=${n(fuenteEn(c, local0 + d) - desde + 0.2)}`,
@@ -594,7 +604,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
       filtros.push(`${fuente},${geo.join(',')},format=gray,setsar=1[${sc}]`);
       filtros.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n((nf + 2) / fps)},format=gray,setsar=1[${bg}]`);
       filtros.push(`[${bg}][${sc}]overlay=x=0:y=0:eof_action=repeat:format=auto,format=gray,gblur=sigma=1.2,setsar=1,trim=end_frame=${nf},setpts=PTS-STARTPTS[${et}]`);
-      segs.push(et);
+      poner();
       alguno = true;
       t = b;
       continue;
@@ -633,7 +643,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
           `[${bg}][${sc}]overlay=x='(W-w)/2+(${ex})*W':y='(H-h)/2+(${ey})*H':eval=frame:eof_action=repeat:format=auto,format=gray,gblur=sigma=1.2,setsar=1,trim=end_frame=${nf},setpts=PTS-STARTPTS[${et}]`,
         );
       }
-      segs.push(et);
+      poner();
       alguno = true;
       t = b;
       continue;
@@ -661,7 +671,7 @@ function mascaraPersona(proyecto, { tramos, siluetas }, { W, H, fps, total, entr
       `${fuente},${geo.join(',')},gblur=sigma=1.2,format=gray,` +
         `pad=${W}:${H}:${Math.max(0, px)}:${Math.max(0, py)}:color=black,setsar=1,tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(d)},setpts=PTS-STARTPTS[${et}]`,
     );
-    segs.push(et);
+    poner();
     alguno = true;
     t = b;
   }
@@ -962,6 +972,11 @@ export function construirGrafo(proyecto, op = {}) {
   const tiras = new Map(); // pista de vídeo → etiqueta de su tira
   let k = 0;
   const dePila = { W, H, fps, filtros, entradas, sig: () => k++, dirTmp: op.dirTmp };
+  /** Las máscaras del clip y de cada uno de sus efectos en `N` fotogramas desde su fotograma `desdeF`. */
+  const mascarasDeClip = (c, efectos, desdeF, N) => {
+    const de = (efecto) => mascarasPorFotogramas(proyecto, c, desdeF, N, fps, efecto);
+    return { clip: hayMascaraClip(c) ? de() : null, fx: new Map(efectos.map((e) => [e.id, de(e.id)])) };
+  };
   if (!op.soloAudio) pistasVideoAbajoArriba(proyecto).forEach((pista) => {
     if (pista.oculta) return;
     // Los fundidos se resuelven con los clips de la pista enteros (el vecino puede caer fuera del
@@ -1007,7 +1022,8 @@ export function construirGrafo(proyecto, op = {}) {
       const opaco = suelta && tapaLienzo(proyecto, c0, medio(c0));
       const efectos = suelta ? pilaPorFotogramas(c0, desdeF, N, fps, opaco) : [];
       const op_ = suelta ? opacidadPorFotogramas(c0, desdeF, N, fps, opacidadEn) : null;
-      if (!efectos.length && !op_) {
+      const mascaras = mascarasDeClip(c0, efectos, desdeF, N);
+      if (!efectos.length && !op_ && !mascaras.clip) {
         const et = piezaBase(c0, fIni, fFin);
         return et && despuesDeClip(c0, et, N, desdeF, base, pix);
       }
@@ -1017,7 +1033,7 @@ export function construirGrafo(proyecto, op = {}) {
       et = despuesDeClip(c0, et, N, desdeF, b, x);
       const [rgb, fin_] = [`pf${k++}`, `pf${k++}`];
       filtros.push(`[${et}]${aRgb(!opaco)}[${rgb}]`);
-      const puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco });
+      const puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco, mascaras });
       const alfa = op_ ? `${opaco ? 'format=gbrap10le,' : ''}${op_.filtro(dePila)},` : '';
       const cierre = `trim=end_frame=${N},setpts=PTS-STARTPTS,setsar=1`;
       if (base && (!opaco || op_)) {
@@ -1296,7 +1312,7 @@ export function construirGrafo(proyecto, op = {}) {
     }
     let out = null;
     for (const { cs, tramos } of grupos.values()) {
-      let m = mascaraPersona(proyecto, { ...datos, tramos }, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A });
+      let m = mascaraPersona(proyecto, { ...datos, tramos }, { W, H, fps, total, entradas, filtros, sig: () => k++, origen: A, dirTmp: op.dirTmp });
       if (!m) continue;
       const { geo } = filtrosDe(cs);
       if (geo) {
@@ -1553,8 +1569,17 @@ export function construirGrafo(proyecto, op = {}) {
     // (en YUV antes de nada: con un texto por debajo llega en un RGB hecho con otra matriz)
     filtros.push(`[${et}]format=yuv420p,settb=1/${fps},setpts=N,split[${a}][${b}]`);
     filtros.push(`[${b}]trim=start_frame=${de}:end_frame=${de + N},setpts=PTS-STARTPTS,${aRgb(false)}[${rgb}]`);
-    const puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco: true });
-    filtros.push(`[${puesta}]${op_ ? `format=gbrap10le,${op_.filtro(dePila)},` : ''}${aVideo(op_ ? 'yuva420p' : 'yuv420p')},trim=end_frame=${N},settb=1/${fps},setpts=N+${de}[${capa}]`);
+    // Su máscara dice dónde actúa la capa entera; las de sus efectos, dónde actúa cada uno.
+    const { clip: donde, fx } = mascarasDeClip(c, efectos, desdeF, N);
+    let puesta = ponerPila(rgb, efectos, { ...dePila, N, cuadro: fIni, opaco: true, mascaras: { fx } });
+    if (donde) {
+      const [m, x, y] = [`aj${k++}`, `aj${k++}`, `aj${k++}`];
+      filtros.push(`[${ponerMascaras(donde, { ...dePila, N })}]${DE_GRIS_A_TODO}[${m}]`);
+      filtros.push(`[${puesta}]format=gbrap10le[${x}]`);
+      recortarCon(x, m, (ets, cadena) => filtros.push(`${ets.map((q) => `[${q}]`).join('')}${cadena}[${y}]`));
+      puesta = y;
+    }
+    filtros.push(`[${puesta}]${op_ ? `format=gbrap10le,${op_.filtro(dePila)},` : ''}${aVideo(op_ || donde ? 'yuva420p' : 'yuv420p')},trim=end_frame=${N},settb=1/${fps},setpts=N+${de}[${capa}]`);
     filtros.push(`[${a}][${capa}]overlay=0:0:format=auto:eof_action=pass,format=yuv420p[${r}]`);
     return r;
   };

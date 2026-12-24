@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { baldosaGrano, bloquePx, copiasDireccional, cromaticaPx, cuentaColor, desplaza, LADO_GRANO, matrizTinte, negroVineta, pesoGrano, rgbDe, sitioGrano } from '../shared/pila.mjs';
 import { k1080 } from '../shared/ventana.mjs';
+import { ponerMascaras } from './mascaras.mjs';
 
 const MAX = 1023;
 const n5 = (x) => Number(x).toFixed(5);
@@ -25,7 +26,7 @@ export const aVideo = (pix) => `scale=out_color_matrix=bt709:out_range=tv:flags=
  * Un filtro con sus ajustes de cada fotograma: `vals` = [{ opción: valor }] (uno solo si no cambia). Los
  * que cambian van con un sendcmd pegado delante, un cuarto de fotograma antes de que llegue el suyo.
  */
-function filtro(nombre, vals, { fps, dirTmp }, fijas = '') {
+export function filtro(nombre, vals, { fps, dirTmp }, fijas = '') {
   const txt = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? String(v) : n5(v)) : v);
   const ops = (o) => Object.entries(o).map(([k, v]) => `${k}=${txt(v)}`).join(':');
   const claves = Object.keys(vals[0]);
@@ -48,7 +49,7 @@ function filtro(nombre, vals, { fps, dirTmp }, fijas = '') {
  * Desenfoque de Gauss de `sigmas` (px, uno por fotograma o uno solo). Los grandes, a menos tamaño: sale
  * igual y tarda mucho menos (`min` = el más pequeño de todo el clip, para que todos los trozos lo hagan igual).
  */
-function gauss(sigmas, min, { W, H, ...op }) {
+export function gauss(sigmas, min, { W, H, ...op }) {
   let q = 1;
   while (q < 8 && min / (q * 2) >= 4 && W % (q * 2) === 0 && H % (q * 2) === 0) q *= 2;
   const g = filtro('gblur', sigmas.map((s) => ({ sigma: Math.max(0.01, s / q), sigmaV: Math.max(0.01, s / q) })), op, 'steps=3');
@@ -61,9 +62,10 @@ const canales = (ks, o) => Object.fromEntries(['r', 'g', 'b'].map((c, i) => [c, 
 /**
  * Pone la pila a lo que hay en [et] (RGB de 10 bits: aRgb) y devuelve la etiqueta nueva. `efectos` =
  * pilaPorFotogramas(…); `cuadro` = fotograma del montaje del primero; `N`, cuántos son; `opaco`, sin
- * transparencia. Añade a `filtros` y, con grano, a `entradas`.
+ * transparencia. Añade a `filtros` y, con grano, a `entradas`. `mascaras` = { clip: la que lo recorta antes
+ * de sus efectos, fx: Map(id del efecto → la que dice dónde actúa) }, de mascarasPorFotogramas.
  */
-export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtros, entradas, sig, dirTmp }) {
+export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtros, entradas, sig, dirTmp, mascaras = null }) {
   const K = k1080(W, H);
   const op = { fps, dirTmp, W, H };
   const pix = opaco ? 'gbrp10le' : 'gbrap10le';
@@ -100,7 +102,12 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
   const quieta = `loop=loop=${N + 8}:size=1,settb=1/${fps},setpts=N`;
 
   let cur = fluye(et, `settb=1/${fps},setpts=N`);
-  for (const { tipo, vs, min = vs[0] } of efectos) {
+  const mascara = (m) => fluye(ponerMascaras(m, { W, H, fps, N, filtros, entradas, sig, dirTmp }), opaco ? 'format=gbrp10le' : DE_GRIS_A_TODO);
+  if (mascaras?.clip) cur = recortarCon(cur, mascara(mascaras.clip), junta);
+  for (const { id, tipo, vs, min = vs[0] } of efectos) {
+    const suya = mascaras?.fx?.get(id);
+    let antes = null;
+    if (suya) [antes, cur] = doble(cur);
     const f = (nombre, fn, fijas) => filtro(nombre, vs.map(fn), op, fijas);
     if (tipo === 'gaussiano') cur = fluye(cur, cad(PRE, gauss(vs.map((v) => v.radio * K), min.radio * K, op), DES));
     else if (tipo === 'direccional') {
@@ -189,6 +196,8 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
         cur = junta([junta([uno(a, 0, 1), uno(b, 1, 0)], 'blend=all_mode=addition'), uno(c, 2, -1)], `blend=all_mode=addition,${DES}`);
       }
     } else if (tipo === 'pixelar') cur = fluye(cur, cad(PRE, f('pixelize', (v) => ({ w: bloquePx(v, K), h: bloquePx(v, K) })), DES));
+    // El efecto, solo donde se ve su máscara (mezclado con los colores ya atenuados por su transparencia).
+    if (suya) cur = junta([fluye(antes, cad(PRE, `format=${pix}`)), fluye(cur, cad(PRE, `format=${pix}`)), mascara(suya)], cad('maskedmerge', DES));
   }
   return cur;
 
@@ -256,6 +265,10 @@ export function ponerPila(et, efectos, { W, H, fps, N, cuadro = 0, opaco, filtro
   }
 }
 const CELDA = 16;
+/** Un gris de 10 bits (una máscara), en los cuatro canales. */
+export const DE_GRIS_A_TODO = 'format=gbrp10le,format=gbrap10le,colorchannelmixer=ar=1:aa=0';
+/** La transparencia de [et], por la de la máscara. */
+export const recortarCon = (et, m, junta) => junta([et, m], 'blend=c0_mode=normal:c1_mode=normal:c2_mode=normal:c3_mode=multiply');
 
 /** La opacidad del clip en cada fotograma, como filtro sobre un formato con alfa; null si es toda. */
 export function opacidadPorFotogramas(c, desdeF, N, fps, opacidadEn) {

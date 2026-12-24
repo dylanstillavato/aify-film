@@ -21,7 +21,7 @@ const enElegidos = (clip: Clip | undefined, fn: (c: Clip) => Clip) => (p: Proyec
   const ids = new Set(conEfectos(p, clip).map((c) => c.id));
   return ids.size ? { ...p, clips: p.clips.map((c) => (ids.has(c.id) ? fn(c) : c)) } : p;
 };
-const enUno = (id: string, fn: (c: Clip) => Clip) => (p: Proyecto) => {
+export const enUno = (id: string, fn: (c: Clip) => Clip) => (p: Proyecto) => {
   const c = p.clips.find((x) => x.id === id);
   if (!c || !admite(p, c)) return p;
   const n = fn(c);
@@ -38,9 +38,9 @@ export const encenderEfecto = (clip: Clip, id: string) =>
 export const colorEfecto = (clip: Clip, id: string, k: string, v: string) =>
   cambiarEnGesto(`fx|${clip.id}|${id}|${k}`, enUno(clip.id, (c) => ({ ...c, pila: c.pila!.map((e) => (e.id === id ? { ...e, v: { ...e.v, [k]: v } } : e)) })));
 
-const fuenteCabezal = (c: Clip) => fuenteEn(c, Math.min(c.dur, Math.max(0, reloj.get().t - c.start)));
+export const fuenteCabezal = (c: Clip) => fuenteEn(c, Math.min(c.dur, Math.max(0, reloj.get().t - c.start)));
 const tol = () => medioFotograma(almacen.get().proyecto.fps);
-const conCambio = (c: Clip, prop: PropClave, v: number) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteCabezal(c), v, tol()) : conValor(c, prop, v)) as Clip;
+export const conCambio = (c: Clip, prop: PropClave, v: number) => (c.claves?.[prop]?.length ? ponerClave(c, prop, fuenteCabezal(c), v, tol()) : conValor(c, prop, v)) as Clip;
 /** Un ajuste numérico: con keyframes, pone o mueve el del cabezal. Todo el arrastre, un solo ⌘Z. */
 export const cambiarAjuste = (clip: Clip, prop: PropClave, v: number) => cambiarEnGesto(`fx|${clip.id}|${prop}`, enUno(clip.id, (c) => conCambio(c, prop, v)));
 const alternar = (prop: PropClave) => (c: Clip) => {

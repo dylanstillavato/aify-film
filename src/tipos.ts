@@ -87,10 +87,30 @@ export interface Clip {
   fondo?: FondoClip; // vídeo o imagen: con qué se rellena el lienzo donde no llega (shared/fondo.mjs)
   ventana?: Ventana; // vídeo o imagen dentro de una ventana de navegador (shared/ventana.mjs)
   pila?: EfectoPila[]; // efectos apilables, en el orden en que se aplican, después de todo lo demás (shared/pila.mjs)
+  mascaras?: Mascara[]; // recortan el clip o dicen dónde actúa cada efecto (shared/mascaras.mjs)
   fusion?: Fusion; // cómo se mezcla con lo que tiene debajo (sin poner = normal)
   desenfoque?: Desenfoque; // zonas desenfocadas (para tapar datos) o el clip entero (shared/desenfoque.mjs)
 }
 
+/** Punto de una pluma, en su caja (0 = el centro), con sus tiradores de llegada (a) y de salida (b). */
+export interface PuntoPluma {
+  x: number;
+  y: number;
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+/** Máscara de un clip. Los keyframes de sus ajustes van en `claves`, con el nombre «fx.mascara.id.ajuste». */
+export interface Mascara {
+  id: string;
+  tipo: 'rect' | 'elipse' | 'pluma';
+  modo?: 'sumar' | 'restar' | 'intersecar';
+  invertir?: boolean;
+  apagada?: boolean;
+  efecto?: string; // id del efecto de la pila al que limita (sin él, recorta el clip)
+  v: Record<string, any>; // AJUSTES_MASCARA y, en la pluma, forma: PuntoPluma[]
+}
 /** Efecto de la pila de un clip. Los keyframes de un ajuste van en `claves`, con el nombre «fx.tipo.id.ajuste». */
 export interface EfectoPila {
   id: string;

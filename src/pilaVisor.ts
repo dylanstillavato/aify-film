@@ -1,7 +1,8 @@
 // La pila de efectos (shared/pila.mjs) en el visor: el filtro SVG de cada pista, de cada texto y de cada
 // capa de ajuste. Las cuentas están en shared/pila-svg.mjs; aquí solo se pone en el documento.
-import { baldosaGrano, fusionPista, conOpacidad, cssFusion, hayFusion, hayPila, LADO_GRANO, opacidadEn, pilaEn, tapaLienzo } from '../shared/pila.mjs';
+import { baldosaGrano, esAjuste, fusionPista, conOpacidad, cssFusion, hayFusion, hayPila, LADO_GRANO, opacidadEn, pilaEn, tapaLienzo } from '../shared/pila.mjs';
 import { filtroPila, primitivasPila } from '../shared/pila-svg.mjs';
+import { mascarasEn, mascarasPara, svgMascaras } from '../shared/mascaras.mjs';
 import type { Clip, Medio, Proyecto } from './tipos';
 
 let grano = '';
@@ -43,11 +44,19 @@ const cuadroDe = (p: Proyecto, t: number) => Math.floor(t * p.fps + 1e-4);
 /** Segundo del clip, al fotograma: el mismo que usa la exportación. */
 const localDe = (p: Proyecto, c: Clip, t: number) => Math.max(0, cuadroDe(p, t) / p.fps - c.start);
 
-/** El filtro de los efectos de `c` en el segundo `t` del montaje, en un lienzo de `ancho` px. */
-export function pilaVista(id: string, p: Proyecto, c: Clip, t: number, ancho: number, W: number, H: number, opaco: boolean): PilaVista {
+/**
+ * El filtro de los efectos y las máscaras de `c` en el segundo `t` del montaje, en un lienzo de `ancho` px.
+ * `Mtexto` = la matriz de la capa de un texto o un gráfico (px del lienzo): su máscara va con ella.
+ */
+export function pilaVista(id: string, p: Proyecto, c: Clip, t: number, ancho: number, W: number, H: number, opaco: boolean, Mtexto: number[] | null = null): PilaVista {
   const efectos = ancho ? pilaEn(c, localDe(p, c, t), opaco) : [];
-  if (!efectos.length) return { filtro: '', imagenes: [] };
-  const r = primitivasPila(efectos, { W, H, k: ancho / W, cuadro: cuadroDe(p, t), opaco, grano: efectos.some((e) => e.tipo === 'grano') ? urlGrano() : '' });
+  // La máscara, en el mismo instante que la imagen (que en marcha no espera al fotograma siguiente).
+  const de = (efecto?: string) => (ancho && mascarasPara(c, efecto).length ? svgMascaras(mascarasEn(p, c, Math.max(0, t - c.start), efecto, Mtexto), W, H) : '');
+  const propia = de();
+  if (!efectos.length && (!propia || esAjuste(p.medios[c.medio]))) return { filtro: '', imagenes: [] };
+  const mascaras = { ...(esAjuste(p.medios[c.medio]) ? { capa: propia } : { clip: propia }), fx: Object.fromEntries(efectos.map((e) => [e.id, de(e.id)])) };
+  const r = primitivasPila(efectos, {
+    mascaras, W, H, k: ancho / W, cuadro: cuadroDe(p, t), opaco, grano: efectos.some((e) => e.tipo === 'grano') ? urlGrano() : '' });
   if (!r.hay) return { filtro: '', imagenes: [] };
   return { filtro: filtroPila(id, r), imagenes: r.imagenes };
 }

@@ -298,7 +298,7 @@ function motorTrozos() {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
   }
-  for (const f of ['incluidos.mjs', 'fondo.mjs', 'pila.mjs', '../shared/pila.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
+  for (const f of ['incluidos.mjs', 'fondo.mjs', 'pila.mjs', 'mascaras.mjs', '../shared/pila.mjs', '../shared/mascaras.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
   try {
     h.update(fs.readdirSync(path.join(AQUI, '..', 'dist', 'assets')).sort().join(','));
   } catch {}

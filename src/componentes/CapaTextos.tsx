@@ -240,7 +240,7 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
         // La pila de efectos, encima de todo lo suyo: el mismo filtro aquí y en la foto de la exportación.
         const conPila = (dom: React.ReactElement) =>
           !hayPila(c) ? dom : (
-            <ConPila key={p.id} p={proyecto} c={c} t={t} ancho={ancho} W={W} H={H} fijo={tFijo !== undefined}>
+            <ConPila key={p.id} p={proyecto} c={c} t={t} ancho={ancho} W={W} H={H} M={capaClip.M} fijo={tFijo !== undefined}>
               {dom}
             </ConPila>
           );
@@ -258,11 +258,11 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
 }
 
 const pedidas = new Set<string>();
-/** Un texto o un gráfico con su pila de efectos. En la captura (`fijo`) se espera a las imágenes del filtro. */
-function ConPila({ p, c, t, ancho, W, H, fijo, children }: { p: import('../tipos').Proyecto; c: Clip; t: number; ancho: number; W: number; H: number; fijo: boolean; children: React.ReactNode }) {
+/** Un texto o un gráfico con su pila de efectos y sus máscaras (`M` = la matriz de su capa). En la captura (`fijo`) se espera a las imágenes del filtro. */
+function ConPila({ p, c, t, ancho, W, H, M, fijo, children }: { M: number[]; p: import('../tipos').Proyecto; c: Clip; t: number; ancho: number; W: number; H: number; fijo: boolean; children: React.ReactNode }) {
   const id = `pt${useId().replace(/\W/g, '')}`;
   const svg = useRef<SVGSVGElement>(null);
-  const { filtro, imagenes } = pilaVista(id, p, c, t, ancho, W, H, false);
+  const { filtro, imagenes } = pilaVista(id, p, c, t, ancho, W, H, false, M);
   useLayoutEffect(() => {
     if (!filtro || !svg.current) return;
     actualizarFiltro(svg.current, filtro);

@@ -139,6 +139,8 @@ function ValorAhora({ c, prop }: { c: Clip; prop: PropClave }) {
 function partes(prop: PropClave, v: any): number[] {
   if (prop === 'recorte') return ['izq', 'der', 'arriba', 'abajo'].map((k) => Number(v?.[k]) || 0);
   if (prop === 'esquinas') return [0, 1, 2, 3].flatMap((i) => [Number(v?.[i]?.x) || 0, Number(v?.[i]?.y) || 0]);
+  // La forma de una pluma: dónde está cada punto.
+  if (Array.isArray(v)) return v.flatMap((q) => [Number(q?.x) || 0, Number(q?.y) || 0]);
   return [Number(v) || 0];
 }
 
@@ -236,7 +238,7 @@ function EditorCurvas({ c, prop, zoom, sel, alRecuadro }: { c: Clip; prop: PropC
             <line key={v} className="guia" x1={0} x2={X(c.dur)} y1={Y(v)} y2={Y(v)} />
           ))}
           {vs[0]?.map((_, j) => (
-            <polyline key={j} points={muestras.map((m) => `${X(m.l).toFixed(1)},${Y(m.v[j]).toFixed(1)}`).join(' ')} fill="none" stroke={prop === 'velocidad' ? '#6fb6ff' : COLORES[j]} strokeWidth="1.5" />
+            <polyline key={j} points={muestras.map((m) => `${X(m.l).toFixed(1)},${Y(m.v[j]).toFixed(1)}`).join(' ')} fill="none" stroke={prop === 'velocidad' ? '#6fb6ff' : COLORES[j % COLORES.length]} strokeWidth="1.5" />
           ))}
           {tiradores.map((t) => (
             <g key={`${t.i}-${t.lado}`} className="tirador-curva" onPointerDown={(e) => arrastrarTirador(e, t)}>
