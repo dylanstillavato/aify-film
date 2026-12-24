@@ -8,7 +8,8 @@ mientras cortas. La IA es tu Claude: la cuenta que ya tienes en Claude Code, sin
 
 ## Qué hace ya (fase 1)
 
-- **Línea de tiempo** con pistas de vídeo (principal + b-roll) y de audio (voz, música, SFX).
+- **Línea de tiempo** con pistas de vídeo, texto, gráficos y audio. Lo que está encima sale encima en
+  pantalla, mezclando tipos; las pistas se recolocan arrastrando su cabecera.
 - **Cortes**: cuchilla (B), corte en el cabezal (⌘B), mover entre pistas, recortar bordes,
   imán, borrar y borrar cerrando hueco (⇧⌫), deshacer/rehacer sin límite práctico.
 - **Vídeo y audio enlazados**: un bruto con sonido en V1 arrastra su voz a A1; Alt para tocar solo uno.

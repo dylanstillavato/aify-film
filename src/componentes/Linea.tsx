@@ -461,7 +461,7 @@ export function Linea() {
         <div className="grupo">
           <button
             className="boton-texto"
-            title="Deja abajo (V1) los clips en los que sale alguien hablando a cámara, en orden y pegados, y sube el resto (B-roll) a V2 encima de donde estaba"
+            title="Deja en el vídeo principal los clips en los que sale alguien hablando a cámara, en orden y pegados, y sube el resto (B-roll) a la pista de vídeo de encima"
             onClick={async () => {
               const quitar = window.film2.alProgresoCaras(({ hecho, total }) => setAvisoLinea(`Mirando quién sale en cámara… ${hecho}/${total}`));
               setAvisoLinea('Mirando quién sale en cámara…');
