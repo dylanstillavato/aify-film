@@ -1191,7 +1191,7 @@ async function exportarSinVentana(rutaTrabajo) {
   const { exportarTrozo, exportarAudio, unirTrozos } = await import('./exportar.mjs');
   try {
     // Solo unos fotogramas sueltos (`tiempos: [s…]`, a `carpeta`/e<segundo>.png): para comparar la
-    // exportación con el visor sin exportar los trozos enteros.
+    // exportación con el visor sin exportar los trozos enteros (con `conservar`, deja las capas en TMPDIR).
     if (tr.tiempos) {
       fs.mkdirSync(tr.carpeta, { recursive: true });
       for (const t of tr.tiempos) {
@@ -1205,7 +1205,7 @@ async function exportarSinVentana(rutaTrabajo) {
         await exportarTrozo(pv, { ventana: v, salida: mp4, extras, dirTmp: sub }).promesa;
         const png = path.join(tr.carpeta, `e${t.toFixed(2).padStart(7, '0')}.png`);
         execFileSync(FFMPEG, ['-hide_banner', '-v', 'error', '-y', '-i', mp4, '-frames:v', '1', png]);
-        fs.rmSync(sub, { recursive: true, force: true });
+        if (!tr.conservar) fs.rmSync(sub, { recursive: true, force: true });
         console.log(`[sin ventana] fotograma ${t.toFixed(2)} s (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
       }
       return;
