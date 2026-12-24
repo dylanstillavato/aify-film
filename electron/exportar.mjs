@@ -1782,7 +1782,7 @@ export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpi
         if (cancelado) throw new Error('Exportación cancelada');
         return await pasadaTrozo(prisa);
       } catch (e) {
-        if (cancelado || e.message.includes('cancelada')) throw e;
+        if (cancelado) throw e; // (si ffmpeg se ha caído solo, no es una cancelación)
         console.error(`[trozos] ${ventana.a}-${ventana.b} s: deprisa ha fallado y se repite por el camino de siempre. ${e.message.slice(0, 400)}`);
       }
     }
