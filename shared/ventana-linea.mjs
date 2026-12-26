@@ -15,6 +15,14 @@ export function ventanaDe(v, t0, ancho, zoom) {
   return vale ? v : { a: Math.max(0, t0 - ancho), b: t0 + 2 * ancho, zoom };
 }
 
+// Con 2 px por segundo como mínimo, «Ver todo» no enseñaba entero un vídeo de más de diez minutos.
+export const ZOOM_MIN = 0.2;
+export const ZOOM_MAX = 800;
+export const limitarZoom = (z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+/** El deslizador del zoom (0-100) va por pasos iguales de «cuántas veces más grande». */
+export const zoomDeslizador = (x) => ZOOM_MIN * Math.pow(ZOOM_MAX / ZOOM_MIN, x / 100);
+export const deslizadorZoom = (z) => (100 * Math.log(z / ZOOM_MIN)) / Math.log(ZOOM_MAX / ZOOM_MIN);
+
 const indices = new WeakMap();
 /**
  * Los clips de cada pista, por orden de aparición en el proyecto. Se guarda con la lista (que nunca se cambia

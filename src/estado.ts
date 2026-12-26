@@ -16,6 +16,7 @@ export interface Estado {
   zoom: number; // px por segundo
   iman: boolean;
   zonaSegura: boolean;
+  compactas: boolean; // pistas bajas, solo con el nombre: caben el triple
   ruta: string | null;
   guardado: boolean;
   exportando: boolean;
@@ -44,6 +45,7 @@ export const almacen = crearAlmacen<Estado>({
   zoom: 60,
   iman: true,
   zonaSegura: true,
+  compactas: typeof localStorage !== 'undefined' && localStorage.getItem('film.pistas.compactas') === '1',
   ruta: null,
   guardado: true,
   exportando: false,

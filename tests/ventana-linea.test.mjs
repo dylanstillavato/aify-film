@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { porPista, tramoVisible, trozoDeClip, ventanaDe } from '../shared/ventana-linea.mjs';
+import { deslizadorZoom, limitarZoom, porPista, tramoVisible, trozoDeClip, ventanaDe, zoomDeslizador } from '../shared/ventana-linea.mjs';
 
 const v0 = { a: 0, b: 60, zoom: 60 };
 
@@ -48,4 +48,9 @@ test('trozo: entero si cabe; si no, solo lo que cae en la ventana', () => {
   assert.deepEqual(trozoDeClip({ start: 12, dur: 2 }, v, 50), [0, 100]);
   assert.deepEqual(trozoDeClip({ start: 0, dur: 100 }, v, 50), [500, 1000]);
   assert.deepEqual(trozoDeClip({ start: 15, dur: 100 }, v, 50), [0, 250]);
+});
+test('zoom: el deslizador va y vuelve, y un vídeo de dos horas cabe entero', () => {
+  for (const x of [0, 13, 50, 100]) assert.ok(Math.abs(deslizadorZoom(zoomDeslizador(x)) - x) < 1e-9);
+  assert.equal(limitarZoom(1500 / 7200), 1500 / 7200);
+  assert.deepEqual([limitarZoom(0), limitarZoom(1e9)], [0.2, 800]);
 });

@@ -25,10 +25,11 @@ import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
 import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
 import { CortesPista, MarcadoresRegla, RangoRegla } from './Montaje';
-import { porPista, tramoVisible, trozoDeClip, ventanaDe, type VentanaLinea } from '../../shared/ventana-linea.mjs';
+import { deslizadorZoom, limitarZoom, porPista, tramoVisible, zoomDeslizador, trozoDeClip, ventanaDe, type VentanaLinea } from '../../shared/ventana-linea.mjs';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
+const ALTO_COMPACTA = { video: 26, audio: 26, texto: 26 } as const;
 const REGLA = 28;
 const BORDE = 7;
 
@@ -94,6 +95,8 @@ export function Linea() {
   const seleccion = useEstado((e) => e.seleccion);
   const herramienta = useEstado((e) => e.herramienta);
   const iman = useEstado((e) => e.iman);
+  const compactas = useEstado((e) => e.compactas);
+  const altos = compactas ? ALTO_COMPACTA : ALTO;
   const med = useMedios();
   const scroll = useRef<HTMLDivElement>(null);
   const contenido = useRef<HTMLDivElement>(null);
@@ -362,7 +365,7 @@ export function Linea() {
       const r = el.getBoundingClientRect();
       const xEnVista = e.clientX - r.left - CAB;
       const t = (el.scrollLeft + xEnVista) / z0;
-      const z1 = Math.max(2, Math.min(800, z0 * Math.exp(-e.deltaY * 0.01)));
+      const z1 = limitarZoom(z0 * Math.exp(-e.deltaY * 0.01));
       ajustar({ zoom: z1 });
       requestAnimationFrame(() => (el.scrollLeft = t * z1 - xEnVista));
     };
@@ -582,14 +585,24 @@ export function Linea() {
           {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
         </div>
         <div className="grupo">
+          <button
+            className={`boton-texto${compactas ? ' activo' : ''}`}
+            title="Pistas bajas, solo con el nombre de cada clip: caben el triple. Otra vez, como siempre"
+            onClick={() => {
+              localStorage.setItem('film.pistas.compactas', compactas ? '0' : '1');
+              ajustar({ compactas: !compactas });
+            }}
+          >
+            Compactas
+          </button>
           <span className="tenue">Zoom</span>
-          <input type="range" min={0} max={100} value={Math.round((Math.log(zoom / 2) / Math.log(400)) * 100)} onChange={(e) => ajustar({ zoom: 2 * Math.pow(400, Number(e.target.value) / 100) })} />
+          <input type="range" min={0} max={100} value={Math.round(deslizadorZoom(zoom))} title="También + y − , o ⌘ + rueda" onChange={(e) => ajustar({ zoom: zoomDeslizador(Number(e.target.value)) })} />
           <button title="Ver todo (⇧Z)" onClick={() => ajustarZoomATodo(scroll.current!.clientWidth - CAB)}>
             Ajustar
           </button>
         </div>
       </div>
-      <div className={`linea-scroll herr-${herramienta}`} ref={scroll}>
+      <div className={`linea-scroll herr-${herramienta}${compactas ? ' compactas' : ''}`} ref={scroll}>
         <div className="linea-contenido" ref={contenido} style={{ width: CAB + anchoCont }}>
           <div className="fila fila-regla" style={{ height: REGLA }}>
             <div className="cab esquina" />
@@ -604,7 +617,7 @@ export function Linea() {
             <div
               className={`fila fila-${pista.tipo}${ordena?.id === pista.id ? ' moviendo' : ''}${ordena?.hueco === i ? ' hueco-arriba' : ''}${ordena && ordena.hueco === proyecto.pistas.length && i === proyecto.pistas.length - 1 ? ' hueco-abajo' : ''}`}
               data-fila={pista.id}
-              style={{ height: ALTO[pista.tipo] }}
+              style={{ height: altos[pista.tipo] }}
             >
               <CabeceraPista pista={pista} nombre={nombrePista(proyecto, pista)} arrastrar={(e) => arrastrarPista(e, pista)} />
               <div
@@ -623,7 +636,7 @@ export function Linea() {
                       medio={proyecto.medios[c.medio]}
                       estado={med[c.medio]}
                       zoom={zoom}
-                      alto={ALTO[pista.tipo]}
+                      alto={altos[pista.tipo]}
                       seleccionado={sel.has(c.id)}
                       pista={pista}
                       desde={trozoDeClip(c, vista, zoom)[0]}
@@ -865,6 +878,10 @@ const ClipVista = memo(function ClipVista(props: {
   const tipo = pista.tipo;
   const ancho = Math.max(2, c.dur * zoom);
   const cargando = st && st.proxyPct !== undefined && st.proxyPct < 1 && !st.error;
+  const dibujo = alto > 40; // en las pistas compactas no caben ni la onda ni las miniaturas
+  // Alejado del todo hay más de mil clips de unos píxeles: solo su color.
+  if (ancho < 7 && !props.seleccionado)
+    return <div className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${props.apagado ? ' apagado' : ''}`} style={{ left: c.start * zoom, width: ancho }} data-clip={c.id} onPointerDown={(e) => props.alPulsar(e, c, pista)} onContextMenu={(e) => props.alMenu(e, c, pista)} />;
   return (
     <div
       className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
@@ -895,9 +912,9 @@ const ClipVista = memo(function ClipVista(props: {
             : undefined
       }
     >
-      {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} desde={desde} hasta={hasta} />}
-      {tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} desde={desde} hasta={hasta} />}
-      {tipo === 'audio' && <Fundidos c={c} zoom={zoom} alto={alto} ancho={ancho} />}
+      {dibujo && tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} desde={desde} hasta={hasta} />}
+      {dibujo && tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} desde={desde} hasta={hasta} />}
+      {dibujo && tipo === 'audio' && <Fundidos c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       {tipo !== 'texto' && velocidadVariable(c) && <LineaVelocidad c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       <div className="clip-nombre">
         {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
@@ -915,7 +932,7 @@ const ClipVista = memo(function ClipVista(props: {
           <span className="marca-rampa" title={`Velocidad: ${c.velocidad.forma !== 'constante' ? RAMPAS[c.velocidad.forma]?.nombre : ''}`}> · rampa</span>
         ) : null}
       </div>
-      {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
+      {dibujo && c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       {c.claves && <RombosClip c={c} zoom={zoom} seleccionado={props.seleccionado} />}
       {(c.grafico?.tipo === 'cabeza' || c.grafico?.tipo === 'terminal') && props.seleccionado && <PalabrasEnClip c={c} zoom={zoom} />}
       {tipo === 'video' && c.transicion?.entra && <MarcaFundido c={c} lado="entra" />}
@@ -1145,11 +1162,19 @@ function Cabezal({ zoom, scroll }: { zoom: number; scroll: React.RefObject<HTMLD
         if (x < el.scrollLeft || x > el.scrollLeft + vis) el.scrollLeft = Math.max(0, x - vis / 3);
       }
       antes = t;
+      tapar();
+    };
+    // Con la línea de tiempo desplazada, el cabezal no se pinta encima de los nombres de las pistas.
+    const tapar = () => {
+      if (ref.current && scroll.current) ref.current.style.visibility = reloj.get().t * zoom < scroll.current.scrollLeft - 0.5 ? 'hidden' : '';
     };
     pintar();
     const quitar = reloj.suscribir(pintar);
+    const el = scroll.current;
+    el?.addEventListener('scroll', tapar, { passive: true });
     return () => {
       quitar();
+      el?.removeEventListener('scroll', tapar);
     };
   }, [zoom, scroll]);
   return (

@@ -5,6 +5,7 @@ import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { propsConClaves } from '../shared/claves.mjs';
 import { claveEn, encuadreEn, fuenteEn, localDeFuente, medioFotograma, ponerCurva, PROPS_ANIMABLES, PROPS_LIBRES_ANIMABLES, ponerClave, quitarClave, valorEn, aplicarVelocidad, finFuente, inTrasCorte, largoFuente, clavesSeguirCara, quitarSeguirCara, FORMATOS } from '../shared/modelo.mjs';
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
+import { limitarZoom } from '../shared/ventana-linea.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
 import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, crearAlmacen, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido, Trato } from './tipos';
@@ -402,7 +403,22 @@ export function pasoFotograma(n: number) {
 
 export function ajustarZoomATodo(anchoVisible: number) {
   const d = Math.max(5, duracionProyecto(proy()));
-  ajustar({ zoom: Math.max(2, Math.min(800, (anchoVisible - 40) / d)) });
+  ajustar({ zoom: limitarZoom((anchoVisible - 40) / d) });
+  requestAnimationFrame(() => document.querySelector('.linea-scroll')?.scrollTo({ left: 0 }));
+}
+
+/** Zoom de la línea de tiempo con las teclas + y −, alrededor del cabezal (o del centro, si no se ve). */
+export function zoomLinea(veces: number) {
+  const el = document.querySelector<HTMLElement>('.linea-scroll');
+  const z0 = almacen.get().zoom;
+  const z1 = limitarZoom(z0 * veces);
+  if (!el || z1 === z0) return;
+  const ancho = el.clientWidth - 156;
+  const x = reloj.get().t * z0 - el.scrollLeft;
+  const ancla = x >= 0 && x <= ancho ? x : ancho / 2;
+  const t = (el.scrollLeft + ancla) / z0;
+  ajustar({ zoom: z1 });
+  requestAnimationFrame(() => (el.scrollLeft = t * z1 - ancla));
 }
 
 // ── Proyecto ─────────────────────────────────────────────────────

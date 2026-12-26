@@ -2,7 +2,7 @@ import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
 import { soltarClaves, teclaClaves } from './claves';
-import { deseleccionar, pegarIzquierda, ponerDetrasSeleccion, abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion, congelarAqui } from './acciones';
+import { deseleccionar, pegarIzquierda, ponerDetrasSeleccion, abrir, ajustarZoomATodo, zoomLinea, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion, congelarAqui } from './acciones';
 import { avisar, ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { deslizarSeleccion } from './reemplazo';
 import { teclaMontaje } from './montaje';
@@ -172,6 +172,8 @@ export function App() {
       else if (k === 'arrowup') saltarEdicion(-1);
       else if (k === 'arrowdown') saltarEdicion(1);
       else if (k === 'home') irA(0);
+      else if (k === '+' || k === '=') zoomLinea(1.5);
+      else if (k === '-') zoomLinea(1 / 1.5);
       else if (k === 'z' && e.shiftKey) ajustarZoomATodo((document.querySelector('.linea-scroll') as HTMLElement).clientWidth - 156);
       else if (k === 'escape') {
         soltarClaves();
