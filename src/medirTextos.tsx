@@ -24,8 +24,14 @@ export async function conMedidor<T>(fn: (medir: Medir) => T): Promise<T> {
     const { w, h } = FORMATOS[q.formato];
     caja.style.height = `${(ANCHO * h) / w}px`;
     const solo = { ...q, clips: [c] };
-    flushSync(() => raiz.render(<CapaTextos ancho={ANCHO} proyectoFijo={solo} tFijo={c.start + c.dur * 0.6} />));
-    return medirTexto(c.id, caja);
+    // Los rótulos documentales miran el formato en el proyecto que se está pintando (proyectoPintado, Documental.tsx).
+    (window as any).__proyectoCaptura = solo;
+    try {
+      flushSync(() => raiz.render(<CapaTextos ancho={ANCHO} proyectoFijo={solo} tFijo={c.start + c.dur * 0.6} />));
+      return medirTexto(c.id, caja);
+    } finally {
+      delete (window as any).__proyectoCaptura;
+    }
   };
   try {
     const r = fn(medir);
