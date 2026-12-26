@@ -23,7 +23,7 @@ import { banderasCapas, conVentana, escenaDeTanda, fotosDeTanda, pideSilueta, pi
 import { esTitulo } from '../shared/pistas.mjs';
 import { mediosDeGrafico } from '../shared/lamina.mjs';
 import { seguirPunto } from './seguimiento.mjs';
-import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
+import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, esMono, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor, servible } from './servidor.mjs';
 import { registrarAlmacenamiento } from './almacenamiento.mjs';
@@ -244,6 +244,7 @@ async function prepararMedio(id, medio) {
       await Promise.all([corto ? t : miniaturas(), o]);
     } else if (medio.tipo === 'audio') {
       avisar({ urlProxy: servidor.url(medio.ruta), proxyPct: 1 });
+      esMono(medio).then((mono) => avisar({ mono })).catch(() => {});
       avisar({ picos: await onda(medio) });
     } else {
       avisar({ urlProxy: servidor.url(medio.ruta), proxyPct: 1 });

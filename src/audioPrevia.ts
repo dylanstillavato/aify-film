@@ -4,6 +4,7 @@
 // barrido (biquads con Q 0,5, 1 y 1, los mismos que la exportación), medio/lados y canales.
 import { Q_PASO_BAJO, SIN_FILTRO, valorCurva } from '../shared/documental.mjs';
 import { vigilarSalida } from '../shared/salidaAudio.mjs';
+import { entradaPista } from './mezclaPrevia';
 import type { Clip } from './tipos';
 
 let ctx: AudioContext | null = null;
@@ -40,13 +41,17 @@ class Grafo {
   bajos: BiquadFilterNode[];
   m: GainNode[]; // LL, RL, LR, RR
   salida: GainNode;
-  constructor(el: HTMLMediaElement) {
+  constructor(el: HTMLMediaElement, pistaId: string) {
     const c = contexto();
     const fuente = c.createMediaElementSource(el);
     this.alto = c.createBiquadFilter();
     this.alto.type = 'highpass';
     this.alto.frequency.value = 0;
     this.alto.Q.value = db(Math.SQRT1_2);
+    // Un sonido de un solo canal va a los dos: el separador de más abajo lo dejaba solo en el izquierdo.
+    this.alto.channelCount = 2;
+    this.alto.channelCountMode = 'explicit';
+    this.alto.channelInterpretation = 'speakers';
     this.bajos = Q_PASO_BAJO.map((q) => {
       const b = c.createBiquadFilter();
       b.type = 'lowpass';
@@ -75,7 +80,7 @@ class Grafo {
     this.m[3].connect(jun, 0, 1);
     this.salida = c.createGain();
     jun.connect(this.salida);
-    this.salida.connect(c.destination);
+    this.salida.connect(entradaPista(c, pistaId)); // al canal de su pista en el mezclador
     this.matriz(1, 1, [1, 1]);
   }
   private matriz(M: number, S: number, [cl, cr]: [number, number]) {
@@ -84,8 +89,11 @@ class Grafo {
       if (Math.abs(g.gain.value - v[i]) > 1e-6) g.gain.value = v[i];
     });
   }
-  /** Volumen y filtros del clip en el segundo del bruto `s` (null = sin clip: callado). */
-  aplicar(c: Clip | null, s: number, volumen: number) {
+  /**
+   * Volumen y filtros del clip en el segundo del bruto `s` (null = sin clip: callado). `mono`: el archivo tiene
+   * un solo canal, que en cada lado va 3 dB más bajo, como lo reparte ffmpeg al exportar.
+   */
+  aplicar(c: Clip | null, s: number, volumen: number, mono = false) {
     const a = c?.audio;
     const ny = contexto().sampleRate / 2;
     const alto = a?.pasoAlto || 0;
@@ -96,19 +104,19 @@ class Grafo {
     const M = a?.medio?.length ? valorCurva(a.medio, s, 1) : 1;
     const S = a?.lados?.length ? valorCurva(a.lados, s, 1) : 1;
     this.matriz(M, S, a?.canales || [1, 1]);
-    const g = Math.max(0, volumen);
+    const g = Math.max(0, volumen) * (mono ? Math.SQRT1_2 : 1);
     if (Math.abs(this.salida.gain.value - g) > 1e-4) this.salida.gain.value = g;
   }
 }
 
 const grafos = new WeakMap<HTMLMediaElement, Grafo | null>();
 
-/** Grafo del reproductor (se crea la primera vez). null si Web Audio no está. */
-export function audioDe(el: HTMLMediaElement): Grafo | null {
+/** Grafo del reproductor de esa pista (se crea la primera vez). null si Web Audio no está. */
+export function audioDe(el: HTMLMediaElement, pistaId: string): Grafo | null {
   if (grafos.has(el)) return grafos.get(el)!;
   let g: Grafo | null = null;
   try {
-    g = new Grafo(el);
+    g = new Grafo(el, pistaId);
     el.volume = 1;
   } catch {
     g = null;

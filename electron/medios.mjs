@@ -110,6 +110,12 @@ export async function analizar(ruta) {
   };
 }
 
+/** ¿Un solo canal? La vista previa lo reparte a los dos como ffmpeg al exportar (los vídeos ya van en estéreo en su proxy). */
+export async function esMono(medio) {
+  const out = await ejecutar(FFPROBE, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=channels', '-of', 'csv=p=0', archivoLocal(medio.ruta)]);
+  return Number.parseInt(out, 10) === 1;
+}
+
 // Codificaciones en marcha (proxies, miniaturas, ondas): al cerrar @Film se paran y se borran sus temporales, para
 // no dejar ffmpeg huérfanos escribiendo .tmp.mp4 que nadie va a renombrar.
 const enMarcha = new Map(); // proceso -> temporal que escribe

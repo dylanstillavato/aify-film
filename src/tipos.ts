@@ -421,6 +421,7 @@ export interface EstadoMedio {
   lookUrl?: Record<string, string>;
   lookPct?: Record<string, number>;
   urlVoz?: string;
+  mono?: boolean; // archivo de sonido de un solo canal (se oye el original, sin pasar por ffmpeg)
 }
 
 export interface Destino {
