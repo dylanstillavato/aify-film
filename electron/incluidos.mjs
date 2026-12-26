@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { pintarIncluido } from '../shared/incluidos.mjs';
+import { claveSana } from '../shared/sanear.mjs';
 
 /** PNG RGBA de 8 bits. */
 export function aPng(rgba, w, h) {
@@ -28,7 +29,7 @@ export function aPng(rgba, w, h) {
 
 /** Ruta del PNG de un medio incluido en `dir` (lo pinta si no está). */
 export function archivoIncluido(m, dir = os.tmpdir()) {
-  const ruta = path.join(dir, `${m.clave}.png`);
+  const ruta = path.join(dir, `${claveSana(m.clave)}.png`);
   if (fs.existsSync(ruta)) return ruta;
   fs.mkdirSync(dir, { recursive: true });
   const tmp = `${ruta}.${process.pid}.tmp`;

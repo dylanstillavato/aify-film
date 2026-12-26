@@ -21,7 +21,7 @@ function tiempo(t) {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
 }
 
-const escapar = (t) => t.replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\n/g, '\\N');
+const escapar = (t) => t.replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\r\n?|\n|\u2028|\u2029/g, '\\N');
 
 /** Texto con *destacadas* → ASS con color (y un poco más grande) en esas palabras. */
 export function textoAss(texto, estilo) {
