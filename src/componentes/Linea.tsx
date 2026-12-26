@@ -4,6 +4,7 @@ import { nuevaCapaAjuste } from '../pila';
 import './pila-efectos.css';
 import { soltarIncluido } from './Incluidos';
 import { TIPOS_GRAFICO } from './Graficos';
+import { abrirLamina } from '../lamina';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
@@ -868,6 +869,7 @@ const ClipVista = memo(function ClipVista(props: {
         tipo === 'texto'
           ? () => {
               seleccionar(c.id);
+              if (c.grafico?.tipo === 'diseno') return void abrirLamina(c.id);
               requestAnimationFrame(() => (document.querySelector('textarea.texto-clip, .editor-bloque .texto-linea') as HTMLInputElement | null)?.focus());
             }
           : m?.compuesto

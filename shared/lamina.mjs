@@ -1222,6 +1222,7 @@ export function normalizarLamina(l) {
       llenaX: n.llenaX === true || undefined,
       llenaY: n.llenaY === true || undefined,
       suelto: n.suelto === true || undefined,
+      fijaRazon: n.fijaRazon === true || undefined,
       anima: pasosSanos(n.anima),
       efectos: Array.isArray(n.efectos)
         ? n.efectos.slice(0, 16).filter((e) => e && ['sombra', 'interior', 'desenfoque'].includes(e.tipo)).map((e) => limpio({ tipo: e.tipo, oculto: e.oculto === true || undefined, radio: num(e.radio, 0, 500, 0), ...(e.tipo === 'desenfoque' ? {} : { color: color(e.color), op: num(e.op, 0, 1, 1), x: num(e.x, -2000, 2000, 0), y: num(e.y, -2000, 2000, 0), crece: num(e.crece, -200, 200, undefined) || undefined }) }))

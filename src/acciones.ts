@@ -1548,7 +1548,7 @@ export function anadirLinea(id: string, idx: number, dir: -1 | 1) {
  * Pista de gráficos libre entre `ini` y `fin`: la primera que no tenga nada ahí. Si todas están
  * ocupadas, crea otra encima, para que salgan a la vez.
  */
-function pistaGraficos(p: Proyecto, ini = 0, fin_ = 0): [Proyecto, string] {
+export function pistaGraficos(p: Proyecto, ini = 0, fin_ = 0): [Proyecto, string] {
   const graficas = p.pistas.filter((t) => t.tipo === 'texto' && t.papel === 'grafico');
   const libre = graficas.find((t) => !t.bloqueada && !p.clips.some((c) => c.pista === t.id && c.start < fin_ - 1e-6 && c.start + c.dur > ini + 1e-6));
   if (libre) return [p, libre.id];

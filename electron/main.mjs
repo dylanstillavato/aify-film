@@ -27,6 +27,7 @@ import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './t
 import { arrancarServidor } from './servidor.mjs';
 import { registrarAlmacenamiento } from './almacenamiento.mjs';
 import { registrarAnalisis } from './analisis.mjs';
+import { registrarElementos } from './elementos.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -1241,6 +1242,25 @@ function vigilarVolumenes() {
     }, 1500);
   });
 }
+
+// Editor de diseño: «Mis elementos» (electron/elementos.mjs), la foto del visor que hace de fondo, y elegir
+// imágenes o un archivo de letra.
+registrarElementos(ipcMain, path.join(app.getPath('userData'), 'elementos'));
+ipcMain.handle('diseno:foto', async (e, r) => {
+  const n = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
+  const rect = { x: n(r?.x, 20000), y: n(r?.y, 20000), width: n(r?.width, 8000), height: n(r?.height, 8000) };
+  if (rect.width < 2 || rect.height < 2) return null;
+  const im = await e.sender.capturePage(rect, { stayHidden: true });
+  return im.isEmpty() ? null : `data:image/jpeg;base64,${im.toJPEG(92).toString('base64')}`;
+});
+ipcMain.handle('diseno:imagenes', async () => {
+  const r = await dialog.showOpenDialog(ventana, { title: 'Poner una imagen', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Imagen', extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic'] }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('fuentes:elegir', async () => {
+  const r = await dialog.showOpenDialog(ventana, { title: 'Elegir un archivo de letra', properties: ['openFile'], filters: [{ name: 'Letra', extensions: ['ttf', 'otf', 'woff', 'woff2'] }] });
+  return r.canceled ? null : r.filePaths[0];
+});
 
 // «Edita con IA» (electron/analisis.mjs)
 registrarAnalisis(ipcMain, enviar);

@@ -615,6 +615,7 @@ export interface Nodo {
   fijaY?: Restriccion;
   llenaX?: boolean; // en un marco con auto layout: ocupa lo que quede
   llenaY?: boolean;
+  fijaRazon?: boolean; // al cambiar un lado, el otro lo sigue
   suelto?: boolean; // en un marco con auto layout: no cuenta para la colocación
   anima?: { entra?: PasoNodo; sale?: PasoNodo };
   // marco y grupo

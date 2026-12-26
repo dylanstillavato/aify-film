@@ -23,6 +23,8 @@ import { Visor } from './componentes/Visor';
 import { usePausaTrozos } from './componentes/Trozos';
 import type { Formato } from './tipos';
 import { EditaConIA } from './componentes/EditaConIA';
+import { EditorLamina } from './componentes/lamina/EditorLamina';
+import { abierta as disenoAbierto, menuEnLamina } from './lamina';
 import { Almacenamiento, AvisoEspacio } from './componentes/Almacenamiento';
 
 export function App() {
@@ -94,6 +96,7 @@ export function App() {
   useEffect(
     () =>
       window.film.alMenu((id) => {
+        if (menuEnLamina(id)) return;
         if (id === 'cerrar') irAInicio();
         else if (id === 'nuevo') nuevoProyecto();
         else if (id === 'abrir') abrir();
@@ -133,6 +136,7 @@ export function App() {
       const el = e.target as HTMLElement;
       if (el.closest('input, select, textarea') && !(el as HTMLInputElement).type?.match(/range|checkbox/)) return;
       if (almacen.get().exportando || almacen.get().pantalla !== 'editor') return;
+      if (disenoAbierto.get()) return; // el editor de diseño tiene su propio teclado
       const cmd = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       const fps = almacen.get().proyecto.fps;
@@ -286,6 +290,7 @@ export function App() {
       {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
       {avisoUsb}
       {espacio}
+      <EditorLamina />
       <AvisoClips />
     </div>
   );
