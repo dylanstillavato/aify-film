@@ -257,7 +257,7 @@ export function cssTexto(c, W, H, k) {
     const { u0, u1, v0, v1 } = rectVisible(c);
     clip = `inset(${pct(kt.y + v0 * kt.h)} ${pct(1 - (kt.x + u1 * kt.w))} ${pct(1 - (kt.y + v1 * kt.h))} ${pct(kt.x + u0 * kt.w)})`;
   }
-  return { transform: cssMatrix3d(M), clip };
+  return { transform: cssMatrix3d(M), clip, M };
 }
 
 // ── Exportación (ffmpeg) ──────────────────────────────────────────────

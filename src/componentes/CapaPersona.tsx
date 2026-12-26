@@ -10,6 +10,7 @@ import { EFECTOS_SILUETA, estiloSilueta, mascaraSiluetaPorDefecto, siluetaClipEn
 import { almacen, reloj } from '../estado';
 import { fuenteVisible } from '../lutVivo';
 import { conOpacidad, esAjuste, hayFusion, hayPila, pilaEn } from '../../shared/pila.mjs';
+import { hayMascaraClip, mascarasAnimadas } from '../../shared/mascaras.mjs';
 import { FiltroPila, fusionVista, opacidadVista, opacoVista } from '../pilaVisor';
 import type { Clip, Proyecto } from '../tipos';
 import { aplicar, encadenar, escalado, hayRecorte, IDENTIDAD, invertir, matrizGiro, matrizLibre, parametrosMedio, radioEnLienzo, rectVisible, traslacion } from '../../shared/transformar.mjs';
@@ -204,6 +205,26 @@ function pintarVineta(g: CanvasRenderingContext2D, W: number, H: number, paradas
   g.restore();
 }
 
+/** La persona ya pintada en `g`, solo donde la dejan ver las máscaras de su clip (como en la exportación). */
+function conSuMascara(g: CanvasRenderingContext2D, p: Proyecto, c: Clip, t: number, W: number, H: number) {
+  if (!hayMascaraClip(c)) return;
+  const id = `${c.id}-m`;
+  if (!filtrosPersona.has(id)) filtrosPersona.set(id, new FiltroPila(`persona-${id}`));
+  const { w, h } = FORMATOS[p.formato];
+  const f = filtrosPersona.get(id)!.poner(p, { ...c, pila: undefined }, t, W, w, h, false);
+  if (!f) return;
+  const m = trabajo(3, W, H);
+  m.fillStyle = '#fff';
+  m.filter = f;
+  m.fillRect(0, 0, W, H);
+  g.save();
+  g.filter = 'none';
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(m.canvas, 0, 0);
+  g.restore();
+}
+
 /** Lo que hay encima del vídeo de la persona: una foto (o un incluido) o una capa de ajuste. */
 interface Encima {
   c: Clip & { _mov?: { M: number[]; W: number }; _ref?: Clip };
@@ -384,7 +405,7 @@ export function CapaPersona({ capas, tanda, z, conFondo }: { capas: React.Mutabl
       const { fps } = p;
       const conPila = [c as Clip, ...encima.map((e) => e.c)].some((x) => hayPila(x) || hayFusion(x) || conOpacidad(x));
       const cuadro = Math.floor(t * fps + 1e-4);
-      const suPila = conPila ? JSON.stringify([c as Clip, ...encima.map((e) => e.c)].map((x) => [pilaEn(x, Math.max(0, cuadro / fps - x.start)), x.pila?.some((e) => e.tipo === 'grano') ? cuadro : 0, opacidadVista(p, x, t)])) : '';
+      const suPila = conPila ? JSON.stringify([c as Clip, ...encima.map((e) => e.c)].map((x) => [pilaEn(x, Math.max(0, cuadro / fps - x.start)), x.pila?.some((e) => e.tipo === 'grano') || mascarasAnimadas(x) ? cuadro : 0, x.mascaras, opacidadVista(p, x, t)])) : '';
       const clave = `${suPila}${encima.map((e) => `${e.foto?.src}${e.foto?.filtro}${e.modo}${e.op}${JSON.stringify(e.c)}`).join()}${tr.clave}|${c.id}|${JSON.stringify(c.color ?? '')}|${v.t}|${W}x${H}|${c.x}|${c.y}|${c.escala}|${c.rot}|${c.espejoH}|${c.espejoV}|${c.giro}|${c.escalaX}|${c.escalaY}|${JSON.stringify(c.recorte ?? '')}|${c.radio ?? 0}${mov ? JSON.stringify(mov) : ''}`;
       if (clave === ultimo) return;
       ultimo = clave;
@@ -406,6 +427,7 @@ export function CapaPersona({ capas, tanda, z, conFondo }: { capas: React.Mutabl
       cv.style.opacity = mov && mov.op < 0.999 ? String(mov.op) : '';
       g.clearRect(0, 0, W, H);
       pintarPersona(g, W, H, c, v.el, v.vw, v.vh, s, v.t);
+      conSuMascara(g, p, c, t, W, H);
       if (conPila) {
         g.filter = 'none';
         g.globalCompositeOperation = 'source-in';
@@ -532,6 +554,7 @@ export function FlashPersona({ capas, tanda, z }: { capas: React.MutableRefObjec
         const P = lienzoAux(0, W, H);
         P.clearRect(0, 0, W, H);
         pintarPersona(P, W, H, c, v.el, v.vw, v.vh, s, v.t);
+        conSuMascara(P, p, c, t, W, H);
         if (sil!.silueta) {
           g.drawImage(formaSilueta(P.canvas, W, H, est), 0, 0);
           g.globalCompositeOperation = 'source-in';
@@ -542,6 +565,7 @@ export function FlashPersona({ capas, tanda, z }: { capas: React.MutableRefObjec
         }
       } else {
         pintarPersona(g, W, H, c, v.el, v.vw, v.vh, s, v.t);
+        conSuMascara(g, p, c, t, W, H);
         // source-in: el color con el alfa de la persona × la opacidad (con menos de 100 %, se ve
         // el fondo oscurecido de debajo, como en la exportación).
         g.globalCompositeOperation = 'source-in';

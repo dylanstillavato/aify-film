@@ -13,6 +13,7 @@ import { tieneMovimiento } from '../../shared/entradas.mjs';
 import { pivoteTexto } from './Graficos';
 import { conLadoForzado } from '../../shared/detras.mjs';
 import { esTitulo } from '../../shared/pistas.mjs';
+import { cuantas, instantes, obturadorDe, QUIETO_PX, recorridoPx } from '../../shared/borroso.mjs';
 import { hayPila } from '../../shared/pila.mjs';
 import { actualizarFiltro, pilaVista } from '../pilaVisor';
 import { esperarTambien } from './CapaPersona';
@@ -218,18 +219,19 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
         // sobre el recuadro guardado del texto y zoom de la escena: la misma cuenta en el visor y en la
         // captura de la exportación.
         // Los rótulos documentales giran y escalan ellos mismos (sobre lo pintado): aquí solo el sitio.
-        const capaClip = capaTexto(proyecto, c, t, { W, H, k: ancho / W, pivote: pivoteTexto(proyecto, c), porSuCuenta: esRotuloDocumental(c.grafico) });
+        const op = { W, H, k: ancho / W, pivote: pivoteTexto(proyecto, c), porSuCuenta: esRotuloDocumental(c.grafico) };
+        const capaClip = capaTexto(proyecto, c, t, op);
         const el = cuerpo(capaClip.v as Clip);
         if (!el) return null;
-        const capaDom = (
+        const capaDe = (transform: string, copia = false) => (
           <div
             key={p.id}
-            data-clip={c.id}
+            data-clip={copia ? undefined : c.id}
             style={{
               position: 'absolute',
               inset: 0,
               transformOrigin: capaClip.origen,
-              transform: capaClip.transform || undefined,
+              transform: transform || undefined,
               clipPath: capaClip.clip || undefined,
               opacity: capaClip.opacidad < 1 ? capaClip.opacidad : undefined,
             }}
@@ -237,10 +239,14 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
             {el}
           </div>
         );
+        // Desenfoque de movimiento: la media de sus sitios mientras el obturador está abierto.
+        const abierto = obturadorDe(c);
+        const sitios = abierto ? sitiosBorrosos(abierto, (d) => capaTexto(proyecto, c, Math.max(c.start, t + d / proyecto.fps), op), W, H) : null;
+        const capaDom = sitios ? <Media key={p.id} n={sitios.length} de={(i) => capaDe(sitios[i], i !== sitios.length >> 1)} /> : capaDe(capaClip.transform);
         // La pila de efectos, encima de todo lo suyo: el mismo filtro aquí y en la foto de la exportación.
         const conPila = (dom: React.ReactElement) =>
           !hayPila(c) ? dom : (
-            <ConPila key={p.id} p={proyecto} c={c} t={t} ancho={ancho} W={W} H={H} fijo={tFijo !== undefined}>
+            <ConPila key={p.id} p={proyecto} c={c} t={t} ancho={ancho} W={W} H={H} M={capaClip.M} fijo={tFijo !== undefined}>
               {dom}
             </ConPila>
           );
@@ -257,12 +263,33 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
   );
 }
 
+/** Los `transform` de una capa durante una exposición, o null si no se mueve. */
+function sitiosBorrosos(abierto: number, en: (d: number) => { transform: string; M: number[] }, W: number, H: number): string[] | null {
+  const px = recorridoPx(en(-abierto / 2).M, en(abierto / 2).M, [W, H], W, H);
+  return px < QUIETO_PX || !Number.isFinite(px) ? null : instantes(cuantas(px, 16), abierto).map((d) => en(d).transform);
+}
+/** La media de `n` capas iguales (potencia de 2), de dos en dos: sumar muchas muy transparentes perdería tono. */
+function Media({ n, de, desde = 0 }: { n: number; de: (i: number) => React.ReactElement; desde?: number }): React.ReactElement {
+  if (n === 1) return de(desde);
+  const mitad = (d: number, mezcla?: 'plus-lighter') => (
+    <div style={{ position: 'absolute', inset: 0, opacity: 0.5, mixBlendMode: mezcla }}>
+      <Media n={n / 2} de={de} desde={d} />
+    </div>
+  );
+  return (
+    <div style={{ position: 'absolute', inset: 0, isolation: 'isolate' }}>
+      {mitad(desde)}
+      {mitad(desde + n / 2, 'plus-lighter')}
+    </div>
+  );
+}
+
 const pedidas = new Set<string>();
-/** Un texto o un gráfico con su pila de efectos. En la captura (`fijo`) se espera a las imágenes del filtro. */
-function ConPila({ p, c, t, ancho, W, H, fijo, children }: { p: import('../tipos').Proyecto; c: Clip; t: number; ancho: number; W: number; H: number; fijo: boolean; children: React.ReactNode }) {
+/** Un texto o un gráfico con su pila de efectos y sus máscaras (`M` = la matriz de su capa). En la captura (`fijo`) se espera a las imágenes del filtro. */
+function ConPila({ p, c, t, ancho, W, H, M, fijo, children }: { M: number[]; p: import('../tipos').Proyecto; c: Clip; t: number; ancho: number; W: number; H: number; fijo: boolean; children: React.ReactNode }) {
   const id = `pt${useId().replace(/\W/g, '')}`;
   const svg = useRef<SVGSVGElement>(null);
-  const { filtro, imagenes } = pilaVista(id, p, c, t, ancho, W, H, false);
+  const { filtro, imagenes } = pilaVista(id, p, c, t, ancho, W, H, false, M);
   useLayoutEffect(() => {
     if (!filtro || !svg.current) return;
     actualizarFiltro(svg.current, filtro);

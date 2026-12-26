@@ -28,7 +28,9 @@ import { irA } from '../estado';
 import { OrigenClip } from './Reemplazar';
 import { partesDe } from '../../shared/capas.mjs';
 import { esAjuste } from '../../shared/pila.mjs';
-import { EditorEfectos, EditorFusion } from './PilaEfectos';
+import { EditorMascaras } from './Mascaras';
+import { EditorSeguir } from './SeguirPunto';
+import { EditorEfectos, EditorObturador, EditorFusion } from './PilaEfectos';
 import { EditorFondo, EditorIncluido } from './Incluidos';
 import { EditorVentana } from './VentanaFlotante';
 import { EditorDesenfoque } from './EditorDesenfoque';
@@ -141,6 +143,7 @@ export function Inspector() {
         {esAjuste(medio) && (
           <>
             <EditorFusion clip={clip} />
+            <EditorMascaras clip={clip} ajuste />
             <EditorEfectos clip={clip} />
           </>
         )}
@@ -164,7 +167,10 @@ export function Inspector() {
             <Encuadre clip={clip} />
             <PanelTransformar clip={clip} ids={seleccion} />
             <EditorFusion clip={clip} />
+            <EditorMascaras clip={clip} />
             <EditorEfectos clip={clip} />
+            <EditorObturador clip={clip} />
+            <EditorSeguir clip={clip} />
             {medio.tipo === 'video' && clip.seguirCara && <p className="ayuda">Sigue la cara ({Math.round(clip.seguirCara.zoom * 100)} %) · cámbialo en Gráficos → Efectos.</p>}
             {medio.tipo === 'video' && !clip.congelado && <Velocidad clip={clip} video />}
             <EditorMovimiento clip={clip} />
@@ -283,7 +289,9 @@ function InspectorTexto({ clip, rol, bloques }: { clip: Clip; rol: string; bloqu
         {!(clip.grafico && !partesDe(almacen.get().proyecto, clip).length) && (
           <>
             <EditorFusion clip={clip} texto />
+            <EditorMascaras clip={clip} />
             <EditorEfectos clip={clip} />
+            <EditorObturador clip={clip} />
           </>
         )}
         <PanelTransformar clip={clip} ids={almacen.get().seleccion} />

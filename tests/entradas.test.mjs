@@ -175,7 +175,7 @@ test('textos y gráficos: la capa lleva la entrada y se fotografía; sin ella, e
   cerca(m[0] * cx + m[2] * cy + m[4], cx + 0.1 * W * 0.5, 0.05);
   cerca(m[1] * cx + m[3] * cy + m[5], cy, 0.05);
   assert.equal('blur' in capaTexto(p, c, 1, op), false);
-  assert.deepEqual(capaTexto(p, t, 0.08, op), { v: t, transform: `translate(${0.1 * W * 0.5}px, 0px)`, clip: '', opacidad: 1 });
+  assert.deepEqual(capaTexto(p, t, 0.08, op), { v: t, transform: `translate(${0.1 * W * 0.5}px, 0px)`, clip: '', opacidad: 1, M: [1, 0, 0.1 * W, 0, 1, 0, 0, 0, 1] });
 });
 
 test('edición: poner, cambiar y quitar', () => {
