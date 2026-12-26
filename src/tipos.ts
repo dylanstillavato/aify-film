@@ -384,7 +384,21 @@ export interface Proyecto {
   medios: Record<string, Medio>;
   pistas: Pista[];
   clips: Clip[];
+  rango?: { a?: number; b?: number }; // tramo marcado con I y O, para exportar solo eso (shared/exportacion.mjs)
   marcadores?: Marcador[]; // marcas en la regla (M), en orden; no salen en el vídeo
+}
+/** Qué se exporta y cómo. */
+export interface OpcionesExportar {
+  carpeta: string;
+  pieza: string;
+  fecha: string;
+  limpia: boolean;
+  rapido: boolean;
+  linea: string;
+  que?: 'video' | 'audio' | 'foto' | 'srt';
+  tramo?: boolean; // solo lo marcado con I y O
+  t?: number; // «foto»: el segundo
+  sustituir?: boolean; // si ya hay uno con ese nombre, encima (si no, «…-2»)
 }
 export interface Marcador {
   id: string;
@@ -487,7 +501,8 @@ declare global {
       recuperar(): Promise<string | null>;
       destinos(): Promise<Destino[]>;
       elegirCarpeta(): Promise<string | null>;
-      exportar(p: Proyecto, op: { carpeta: string; pieza: string; fecha: string; limpia: boolean; rapido: boolean; linea: string }): Promise<{ salida: string; biblioteca: string | null }>;
+      exportar(p: Proyecto, op: OpcionesExportar): Promise<{ salida: string; biblioteca: string | null }>;
+      nombreExportacion(carpeta: string, base: string, ext: string): Promise<string>;
       cancelarExportacion(): Promise<boolean>;
       mostrarEnFinder(ruta: string): Promise<void>;
       alProgresoMedio(fn: (d: { id: string } & EstadoMedio) => void): () => void;

@@ -27,6 +27,7 @@ function ejecutar(bin, args) {
       if (err) rej(new Error(`${bin}: ${String(stderr).slice(-800) || err.message}`));
       else res(stdout);
     });
+    vigilar(h);
     bajarPrioridad(h);
   });
 }
@@ -106,9 +107,14 @@ export async function analizar(ruta) {
   };
 }
 
-// Codificaciones en marcha (proxies): al cerrar @Film se paran y se borran sus temporales, para
+// Codificaciones en marcha (proxies, miniaturas, ondas): al cerrar @Film se paran y se borran sus temporales, para
 // no dejar ffmpeg huérfanos escribiendo .tmp.mp4 que nadie va a renombrar.
 const enMarcha = new Map(); // proceso -> temporal que escribe
+function vigilar(p, tmp = null) {
+  enMarcha.set(p, tmp);
+  p.on('exit', () => enMarcha.delete(p));
+  p.on('error', () => enMarcha.delete(p));
+}
 export function pararCodificaciones() {
   for (const [p, tmp] of enMarcha) {
     try {
@@ -122,8 +128,7 @@ export function pararCodificaciones() {
 function ffmpegConProgreso(args, duracion, onProgreso) {
   return new Promise((res, rej) => {
     const p = spawn(FFMPEG, ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', ...args]);
-    enMarcha.set(p, String(args[args.length - 1] || '').includes('.tmp') ? args[args.length - 1] : null);
-    p.on('exit', () => enMarcha.delete(p));
+    vigilar(p, String(args[args.length - 1] || '').includes('.tmp') ? args[args.length - 1] : null);
     bajarPrioridad(p);
     let err = '';
     p.stdout.on('data', (b) => {
@@ -206,6 +211,7 @@ async function hacerOnda(medio, salida) {
   const crudo = await new Promise((res, rej) => {
     // -vn: no descodificar la imagen, solo el sonido.
     const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-vn', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    vigilar(p);
     bajarPrioridad(p);
     const trozos = [];
     p.stdout.on('data', (b) => trozos.push(b));
@@ -248,9 +254,12 @@ async function hacerTira(medio, ruta, meta) {
     info = { ruta, n: 1, intervalo: 1e9, ancho: anchoT, alto: altoT };
   } else {
     const nT = Math.max(1, Math.min(120, Math.ceil(medio.duracion)));
+    // De la copia ligera si ya está: sacar las miniaturas de un 4K largo tenía al Mac ocupado minutos.
+    const ligero = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+    const fuente = !medio.compuesto && fs.existsSync(ligero) && (await proxyValido(ligero)) ? ligero : medio.ruta;
     const intervalo = medio.duracion / nT;
     await ejecutar(FFMPEG, [
-      '-hide_banner', '-y', '-skip_frame', 'nokey', '-i', medio.ruta,
+      '-hide_banner', '-y', '-skip_frame', 'nokey', '-i', fuente,
       '-vf', `fps=1/${intervalo.toFixed(4)},scale=${anchoT}:${altoT},tile=${nT}x1`,
       '-frames:v', '1', '-q:v', '5', ruta,
     ]);

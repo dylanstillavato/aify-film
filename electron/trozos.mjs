@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { duracionProyecto, fin } from '../shared/modelo.mjs';
 import { cfgVentana } from '../shared/ventana.mjs';
+import { bytesNecesarios, enGB, recortarVentanas } from '../shared/exportacion.mjs';
 import { exportarAudio, exportarTrozo, unirTrozos } from './exportar.mjs';
 
 const SEGUNDOS = 5;
@@ -153,9 +154,10 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
   let parado = false; // exportación final en marcha o apagado
   let activo = true;
 
-  const lista = (p, rapido) => {
+  /** Los trozos del montaje, o los del tramo `rango` (los de los bordes, a medida; el resto son los de siempre). */
+  const lista = (p, rapido, rango = null) => {
     const banderas = banderasDe(p);
-    return ventanas(p).map((v) => ({ v, banderas, h: huella(proyectoVentana(p, v), v, { rapido, firma, banderas }) }));
+    return recortarVentanas(ventanas(p), rango, p.fps).map((v) => ({ v, banderas, h: huella(proyectoVentana(p, v), v, { rapido, firma, banderas }) }));
   };
 
   function estado() {
@@ -345,9 +347,10 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
     },
     /**
      * Exportación final: hace los trozos que falten, mezcla el audio y lo pega todo.
-     * Devuelve { promesa, cancelar }. onProgreso(0..1, paso).
+     * Con `rango` (shared/exportacion.mjs), solo ese tramo; `limpia`: después irá la copia limpia (para
+     * saber si cabe). Devuelve { promesa, cancelar }. onProgreso(0..1, paso).
      */
-    exportar(proyecto, { salida, rapido, onProgreso }) {
+    exportar(proyecto, { salida, rapido, rango = null, limpia = false, onProgreso }) {
       let cancelado = false;
       let tarea = null;
       let parar = null;
@@ -356,9 +359,13 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
         parado = true;
         clearTimeout(temporizador);
         await pararActual();
-        const ls = lista(proyecto, rapido);
+        const ls = lista(proyecto, rapido, rango);
         const faltan = ls.filter(({ h }) => !hay(h));
-        const total = Math.max(duracionProyecto(proyecto), 1 / proyecto.fps);
+        const total = rango ? rango.b - rango.a : Math.max(duracionProyecto(proyecto), 1 / proyecto.fps);
+        // Se mira antes de empezar: quedarse sin disco a los 40 minutos no deja nada.
+        const hacen = bytesNecesarios({ total, faltan: faltan.reduce((x, { v }) => x + v.b - v.a, 0), limpia });
+        const quedan = Math.min(libres(dirCache), libres(path.dirname(salida)));
+        if (quedan < hacen) throw Object.assign(new Error(`No cabe: hacen falta unos ${enGB(hacen)} y quedan ${enGB(quedan)}. Libera espacio en Archivo › Almacenamiento${limpia ? ' o quita la copia limpia' : ''}.`), { sinSitio: true });
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-final-'));
         try {
           // Peso de cada parte: los trozos que faltan son casi todo el trabajo.
@@ -387,7 +394,7 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
           if (cancelado) throw new Error('Exportación cancelada');
           onProgreso?.(pesoTrozos, 'Mezclando el audio');
           const audio = path.join(dir, 'audio.m4a');
-          await exportarAudio(proyecto, { salida: audio, dirTmp: dir, onProgreso: (x) => onProgreso?.(pesoTrozos + x * (0.95 - pesoTrozos)), alHijo: (h) => (hijo = h) });
+          await exportarAudio(proyecto, { salida: audio, dirTmp: dir, rango, onProgreso: (x) => onProgreso?.(pesoTrozos + x * (0.95 - pesoTrozos)), alHijo: (h) => (hijo = h) });
           if (cancelado) throw new Error('Exportación cancelada');
           onProgreso?.(0.95, 'Uniendo los trozos');
           const rutas = ls.map(({ h }) => rutaDe(h));
@@ -417,7 +424,7 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
      * lo son y valen tal cual; solo se hacen los demás, con el mismo codificador para poder pegarlos.
      * Devuelve { promesa, cancelar }.
      */
-    exportarLimpia(proyecto, { salida, rapido, onProgreso }) {
+    exportarLimpia(proyecto, { salida, rapido, rango = null, onProgreso }) {
       let cancelado = false;
       let parar = null;
       let hijo = null;
@@ -428,10 +435,10 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
         parado = true;
         clearTimeout(temporizador);
         await pararActual();
-        const total = Math.max(duracionProyecto(proyecto), 1 / proyecto.fps);
+        const total = rango ? rango.b - rango.a : Math.max(duracionProyecto(proyecto), 1 / proyecto.fps);
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-limpia-'));
         try {
-          const partes = lista(proyecto, rapido).map(({ v, h }) => ({ v, ruta: soloVideos(proyecto, v) && hay(h) ? rutaDe(h) : null }));
+          const partes = lista(proyecto, rapido, rango).map(({ v, h }) => ({ v, ruta: soloVideos(proyecto, v) && hay(h) ? rutaDe(h) : null }));
           const faltan = partes.filter((x) => !x.ruta);
           // Los trozos nuevos y el pegado están a la vez en el disco (unos 2,2 MB por segundo de vídeo).
           const hacen = (total + faltan.reduce((x, { v }) => x + v.b - v.a, 0)) * 2.2e6;
@@ -459,7 +466,7 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
           parar = null;
           seguir();
           const audio = path.join(dir, 'audio.m4a');
-          await exportarAudio(proyecto, { salida: audio, dirTmp: dir, limpia: true, alHijo: (h) => (hijo = h) });
+          await exportarAudio(proyecto, { salida: audio, dirTmp: dir, limpia: true, rango, alHijo: (h) => (hijo = h) });
           seguir();
           onProgreso?.(0.95);
           await unirTrozos(partes.map((x) => x.ruta), audio, { salida, total, dirTmp: dir, alHijo: (h) => (hijo = h) });

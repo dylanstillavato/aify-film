@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { despremultiplicar } from '../shared/imagen.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
-import { exportar, leerLook, pintarCompuesto } from './exportar.mjs';
-import { crearTrozos } from './trozos.mjs';
+import { exportar, exportarAudio, exportarTrozo, leerLook, pintarCompuesto } from './exportar.mjs';
+import { nombreLibre, rangoDe, srt } from '../shared/exportacion.mjs';
+import { crearTrozos, proyectoVentana } from './trozos.mjs';
 import { conArchivo, esElUltimo } from './incluidos.mjs';
 import * as higgsfield from './higgsfield.mjs';
 import * as byteplus from './byteplus.mjs';
@@ -217,15 +218,19 @@ async function prepararMedio(id, medio) {
       tira(conArchivo).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } })).catch(() => {});
       if (medio.audio) onda(conArchivo).then((picos) => avisar({ picos })).catch(() => {});
     } else if (medio.tipo === 'video') {
-      const t = tira(medio).then((info) => {
-        siFalta(info.ruta, () => prepararMedio(id, medio));
-        avisar({ tira: { ...info, url: servidor.url(info.ruta) } });
-      });
+      const miniaturas = () =>
+        tira(medio).then((info) => {
+          siFalta(info.ruta, () => prepararMedio(id, medio));
+          avisar({ tira: { ...info, url: servidor.url(info.ruta) } });
+        });
+      // En los largos, después de la copia ligera y a partir de ella: leer el 4K entero dos veces ocupaba el Mac el doble.
+      const corto = medio.duracion < 60;
+      const t = corto ? miniaturas() : null;
       const o = medio.audio ? onda(medio).then((picos) => avisar({ picos })).catch(() => {}) : null;
       const p = await proxy(medio, (pct) => avisar({ proxyPct: pct }));
       siFalta(p, () => prepararMedio(id, medio));
       avisar({ proxyPct: 1, urlProxy: servidor.url(p) });
-      await Promise.all([t, o]);
+      await Promise.all([corto ? t : miniaturas(), o]);
     } else if (medio.tipo === 'audio') {
       avisar({ urlProxy: servidor.url(medio.ruta), proxyPct: 1 });
       avisar({ picos: await onda(medio) });
@@ -573,17 +578,35 @@ async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas
   return { pila, tandas: listas };
 }
 
+/** ¿Hay ya algo con ese nombre? (la ventana de exportar lo dice antes de empezar). */
+ipcMain.handle('exportar:nombre', async (_e, carpeta, base, ext) => nombreLibre((x) => fs.existsSync(path.join(carpeta, x)), base, ext));
+
+/** Mientras se exporta, otro nombre (oculto, en la misma carpeta): si se cancela o falla, lo que hubiera sigue entero. */
+const parcialDe = (salida) => path.join(path.dirname(salida), `.${path.basename(salida, path.extname(salida))}.a-medias${path.extname(salida)}`);
+
 ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
   if (exportActual) throw new Error('Ya hay una exportación en marcha');
   fs.mkdirSync(op.carpeta, { recursive: true });
-  const salida = path.join(op.carpeta, `${op.fecha}_${op.pieza}.mp4`);
+  const base = `${op.fecha}_${op.pieza}`;
+  // Nunca pisa otro vídeo si no se ha pedido.
+  const enCarpeta = (ext) => path.join(op.carpeta, op.sustituir ? `${base}.${ext}` : nombreLibre((x) => fs.existsSync(path.join(op.carpeta, x)), base, ext));
+  const rango = op.tramo ? rangoDe(proyecto) : null;
+  const que = op.que || 'video';
+  if (que === 'srt') {
+    const texto = srt(proyecto, rango);
+    if (!texto) throw new Error('No hay subtítulos que guardar.');
+    const salida = enCarpeta('srt');
+    fs.writeFileSync(salida, texto);
+    return { salida, biblioteca: null };
+  }
+  if (que === 'audio' || que === 'foto') return exportarSuelto(que, proyecto, op, enCarpeta(que === 'audio' ? 'wav' : 'png'), rango);
+  const salida = enCarpeta('mp4');
+  const parcial = parcialDe(salida);
   // Con la Biblioteca de Drive (scripts/biblioteca.py de la bóveda) la limpia pasa por /tmp;
   // sin ella se queda junto al final.
   const scriptBiblioteca = path.join(BOVEDA, 'scripts/biblioteca.py');
   const conBiblioteca = fs.existsSync(scriptBiblioteca);
-  const salidaLimpia = op.limpia
-    ? path.join(conBiblioteca ? os.tmpdir() : op.carpeta, `${op.fecha}_${op.pieza}_limpio.mp4`)
-    : null;
+  const salidaLimpia = op.limpia ? path.join(conBiblioteca ? os.tmpdir() : op.carpeta, `${path.basename(salida, '.mp4')}_limpio.mp4`) : null;
   // El final sale por trozos (los ya hechos por detrás se reutilizan); la copia limpia, aparte.
   // Si los trozos fallan por algo raro, se exporta entero como antes.
   const parteFinal = salidaLimpia ? 0.85 : 1;
@@ -592,30 +615,34 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
   const tarea = {
     promesa: (async () => {
       actual = motorTrozos().exportar(proyecto, {
-        salida,
+        salida: parcial,
         rapido: !!op.rapido,
+        rango,
+        limpia: !!salidaLimpia,
         onProgreso: (pct, paso) => enviar('exportar:progreso', { pct: pct * parteFinal, ...(paso ? { paso } : {}) }),
       });
       try {
         const r = await actual.promesa;
         console.log(`[trozos] exportado con ${r.reutilizados} de ${r.total} trozos ya hechos`);
       } catch (e) {
-        if (cancelado || String(e.message).includes('cancelada')) throw e;
+        if (cancelado || e.sinSitio || rango || String(e.message).includes('cancelada')) throw e;
         console.error('[trozos] falló, exportación entera:', e.message.slice(0, 600));
         const capas = (dir) => prepararCapas(proyecto, dir, (x) => enviar('exportar:progreso', { pct: x * 0.25 * parteFinal, paso: 'Preparando los subtítulos' }));
-        actual = exportar(proyecto, { salida, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: (0.25 + pct * 0.75) * parteFinal, paso: 'Exportando' }) });
+        actual = exportar(proyecto, { salida: parcial, rapido: !!op.rapido, capas, onProgreso: (pct) => enviar('exportar:progreso', { pct: (0.25 + pct * 0.75) * parteFinal, paso: 'Exportando' }) });
         await actual.promesa;
       }
+      if (cancelado) throw new Error('Exportación cancelada');
+      fs.renameSync(parcial, salida);
       // La copia limpia: en los largos, por trozos (los que no llevan textos ya están hechos); si no, en una pasada.
       let limpiaHecha = false;
-      if (salidaLimpia && !cancelado && op.rapido) {
-        actual = motorTrozos().exportarLimpia(proyecto, { salida: salidaLimpia, rapido: true, onProgreso: (pct) => enviar('exportar:progreso', { pct: parteFinal + pct * (1 - parteFinal), paso: 'Copia limpia' }) });
+      if (salidaLimpia && !cancelado && (op.rapido || rango)) {
+        actual = motorTrozos().exportarLimpia(proyecto, { salida: salidaLimpia, rapido: !!op.rapido, rango, onProgreso: (pct) => enviar('exportar:progreso', { pct: parteFinal + pct * (1 - parteFinal), paso: 'Copia limpia' }) });
         try {
           const r = await actual.promesa;
           console.log(`[trozos] copia limpia con ${r.reutilizados} de ${r.total} trozos del final`);
           limpiaHecha = true;
         } catch (e) {
-          if (cancelado || String(e.message).includes('cancelada')) throw e;
+          if (cancelado || rango || String(e.message).includes('cancelada')) throw e;
           console.error('[trozos] copia limpia en una pasada:', e.message.slice(0, 600));
         }
       }
@@ -650,8 +677,40 @@ ipcMain.handle('exportar:empezar', async (_e, proyecto, op) => {
     return { salida, biblioteca };
   } finally {
     exportActual = null;
+    fs.rmSync(parcial, { force: true });
   }
 });
+
+/** Solo el sonido (WAV de 24 bits) o el fotograma `op.t` (PNG). */
+async function exportarSuelto(que, proyecto, op, salida, rango) {
+  const parcial = parcialDe(salida);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-suelto-'));
+  let hijo = null;
+  let cancelado = false;
+  exportActual = { cancelar: () => ((cancelado = true), hijo?.kill ? hijo.kill('SIGTERM') : hijo?.cancelar?.()) };
+  try {
+    if (que === 'audio') {
+      await exportarAudio(proyecto, { salida: parcial, dirTmp: dir, rango, wav: true, onProgreso: (pct) => enviar('exportar:progreso', { pct, paso: 'Mezclando el sonido' }), alHijo: (h) => (hijo = h) });
+    } else {
+      const fps = proyecto.fps;
+      const f = Math.max(0, Math.min(Math.round(duracionProyecto(proyecto) * fps) - 1, Math.floor(op.t * fps + 1e-4)));
+      const v = { fa: f, fb: f + 1, a: f / fps, b: (f + 1) / fps };
+      const pv = proyectoVentana(proyecto, v);
+      enviar('exportar:progreso', { pct: 0.1, paso: 'Pintando el fotograma' });
+      const extras = await prepararCapas(pv, dir, null, v);
+      if (cancelado) throw new Error('Exportación cancelada');
+      hijo = exportarTrozo(pv, { ventana: v, salida: parcial, foto: true, extras, dirTmp: dir });
+      await hijo.promesa;
+    }
+    if (cancelado) throw new Error('Exportación cancelada');
+    fs.renameSync(parcial, salida);
+    return { salida, biblioteca: null };
+  } finally {
+    exportActual = null;
+    fs.rmSync(parcial, { force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 ipcMain.handle('exportar:cancelar', async () => {
   if (exportActual) exportActual.cancelar();
   return true;
@@ -1260,11 +1319,11 @@ async function exportarSinVentana(rutaTrabajo) {
   const fps = proyecto.fps;
   const a = tr.desde ?? 0;
   const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);
-  const { ventanas, proyectoVentana } = await import('./trozos.mjs');
+  const { ventanas } = await import('./trozos.mjs');
   const vs = ventanas(proyecto).filter((v) => v.b > a + 1e-6 && v.a < b - 1e-6).map((v) => (tr.exacto && v.b > b + 1e-6 ? { ...v, fb: Math.round(b * fps), b } : v));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-sin-ventana-'));
   const t0 = Date.now();
-  const { exportarTrozo, exportarAudio, unirTrozos } = await import('./exportar.mjs');
+  const { unirTrozos } = await import('./exportar.mjs');
   try {
     // `comoApp`: el motor de trozos de la app tal cual (varios a la vez, audio y unión), con su caché aparte;
     // con `salidaLimpia`, también la copia limpia.

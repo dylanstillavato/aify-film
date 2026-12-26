@@ -24,7 +24,7 @@ import { medioCompatible } from '../../shared/reemplazar.mjs';
 import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
 import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
-import { CortesPista, MarcadoresRegla } from './Montaje';
+import { CortesPista, MarcadoresRegla, RangoRegla } from './Montaje';
 import { porPista, tramoVisible, trozoDeClip, ventanaDe, type VentanaLinea } from '../../shared/ventana-linea.mjs';
 
 const CAB = 156;
@@ -595,6 +595,7 @@ export function Linea() {
             <div className="cab esquina" />
             <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla}>
               <LineaTrozos zoom={zoom} />
+              <RangoRegla zoom={zoom} />
               <MarcadoresRegla zoom={zoom} />
             </Regla>
           </div>

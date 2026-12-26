@@ -1382,8 +1382,9 @@ export function construirGrafo(proyecto, op = {}) {
           .join('+');
         const zonas = extras.flash.clips.map(({ start: s, dur: d }) => `between(t,${n(s)},${n(s + d)})`).join('+');
         const [a, b, et] = [`fa${k++}`, `fb${k++}`, `fl${k++}`];
-        filtros.push(`[${vfinal}]format=gbrp[${a}]`);
-        filtros.push(`[${masc}]format=gbrp[${b}]`);
+        // Las dos con el mismo reloj: si no, blend lee mal la hora (T) y el fogonazo no salía en el vídeo.
+        filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
+        filtros.push(`[${masc}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
         filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}'[${et}]`);
         vfinal = et;
       }
@@ -1888,7 +1889,7 @@ export function exportar(proyecto, { salida, salidaLimpia, onProgreso, rapido = 
  * después de reducir). Si algo falla o no salen todos los fotogramas, se repite por el camino de
  * siempre sin que haya que hacer nada. AIFY_FILM_DESPACIO=1 va directo al de siempre.
  */
-export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpia = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
+export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpia = false, foto = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
   const script = path.join(dirTmp, `grafo-${ventana.fa}.txt`);
   const total = ventana.b - ventana.a;
   const N = ventana.fb - ventana.fa;
@@ -1902,8 +1903,14 @@ export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpi
     // (para probar la vuelta atrás: AIFY_FILM_ROMPER=1 estropea solo el camino rápido)
     if (prisa && process.env.AIFY_FILM_ROMPER === '1') args.push('-hwaccel_de_mentira', '1');
     for (const e of entradas) args.push(...e);
-    args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido));
-    args.push('-frames:v', String(N), '-video_track_timescale', String(proyecto.fps * 1000), salida);
+    if (foto) {
+      // Un fotograma en PNG, sin pasar por el códec: para miniaturas y capturas.
+      fs.writeFileSync(script, `${g.grafo};\n[vout]scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=accurate_rnd+full_chroma_int,format=rgb24[vfoto]`);
+      args.push(...argsGrafo(script), '-map', '[vfoto]', '-an', '-frames:v', '1', '-update', '1', salida);
+    } else {
+      args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido));
+      args.push('-frames:v', String(N), '-video_track_timescale', String(proyecto.fps * 1000), salida);
+    }
     const r = await pasada(args, total, onProgreso, (h) => {
       hijo = h;
       if (cancelado) h.kill('SIGTERM');
@@ -1939,14 +1946,16 @@ export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpi
 }
 
 /** Mezcla de audio del montaje entero (AAC) en `salida`. */
-export function exportarAudio(proyecto, { salida, dirTmp, limpia = false, onProgreso, alHijo }) {
+export function exportarAudio(proyecto, { salida, dirTmp, limpia = false, rango = null, wav = false, onProgreso, alHijo }) {
   const g = construirGrafo(proyecto, { dirTmp, soloAudio: true, limpia });
   const script = path.join(dirTmp, 'grafo-audio.txt');
   fs.writeFileSync(script, g.grafo);
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
   for (const e of g.entradas) args.push(...e);
-  args.push(...argsGrafo(script), '-map', '[aout]', '-vn', ...CODIF_AUDIO, '-t', n(g.total), salida);
-  return pasada(args, g.total, onProgreso, alHijo || (() => {}));
+  // Un tramo: se mezcla entero (la sonoridad y la música que baja con la voz son las del vídeo) y se guarda solo eso.
+  const [desde, dura] = rango ? [rango.a, rango.b - rango.a] : [0, g.total];
+  args.push(...argsGrafo(script), '-map', '[aout]', '-vn', ...(wav ? ['-c:a', 'pcm_s24le', '-ar', '48000'] : CODIF_AUDIO), ...(desde ? ['-ss', n(desde)] : []), '-t', n(dura), salida);
+  return pasada(args, dura, onProgreso, alHijo || (() => {}));
 }
 
 /** Pega los trozos (sin recodificar) con el audio y deja el final listo para Instagram. */

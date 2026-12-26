@@ -44,6 +44,8 @@ test('keyframes de volumen', () => {
   assert.match(expresionClave(c, 'volumen', 1), /^if\(lt\(t,/);
 });
 
+import { spawnSync } from 'node:child_process';
+import ffmpeg from 'ffmpeg-static';
 import { matrizColor, filtrosColor, valoresFeColor, colorNeutro } from '../shared/modelo.mjs';
 test('color manual: neutro no hace nada y la matriz sale igual en vista previa y export', () => {
   assert.equal(matrizColor({ exposicion: 0, contraste: 1, saturacion: 1, temperatura: 0, tinte: 0 }), null);
@@ -52,7 +54,8 @@ test('color manual: neutro no hace nada y la matriz sale igual en vista previa y
   const bn = matrizColor({ saturacion: 0 });
   assert.ok(Math.abs(bn.m[0][1] - 0.7152) < 1e-9 && Math.abs(bn.m[2][1] - 0.7152) < 1e-9); // blanco y negro
   assert.equal(valoresFeColor({ contraste: 1.2 }).split(' ').length, 20);
-  assert.match(filtrosColor({ contraste: 1.2 }).join(','), /colorchannelmixer=.*lutrgb=/);
+  assert.match(filtrosColor({ contraste: 1.2 }).join(','), /^format=gbrap.*colorchannelmixer=.*:ra=-0\.10000:ga=-0\.10000:ba=-0\.10000$/);
+  assert.equal(filtrosColor({ exposicion: 0.5 }).length, 1);
 });
 
 import { aplicarVelocidad, factorConstante, finFuente, largoFuente, palabrasDelMontaje } from '../shared/modelo.mjs';
@@ -178,8 +181,14 @@ test('texto detrás de la persona también en clips con keyframes y velocidad co
   assert.match(rampa, new RegExp(`trim=start=${fuenteEn(normalizarVelocidad({ ...c, velocidad: { forma: 'rampa', lento: 0.3 } }), 1.5).toFixed(4)}`));
 });
 
-test('el desplazamiento del color va en la escala del formato (brutos de 10 bits)', () => {
-  const f = filtrosColor({ exposicion: 0.3, contraste: 0.93, saturacion: 0.93 }).join(',');
-  assert.match(f, /lutrgb=r='clip\(val\+0\.035000\*maxval,minval,maxval\)'/);
-  assert.doesNotMatch(f, /,0,255\)/);
+test('color a mano: el mismo resultado que feColorMatrix en ffmpeg, a 8 y a 10 bits y con los blancos quemados', () => {
+  const k = { exposicion: 0.5, contraste: 1.2, saturacion: 0.6, temperatura: 0.4, tinte: 0.2 };
+  const { m, o } = matrizColor(k);
+  const muestras = [[255, 255, 255], [250, 240, 200], [128, 128, 128], [200, 30, 60], [10, 20, 30], [0, 0, 0]];
+  const quiere = muestras.map((c) => m.map((f, i) => Math.min(255, Math.max(0, 255 * (f[0] * c[0] / 255 + f[1] * c[1] / 255 + f[2] * c[2] / 255 + o[i])))));
+  for (const fmt of ['gbrp', 'gbrp10le']) {
+    const r = spawnSync(ffmpeg, ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '6x1', '-i', '-', '-vf', [`format=${fmt}`, ...filtrosColor(k), 'format=rgb24'].join(','), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: Buffer.from(muestras.flat()) });
+    assert.equal(r.status, 0, String(r.stderr));
+    quiere.flat().forEach((v, i) => assert.ok(Math.abs(v - r.stdout[i]) <= 2, `${fmt} ${i}: ${v} y ${r.stdout[i]}`));
+  }
 });

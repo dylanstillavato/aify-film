@@ -1333,10 +1333,10 @@ export function filtrosColor(k) {
   const n = (v) => v.toFixed(5);
   const [r, g, b] = x.m;
   const mezcla = `colorchannelmixer=rr=${n(r[0])}:rg=${n(r[1])}:rb=${n(r[2])}:gr=${n(g[0])}:gg=${n(g[1])}:gb=${n(g[2])}:br=${n(b[0])}:bg=${n(b[1])}:bb=${n(b[2])}`;
-  // En la escala del formato (maxval = 255 en 8 bits, 1023 en 10): con los brutos de 10 bits,
-  // clip(…,0,255) dejaba todo lo que pasaba del 25 % en gris oscuro.
-  const o = (i) => `'clip(val+${x.o[i].toFixed(6)}*maxval,minval,maxval)'`;
-  return Math.abs(x.o[0]) > 1e-4 ? [mezcla, `lutrgb=r=${o(0)}:g=${o(1)}:b=${o(2)}`] : [mezcla];
+  if (Math.abs(x.o[0]) <= 1e-4) return [mezcla];
+  // El desplazamiento va en la misma cuenta que la mezcla (con el canal alfa, que vale 1), como feColorMatrix: en
+  // un filtro aparte, lo que pasaba de blanco se recortaba antes de restar y un blanco quemado salía gris.
+  return ['format=gbrap|gbrap10le|gbrap12le|gbrap16le', `${mezcla}:ra=${n(x.o[0])}:ga=${n(x.o[1])}:ba=${n(x.o[2])}`];
 }
 
 // ── Los textos siguen a su vídeo ────────────────────────
