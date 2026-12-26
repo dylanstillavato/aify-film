@@ -2,6 +2,8 @@
 // número o una cuenta («100/2», «+10»), y con varias cosas elegidas la cuenta se hace con el número de cada una.
 import { useEffect, useRef, useState } from 'react';
 import { cuenta, red } from '../../../shared/lamina.mjs';
+import type { PropNodo } from '../../tipos';
+import { RomboCampo } from './RomboCampo';
 
 export interface PropsNum {
   etq: React.ReactNode;
@@ -21,8 +23,10 @@ export interface PropsNum {
   /** Con el campo vacío: se quita el valor. */
   quitar?: () => void;
   apagado?: boolean;
+  /** Se puede animar: lleva su rombo. */
+  clave?: PropNodo[];
 }
-export function CampoNum({ etq, titulo, valor, poner, paso = 1, min = -1e5, max = 1e5, decimales = 2, sufijo = '', vacio, desde, quitar, apagado }: PropsNum) {
+export function CampoNum({ etq, titulo, valor, poner, paso = 1, min = -1e5, max = 1e5, decimales = 2, sufijo = '', vacio, desde, quitar, apagado, clave }: PropsNum) {
   const [texto, setTexto] = useState<string | null>(null);
   const ref = useRef<HTMLInputElement>(null);
   const dejado = useRef(false); // Esc: se sale sin aplicar lo escrito
@@ -93,6 +97,7 @@ export function CampoNum({ etq, titulo, valor, poner, paso = 1, min = -1e5, max 
           }
         }}
       />
+      {clave && <RomboCampo props={clave} />}
     </label>
   );
 }

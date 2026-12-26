@@ -1,0 +1,457 @@
+/* Línea de tiempo del editor de diseño, sus rombos en los campos y lo que se ve en el lienzo al animar. */
+.lt {
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--panel);
+  border-top: 1px solid var(--linea);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lt.foco {
+  border-top-color: var(--acento);
+}
+.lt-agrandar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -3px;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 5;
+}
+.lt-barra {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 6px;
+}
+.lt-barra button {
+  height: 22px;
+  padding: 0 7px;
+  justify-content: center;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.lt-abrir {
+  gap: 4px;
+  background: transparent;
+  border-color: transparent;
+}
+.lt-grabar {
+  gap: 6px;
+}
+.lt-grabar i,
+.lm-grabando i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4b4b;
+}
+.lt-grabar.activo {
+  background: #c4242f;
+  border-color: #ff6b6b;
+  color: #fff;
+}
+.lt-grabar.activo i {
+  background: #fff;
+}
+.lt-hora {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lt-hora span {
+  color: var(--tenue);
+}
+.lt-curvas {
+  display: flex;
+  gap: 1px;
+}
+.lt-curvas button {
+  width: 26px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+.lt-curvas button:hover:not(:disabled) {
+  background: var(--panel2);
+}
+.lt-cuerpo {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--linea);
+  background: #131417;
+  overflow: hidden;
+}
+.lt-regla,
+.lt-fila {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+.lt-regla {
+  flex: none;
+  height: 22px;
+  border-bottom: 1px solid var(--linea);
+  background: var(--panel);
+}
+.lt-regla .lt-cab {
+  color: var(--tenue);
+  font-size: 10.5px;
+}
+.lt-regla .lt-carril {
+  cursor: ew-resize;
+}
+.lt-regla svg {
+  display: block;
+}
+.lt-regla line {
+  stroke: #4a4e58;
+}
+.lt-regla text {
+  fill: var(--tenue);
+  font: 10px/1 var(--mono);
+}
+.lt-regla .clip {
+  fill: rgba(255, 255, 255, 0.05);
+}
+.lt-filas {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.lt-filas::-webkit-scrollbar {
+  width: 0;
+}
+.lt-elemento {
+  flex: none;
+}
+.lt-fila {
+  height: 24px;
+  border-bottom: 1px solid #1e2024;
+}
+.lt-fila.prop {
+  height: 22px;
+}
+.lt-fila.resto {
+  flex: 1;
+  height: auto;
+  min-height: 24px;
+  border-bottom: 0;
+}
+.lt-cab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 6px;
+  background: var(--panel);
+  border-right: 1px solid var(--linea);
+  overflow: hidden;
+}
+.lt-fila.prop .lt-cab {
+  background: #191a1e;
+  font-size: 11px;
+}
+.lt-fila.prop .lm-nombre {
+  color: var(--tenue);
+}
+.lt-fila.prop .lm-nombre:hover {
+  color: var(--texto);
+}
+.lt-elemento.elegido > .lt-fila:first-child .lt-cab {
+  background: color-mix(in srgb, var(--acento) 26%, var(--panel));
+}
+.lt-elemento.oculto {
+  opacity: 0.45;
+}
+.lt-valor {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lt-valor i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.lt-boton-curva {
+  flex: none;
+  height: 16px;
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+  color: var(--tenue);
+}
+.lt-boton-curva:disabled {
+  opacity: 0.25;
+}
+.lt-boton-curva:hover:not(:disabled),
+.lt-boton-curva.activo {
+  color: #ffd84a;
+}
+.lt-carril {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+.lt-clip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.035);
+  pointer-events: none;
+}
+.lt .rombo-clave {
+  bottom: auto;
+  top: 6px;
+}
+.lt .prop .rombo-clave {
+  top: 5px;
+}
+.lt .rombo-clave.resumen:not(.elegida) {
+  background: #c9ad45;
+}
+.lt-paso {
+  position: absolute;
+  top: 4px;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(111, 182, 255, 0.24);
+  border: 1px solid rgba(111, 182, 255, 0.6);
+  color: #cfe4ff;
+  font-size: 10px;
+  cursor: grab;
+}
+.lt-paso.sale {
+  background: rgba(255, 157, 176, 0.2);
+  border-color: rgba(255, 157, 176, 0.55);
+  color: #ffdbe3;
+  justify-content: flex-end;
+}
+.lt-paso.heredada {
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+}
+.lt-paso b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 7px;
+  cursor: ew-resize;
+  background: rgba(111, 182, 255, 0.55);
+}
+.lt-paso.sale b {
+  right: auto;
+  left: 0;
+  background: rgba(255, 157, 176, 0.55);
+}
+.lt-cabezal {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--acento2);
+  pointer-events: none;
+  z-index: 4;
+}
+.lt-cabezal::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 0;
+  border: 5.500px solid transparent;
+  border-top: 9px solid var(--acento2);
+  border-bottom: 0;
+}
+.lt-cabezal.graba {
+  background: #ff4b4b;
+}
+.lt-cabezal.graba::before {
+  border-top-color: #ff4b4b;
+}
+.lt-fila.curvas .lt-cab {
+  position: relative;
+  background: #17181b;
+}
+.lt-fila.curvas .tope,
+.lt-fila.curvas .suelo {
+  position: absolute;
+  right: 6px;
+  color: var(--tenue);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.lt-fila.curvas .tope {
+  top: 7px;
+}
+.lt-fila.curvas .suelo {
+  bottom: 7px;
+}
+.lt-fila.curvas svg {
+  position: absolute;
+  inset: 0;
+}
+.lt-fila.curvas .guia {
+  stroke: #2a2c32;
+  stroke-dasharray: 3 3;
+}
+
+/* ── El rombo de cada campo ── */
+.lm-rombo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-right: 6px;
+}
+.lm-num .lm-rombo {
+  cursor: default;
+  padding-left: 0;
+}
+.lm-rombo .rombo-boton {
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  border-width: 1.200px;
+  border-radius: 1px;
+  opacity: 0.55;
+}
+.lm-rombo.animado .rombo-boton,
+.lm-rombo .rombo-boton:hover {
+  opacity: 1;
+}
+.lm-rombo .ir {
+  width: 9px;
+  height: 18px;
+  padding: 0;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--tenue);
+  font-size: 13px;
+  line-height: 1;
+}
+.lm-rombo .ir:hover:not(:disabled) {
+  color: var(--texto);
+}
+.lm-rombo .ir:disabled {
+  opacity: 0.25;
+}
+.lm-fila > .lm-rombo {
+  padding: 0;
+}
+.lm-fila > .lm-rombo .ir {
+  width: 7px;
+}
+/* (que el color quepa entero con las flechas al lado) */
+.lm-fila:has(> .lm-rombo) > .lm-color {
+  gap: 4px;
+  padding: 0 3px 0 4px;
+}
+.lm-fila:has(> .lm-rombo) > .lm-num {
+  flex-basis: 46px;
+}
+.lm-fila:has(> .lm-rombo) > .lm-num > span {
+  display: none;
+}
+.lm-num:has(.lm-rombo) input {
+  padding-right: 2px;
+}
+
+/* ── En el lienzo ── */
+.lm-lienzo.graba {
+  box-shadow: inset 0 0 0 3px #ff4b4b;
+}
+.lm-lienzo.graba::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px #ff4b4b;
+  pointer-events: none;
+}
+.lm-grabando {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 6px;
+  background: #c4242f;
+  color: #fff;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.lm-grabando i {
+  background: #fff;
+}
+.lm-trayectoria polyline {
+  fill: none;
+  stroke: #ffd84a;
+  stroke-width: 1.200;
+}
+.lm-trayectoria polyline.fuera {
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 3;
+}
+.lm-trayectoria .fotograma {
+  fill: #ffd84a;
+}
+.lm-trayectoria rect {
+  fill: #17181b;
+  stroke: #ffd84a;
+  stroke-width: 1.500;
+  cursor: move;
+}
+.lm-trayectoria rect.aqui {
+  fill: #ffd84a;
+  stroke: #17181b;
+}
+.lm-ancla {
+  pointer-events: none;
+}
+.lm-ancla circle,
+.lm-ancla path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.200;
+}
+.lm-ancla .fuera {
+  stroke: rgba(0, 0, 0, 0.6);
+  stroke-width: 3;
+}
+.lm-ancla .zona {
+  stroke: none;
+}
+.lm-ancla.activa {
+  cursor: move;
+}
+.lm-ancla.activa .zona {
+  fill: rgba(255, 216, 74, 0.2);
+}
+.lm-ancla.activa circle:not(.fuera):not(.zona),
+.lm-ancla.activa path:not(.fuera) {
+  stroke: #ffd84a;
+}

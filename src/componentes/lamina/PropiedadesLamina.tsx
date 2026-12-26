@@ -3,8 +3,10 @@
 import { useState, useSyncExternalStore } from 'react';
 import * as L from '../../../shared/lamina.mjs';
 import { useEstado } from '../../estado';
-import { abierta, alinearSel, autoSel, cambiarDoc, cambiarSel, distribuirSel, ed, editarPuntos, fondo, guardarElemento, medir, ponerDuracion, ponerSel } from '../../lamina';
-import type { AutoLayout, EfectoNodo, Lamina, Nodo, PasoNodo } from '../../tipos';
+import { ponerValor } from '../../clavesLamina';
+import { iniL, relojL, tiempo } from '../../lineaLamina';
+import { abierta, alinearSel, autoSel, cambiarDoc, cambiarSel, comoSeVe, distribuirSel, ed, editarPuntos, fondo, guardarElemento, medir, ponerDuracion, ponerSel } from '../../lamina';
+import type { AutoLayout, EfectoNodo, Lamina, Nodo, PasoNodo, PropNodo } from '../../tipos';
 import { RECOMENDADAS, useFuentesMac } from '../EditorBloque';
 import { CampoColor, Pct, Pinturas } from './PinturasLamina';
 import { CampoNum } from './CampoNum';
@@ -33,7 +35,10 @@ const Segmento = <T extends string>({ valor, opciones, poner }: { valor: T | und
 export function PropiedadesLamina() {
   const l = useSyncExternalStore(ed.suscribir, () => ed.get().l);
   const sel = useSyncExternalStore(ed.suscribir, () => ed.get().sel);
-  const nodos = sel.map((id) => L.buscar(l, id) as Nodo).filter(Boolean);
+  // En el cabezal: con keyframes, los campos enseñan lo que se ve en ese instante (en marcha, lo del diseño).
+  useSyncExternalStore(relojL.suscribir, () => (ed.get().reproduce || !sel.some((id) => L.buscar(l, id)?.claves) ? 0 : relojL.get()));
+  useSyncExternalStore(tiempo.suscribir, () => tiempo.get().abierta);
+  const nodos = (sel.map((id) => L.buscar(l, id) as Nodo).filter(Boolean) as Nodo[]).map(comoSeVe);
   if (!nodos.length) return <SinNada l={l} />;
   return <DeNodos key={sel.join()} l={l} nodos={nodos} />;
 }
@@ -47,6 +52,9 @@ function DeNodos({ l, nodos }: { l: Lamina; nodos: Nodo[] }) {
   const enAuto = !!P?.auto && mismoPadre;
   const colocado = enAuto && nodos.every((n) => !n.suelto);
   const textos = nodos.every((n) => n.tipo === 'texto');
+  // Lo que coloca un auto layout no se mueve a mano, pero sí con keyframes.
+  const graba = useSyncExternalStore(tiempo.suscribir, () => tiempo.get().graba);
+  const animaSitio = graba || nodos.every((n) => n.claves?.mx || n.claves?.my);
   const todos = (fn: (n: Nodo) => boolean) => nodos.every(fn);
   const titulo = uno ? L.NOMBRE_NODO[uno.tipo as keyof typeof L.NOMBRE_NODO] : `${nodos.length} elegidos`;
   return (
@@ -83,11 +91,11 @@ function DeNodos({ l, nodos }: { l: Lamina; nodos: Nodo[] }) {
 
       <section className="lm-seccion">
         <div className="lm-dos">
-          <CampoNum etq="X" titulo="Sitio en horizontal" apagado={colocado} valor={comun(nodos, (n) => L.cajaEnPadre(n)!.x)} poner={(fn) => cambiarSel((n) => L.ponerSitio(n, { x: fn(L.cajaEnPadre(n)!.x) } as any) as Nodo, 'x')} />
-          <CampoNum etq="Y" titulo="Sitio en vertical" apagado={colocado} valor={comun(nodos, (n) => L.cajaEnPadre(n)!.y)} poner={(fn) => cambiarSel((n) => L.ponerSitio(n, { y: fn(L.cajaEnPadre(n)!.y) } as any) as Nodo, 'y')} />
-          <CampoNum etq={todos((n) => n.tipo === 'linea') ? 'L' : 'An'} titulo="Ancho" min={0} valor={comun(nodos, (n) => n.ancho)} poner={(fn) => cambiarSel((n) => tamano(n, fn(n.ancho), n.alto), 'w')} />
-          <CampoNum etq="Al" titulo="Alto" min={0} apagado={todos((n) => n.tipo === 'linea')} valor={comun(nodos, (n) => n.alto)} poner={(fn) => cambiarSel((n) => tamano(n, n.ancho, fn(n.alto)), 'h')} />
-          <CampoNum etq={<Ic n="giro" t={13} />} titulo="Giro" decimales={1} sufijo="°" valor={comun(nodos, (n) => n.giro ?? 0)} poner={(fn) => cambiarSel((n) => { const g = fn(n.giro ?? 0); return L.poner(n, { giro: ((((g + 180) % 360) + 360) % 360) - 180 || undefined }) as Nodo; }, 'giro')} />
+          <CampoNum etq="X" titulo="Sitio en horizontal" clave={['mx']} apagado={colocado && !animaSitio} valor={comun(nodos, (n) => L.cajaEnPadre(n)!.x)} poner={(fn) => cambiarSel((n) => L.ponerSitio(n, { x: fn(L.cajaEnPadre(n)!.x) } as any) as Nodo, 'x')} />
+          <CampoNum etq="Y" titulo="Sitio en vertical" clave={['my']} apagado={colocado && !animaSitio} valor={comun(nodos, (n) => L.cajaEnPadre(n)!.y)} poner={(fn) => cambiarSel((n) => L.ponerSitio(n, { y: fn(L.cajaEnPadre(n)!.y) } as any) as Nodo, 'y')} />
+          <CampoNum etq={todos((n) => n.tipo === 'linea') ? 'L' : 'An'} titulo="Ancho" clave={['ancho']} min={0} valor={comun(nodos, (n) => n.ancho)} poner={(fn) => cambiarSel((n) => tamano(n, fn(n.ancho), n.alto), 'w')} />
+          <CampoNum etq="Al" titulo="Alto" clave={['alto']} min={0} apagado={todos((n) => n.tipo === 'linea')} valor={comun(nodos, (n) => n.alto)} poner={(fn) => cambiarSel((n) => tamano(n, n.ancho, fn(n.alto)), 'h')} />
+          <CampoNum etq={<Ic n="giro" t={13} />} titulo="Giro" clave={['giro']} decimales={1} sufijo="°" valor={comun(nodos, (n) => n.giro ?? 0)} poner={(fn) => cambiarSel((n) => { const g = fn(n.giro ?? 0); if (graba || n.claves?.giro) return L.poner(n, { giro: g || undefined }) as Nodo; return L.poner(n, { giro: ((((g + 180) % 360) + 360) % 360) - 180 || undefined }) as Nodo; }, 'giro')} />
           <span className="lm-iconos">
             <button className={nodos.every((n) => n.fijaRazon) ? 'puesto' : ''} title="Mantener la proporción entre ancho y alto" onClick={() => ponerSel({ fijaRazon: nodos.every((n) => n.fijaRazon) ? undefined : true })}>
               <Ic n="candadoProp" />
@@ -142,6 +150,7 @@ function DeNodos({ l, nodos }: { l: Lamina; nodos: Nodo[] }) {
       )}
       <Efectos nodos={nodos} />
       <Animacion nodos={nodos} />
+      <EnElTiempo nodos={nodos} />
       {uno && (uno.tipo === 'marco' || uno.tipo === 'grupo') && <Escalonado n={uno} />}
       <section className="lm-seccion">
         <button className="lm-boton ancho" title="Una copia para volver a ponerla en cualquier diseño (pestaña Elementos)" onClick={() => void guardarElemento()}>
@@ -266,7 +275,7 @@ function Figura({ nodos }: { nodos: Nodo[] }) {
     <section className="lm-seccion">
       {conRadio && (
         <div className="lm-dos">
-          <CampoNum etq={<Ic n="radio" t={13} />} titulo="Radio de las esquinas" min={0} valor={Number.isNaN(radio as number) ? undefined : radio} poner={(fn) => cambiarSel((n) => L.poner(n, { radio: fn(Array.isArray(n.radio) ? n.radio[0] : n.radio ?? 0) || undefined }) as Nodo, 'radio')} />
+          <CampoNum etq={<Ic n="radio" t={13} />} titulo="Radio de las esquinas" clave={['radio']} min={0} valor={Number.isNaN(radio as number) ? undefined : radio} poner={(fn) => cambiarSel((n) => L.poner(n, { radio: fn(Array.isArray(n.radio) ? n.radio[0] : n.radio ?? 0) || undefined }) as Nodo, 'radio')} />
           {cajas ? (
             <button className={`lm-boton${cuatro ? ' activo' : ''}`} title="Cada esquina con el suyo" onClick={() => setCuatro(!cuatro)}>
               Cada esquina
@@ -325,7 +334,7 @@ function Apariencia({ nodos }: { nodos: Nodo[] }) {
   return (
     <section className="lm-seccion">
       <div className="lm-dos">
-        <CampoNum etq={<Ic n="opacidad" t={13} />} titulo="Opacidad (teclas 1 a 9, 0 = 100 %)" min={0} max={100} decimales={0} sufijo="%" valor={comun(nodos, (n) => (n.opacidad ?? 1) * 100)} poner={(fn) => cambiarSel((n) => { const v = L.red(fn((n.opacidad ?? 1) * 100) / 100, 4); return L.poner(n, { opacidad: v >= 1 ? undefined : v }) as Nodo; }, 'opacidad')} />
+        <CampoNum etq={<Ic n="opacidad" t={13} />} titulo="Opacidad (teclas 1 a 9, 0 = 100 %)" clave={['opacidad']} min={0} max={100} decimales={0} sufijo="%" valor={comun(nodos, (n) => (n.opacidad ?? 1) * 100)} poner={(fn) => cambiarSel((n) => { const v = L.red(fn((n.opacidad ?? 1) * 100) / 100, 4); return L.poner(n, { opacidad: v >= 1 ? undefined : v }) as Nodo; }, 'opacidad')} />
         <select title="Cómo se mezcla con lo que tiene debajo dentro del diseño (con el vídeo no se mezcla)" value={f ?? ''} onChange={(ev) => ponerSel({ fusion: ev.target.value === 'normal' ? undefined : ev.target.value })}>
           {f === undefined && <option value="">Varios</option>}
           {L.FUSIONES_NODO.map(([id, n]) => (
@@ -346,7 +355,7 @@ function Trazo({ nodos }: { nodos: Nodo[] }) {
   return (
     <>
       <div className="lm-dos">
-        <CampoNum etq="Gros." titulo="Grosor" min={0} valor={comun(nodos, (n) => n.grosor ?? 1)} poner={(fn) => cambiarSel((n) => ({ ...n, grosor: fn(n.grosor ?? 1) }), 'grosor')} />
+        <CampoNum etq="Gros." titulo="Grosor" clave={['grosor']} min={0} valor={comun(nodos, (n) => n.grosor ?? 1)} poner={(fn) => cambiarSel((n) => ({ ...n, grosor: fn(n.grosor ?? 1) }), 'grosor')} />
         <select title={abiertos ? 'Una línea abierta lleva el borde en el centro' : 'Por dónde va el borde'} disabled={abiertos} value={comun(nodos, (n) => L.ladoBorde(n)) ?? ''} onChange={(ev) => ponerSel({ lado: ev.target.value as Nodo['lado'] })}>
           {!textos && <option value="dentro">Dentro</option>}
           <option value="centro">Centro</option>
@@ -572,6 +581,44 @@ function Animacion({ nodos }: { nodos: Nodo[] }) {
       </header>
       <Paso nombre="Entrada" lado="entra" e={de('entra')} dibuja={dibuja} poner={poner('entra')} />
       <Paso nombre="Salida" lado="sale" e={de('sale')} dibuja={dibuja} poner={poner('sale')} />
+    </section>
+  );
+}
+/** Lo que solo existe como keyframe: crecer, el punto de anclaje y cuánto del trazado se ve. */
+function EnElTiempo({ nodos }: { nodos: Nodo[] }) {
+  const ancla = useSyncExternalStore(tiempo.suscribir, () => tiempo.get().ancla);
+  const T = iniL() + useSyncExternalStore(relojL.suscribir, () => (ed.get().reproduce ? 0 : relojL.get()));
+  const pct = (prop: PropNodo, etq: string, titulo: string, max: number) => (
+    <CampoNum etq={etq} titulo={titulo} clave={[prop]} min={0} max={max} decimales={1} sufijo="%" valor={comun(nodos, (n) => (L.valorNodo(n, prop, T) as number) * 100)} poner={(fn) => ponerValor(prop, (v) => L.red(fn(v * 100) / 100, 5))} />
+  );
+  const parte = (i: 0 | 1) => (fn: (v: number) => number) =>
+    cambiarSel((n) => {
+      const a = [...(n.ancla ?? [0.5, 0.5])] as [number, number];
+      a[i] = L.red(fn(a[i] * 100) / 100, 4);
+      return L.poner(n, { ancla: a[0] === 0.5 && a[1] === 0.5 ? undefined : a }) as Nodo;
+    }, `ancla${i}`);
+  return (
+    <section className="lm-seccion">
+      <header>
+        <h5>Keyframes</h5>
+        <button className={`lm-boton${ancla ? ' activo' : ''}`} title="Mover con el ratón el punto alrededor del que gira y crece (Y)" onClick={() => tiempo.set((t) => ({ ...t, ancla: !t.ancla }))}>
+          Mover ancla
+        </button>
+      </header>
+      <div className="lm-dos">
+        {pct('escala', 'Escala', 'Escala: crece alrededor de su punto de anclaje sin cambiar el diseño', 10000)}
+        <span />
+        {pct('escalaX', 'Esc. X', 'Escala solo a lo ancho', 10000)}
+        {pct('escalaY', 'Esc. Y', 'Escala solo a lo alto', 10000)}
+        <CampoNum etq="Ancla X" titulo="Punto de anclaje, de izquierda (0) a derecha (100)" min={-1000} max={1000} decimales={1} valor={comun(nodos, (n) => (n.ancla?.[0] ?? 0.5) * 100)} poner={parte(0)} />
+        <CampoNum etq="Ancla Y" titulo="Punto de anclaje, de arriba (0) a abajo (100)" min={-1000} max={1000} decimales={1} valor={comun(nodos, (n) => (n.ancla?.[1] ?? 0.5) * 100)} poner={parte(1)} />
+        {nodos.every((n) => L.puedeAnimar(n, 'u0')) && (
+          <>
+            {pct('u0', 'Desde', 'Trazado: dónde empieza a verse el borde (0 = el principio)', 100)}
+            {pct('u1', 'Hasta', 'Trazado: hasta dónde se ve el borde (100 = entero). De 0 a 100, se dibuja solo', 100)}
+          </>
+        )}
+      </div>
     </section>
   );
 }

@@ -3,11 +3,14 @@
 // de shared/lamina.mjs; aquí solo se traduce el ratón.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import * as L from '../../../shared/lamina.mjs';
+import * as Pose from '../../../shared/pose-lamina.mjs';
 import { ZONA_SEGURA_REEL } from '../../../shared/modelo.mjs';
 import { almacen, crearAlmacen } from '../../estado';
-import { abierta, alEscribir, cambiarDoc, duplicados, ed, editarPuntos, elegir, encajar, encima, enVivo, escribir, finEscribir, finGesto, fondo, medir, moverPuntos, paso, ponerImagenes, traerImagenes, vista, ZOOM, type HerramientaL } from '../../lamina';
+import { abierta, aClaves, alCambiarHueco, alEscribir, cambiarDoc, duplicados, ed, editarPuntos, elegir, encajar, encima, enVivo, escribir, finEscribir, finGesto, fondo, llevarA, medir, moverA, moverPuntos, paso, ponerImagenes, ponerPuntos, traerImagenes, vista, ZOOM, type HerramientaL, type TrazosPx } from '../../lamina';
+import { ahoraL, duracionL, fpsL, iniL, instanteL, posada, relojL, tiempo } from '../../lineaLamina';
 import type { Lamina as Documento, Nodo, PuntoPluma } from '../../tipos';
 import { Lamina } from './Lamina';
+import { Trayectoria } from './Trayectoria';
 
 type XY = [number, number];
 type Caja = { x: number; y: number; w: number; h: number };
@@ -45,7 +48,7 @@ function acabarPluma(cerrado: boolean) {
   if (!p || p.puntos.length < 2) return;
   const n = L.conPuntos(L.crearNodo('trazado', { ancho: 0, alto: 0 }), [{ cerrado, puntos: p.puntos }]) as Nodo;
   const q = p.puntos[0];
-  cambiarDoc((l) => L.llevar(L.insertar(l, [n]), [n.id], L.marcoEn(l, q.x, q.y)) as Documento, { sel: [n.id] });
+  cambiarDoc((l) => llevarA(L.insertar(l, [n]) as Documento, [n.id], L.marcoEn(posada(l), q.x, q.y) as string | null, Infinity, true), { sel: [n.id] });
 }
 
 export function LienzoLamina() {
@@ -57,9 +60,20 @@ export function LienzoLamina() {
   const tk = useSyncExternalStore(teclas.suscribir, teclas.get);
   const g = useSyncExternalStore(gesto.suscribir, gesto.get);
   const { l } = e;
+  // El instante que se enseña (null: el diseño tal cual). En marcha, solo se repinta Reproduce.
+  useSyncExternalStore(tiempo.suscribir, () => tiempo.get().abierta);
+  const graba = useSyncExternalStore(tiempo.suscribir, () => tiempo.get().graba);
+  const enTiempo = instanteL(l) !== null;
+  const t = useSyncExternalStore(relojL.suscribir, () => (e.reproduce || !enTiempo ? null : relojL.get()));
+  const lp = e.reproduce ? l : posada(l);
 
   // Al abrir, el lienzo entero a la vista.
-  useLayoutEffect(() => encajar('todo'), []);
+  useLayoutEffect(() => {
+    encajar('todo');
+    const ro = new ResizeObserver(alCambiarHueco);
+    ro.observe(caja.current!);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     const el = caja.current!;
     const rueda = (ev: WheelEvent) => {
@@ -151,12 +165,12 @@ export function LienzoLamina() {
     return x?.n.id ?? null;
   };
   const arrastrar = (ev: React.PointerEvent, alSoltarQuieto?: () => void) => {
-    let base: { l: Documento; ids: string[]; caja: Caja; padre: string | null; copia: boolean } | null = null;
+    let base: { l: Documento; lp: Documento; ids: string[]; caja: Caja; padre: string | null; copia: boolean; claves: boolean } | null = null;
     const l0 = ed.get().l;
     const sel0 = L.raices(l0, ed.get().sel) as string[];
     const preparar = (copia: boolean) => {
       const [d, ids] = copia ? duplicados(l0, sel0) : [l0, sel0];
-      base = { l: d, ids, caja: L.cajaDe(l0, sel0)!, padre: L.indice(l0).get(sel0[0])!.padre, copia };
+      base = { l: d, lp: posada(d), ids, caja: L.cajaDe(posada(l0), sel0)!, padre: L.indice(l0).get(sel0[0])!.padre, copia, claves: aClaves(d, ids) };
     };
     seguir(
       ev,
@@ -171,7 +185,7 @@ export function LienzoLamina() {
         let guias: Guia[] = [];
         const puesta = { ...b.caja, x: b.caja.x + dx, y: b.caja.y + dy };
         if (!m.metaKey) {
-          const i = L.imanes(b.l, b.ids, puesta, 6 / vista.get().z);
+          const i = L.imanes(b.lp, b.ids, puesta, 6 / vista.get().z);
           const enX = i.guias.some((q: Guia) => q.eje === 'x');
           const enY = i.guias.some((q: Guia) => q.eje === 'y');
           // Sin imán, a píxeles enteros.
@@ -181,16 +195,18 @@ export function LienzoLamina() {
           if (recto === 'x') dy = 0;
           if (recto === 'y') dx = 0;
         }
-        let q = L.mover(b.l, b.ids, dx, dy) as Documento;
-        // Se suelta en el marco que haya debajo; con auto layout, en su sitio entre los hermanos.
-        const destino = L.marcoEn(q, P[0], P[1], b.ids) as string | null;
+        let q = moverA(b.l, b.ids, dx, dy);
+        // Se suelta en el marco que haya debajo; con auto layout, en su sitio entre los hermanos. Lo que se mueve con
+        // keyframes sigue siendo de quien es: pasar por encima de un marco no lo mete dentro.
+        const destino = b.claves ? marcoPadre(b.l, b.padre) : (L.marcoEn(posada(q), P[0], P[1], b.ids) as string | null);
         const suyo = marcoPadre(b.l, b.padre);
         const marco = destino ? (L.buscar(q, destino) as Nodo) : null;
         const suelto = b.ids.every((id) => (L.buscar(b.l, id) as Nodo).suelto);
-        if (marco?.auto && !suelto) {
-          q = L.llevar(q, b.ids, destino, L.sitioEnAuto(q, destino, b.ids, P)) as Documento;
+        if (b.claves) void 0;
+        else if (marco?.auto && !suelto) {
+          q = llevarA(q, b.ids, destino, L.sitioEnAuto(posada(q), destino, b.ids, P) as number);
           guias = [];
-        } else if (destino !== suyo) q = L.llevar(q, b.ids, destino) as Documento;
+        } else if (destino !== suyo) q = llevarA(q, b.ids, destino);
         enVivo(q, b.ids);
         gesto.set((x) => ({ ...x, guias, moviendo: true }));
       },
@@ -205,28 +221,32 @@ export function LienzoLamina() {
   const estirar = (ev: React.PointerEvent, ax: number, ay: number) => {
     ev.stopPropagation();
     const l0 = ed.get().l;
+    const lp0 = posada(l0);
+    const en = ahoraL(l0);
     const ids = L.raices(l0, ed.get().sel) as string[];
-    const uno = ids.length === 1 ? L.indice(l0).get(ids[0])! : null;
-    const caja0 = uno ? null : L.cajaDe(l0, ids);
+    const uno = ids.length === 1 ? L.indice(lp0).get(ids[0])! : null;
+    const caja0 = uno ? null : L.cajaDe(lp0, ids);
     const recto = !uno || (!uno.M[1] && uno.M[0] > 0 && uno.M[3] > 0);
-    const c0 = caja0 ?? L.cajaMundo(l0, ids[0])!;
+    const c0 = caja0 ?? L.cajaMundo(lp0, ids[0])!;
+    // Al animar la escala, una letra, una foto o un grupo no se deforman (⇧, sí).
+    const entero = !!uno && (uno.n.fijaRazon || (en.graba && ['texto', 'imagen', 'grupo'].includes(uno.n.tipo)));
     let hecho = false;
     seguir(
       ev,
       (_P, m, [dx, dy]) => {
         if (!hecho) paso();
         hecho = true;
-        const op = { proporcion: m.shiftKey !== !!uno?.n.fijaRazon, centro: m.altKey, escalar: ed.get().herramienta === 'escalar' };
+        const op = { proporcion: m.shiftKey !== entero, centro: m.altKey, escalar: ed.get().herramienta === 'escalar' };
         let guias: Guia[] = [];
         if (recto && !m.metaKey && !op.proporcion && !op.escalar) {
           // El borde que se mueve, a los imanes o a píxeles enteros.
           const borde = { x: c0.x + (ax === 1 ? c0.w : 0) + dx, y: c0.y + (ay === 1 ? c0.h : 0) + dy, w: 0, h: 0 };
-          const i = L.imanes(l0, ids, borde, 6 / vista.get().z, { x: ax === 0.5 ? [] : [0], y: ay === 0.5 ? [] : [0] });
+          const i = L.imanes(lp0, ids, borde, 6 / vista.get().z, { x: ax === 0.5 ? [] : [0], y: ay === 0.5 ? [] : [0] });
           guias = i.guias as Guia[];
           dx += guias.some((q) => q.eje === 'x') ? i.dx : Math.round(borde.x) - borde.x;
           dy += guias.some((q) => q.eje === 'y') ? i.dy : Math.round(borde.y) - borde.y;
         }
-        enVivo(L.estirar(l0, ids, ax, ay, dx, dy, op) as Documento);
+        enVivo((lp0 === l0 && !en.graba ? L.estirar(l0, ids, ax, ay, dx, dy, op) : Pose.estirarEn(l0, lp0, ids, ax, ay, dx, dy, op, en)) as Documento);
         gesto.set((x) => ({ ...x, guias }));
       },
       (movido) => movido && finGesto(),
@@ -235,11 +255,14 @@ export function LienzoLamina() {
   const girar = (ev: React.PointerEvent) => {
     ev.stopPropagation();
     const l0 = ed.get().l;
+    const lp0 = posada(l0);
+    const en = ahoraL(l0);
     const ids = L.raices(l0, ed.get().sel) as string[];
-    const c = L.centroDe(l0, ids);
+    const c = Pose.centroGiro(lp0, ids);
     const [x0, y0] = doc(ev);
     const a0 = Math.atan2(y0 - c[1], x0 - c[0]);
-    const g0 = ids.length === 1 ? (L.buscar(l0, ids[0]) as Nodo).giro ?? 0 : 0;
+    const g0 = ids.length === 1 ? (Pose.vistaNodo(L.buscar(l0, ids[0]), en.T) as Nodo).giro ?? 0 : 0;
+    let dAntes = 0;
     let hecho = false;
     seguir(
       ev,
@@ -247,9 +270,12 @@ export function LienzoLamina() {
         if (!hecho) paso();
         hecho = true;
         let d = ((Math.atan2(P[1] - c[1], P[0] - c[0]) - a0) * 180) / Math.PI;
+        // Animando, dar más de una vuelta con el ratón son más de 360°.
+        d += Math.round((dAntes - d) / 360) * 360;
+        dAntes = d;
         d = m.shiftKey ? Math.round((g0 + d) / 15) * 15 - g0 : Math.round((g0 + d) * 10) / 10 - g0;
-        enVivo(L.girar(l0, ids, d, c) as Documento);
-        const x = (((g0 + d + 180) % 360) + 360) % 360 - 180;
+        enVivo((lp0 === l0 && !en.graba && !L.buscar(l0, ids[0])?.ancla ? L.girar(l0, ids, d, c) : Pose.girarEn(l0, lp0, ids, d, c, en)) as Documento);
+        const x = en.T !== null ? g0 + d : (((g0 + d + 180) % 360) + 360) % 360 - 180;
         gesto.set((q) => ({ ...q, etiqueta: `${num(x)}°` }));
       },
       (movido) => movido && finGesto(),
@@ -259,7 +285,7 @@ export function LienzoLamina() {
     ev.stopPropagation();
     const l0 = ed.get().l;
     const id = ed.get().sel[0];
-    const { n, M } = L.indice(l0).get(id)!;
+    const { n, M } = L.indice(posada(l0)).get(id)!;
     const Mi = L.inversa(M);
     let hecho = false;
     seguir(ev, (P, m) => {
@@ -270,7 +296,7 @@ export function LienzoLamina() {
       const r = Math.round(Math.max(0, Math.min(Math.min(a, b), Math.min(n.ancho, n.alto) / 2)));
       const antes = L.radiosQueCaben(n.radio ?? 0, n.ancho, n.alto) as number[];
       const nuevo = m.altKey ? antes.map((q, i) => (i === esquina ? r : q)) : r;
-      enVivo(L.cambiarProps(l0, [id], { radio: nuevo || undefined }) as Documento);
+      enVivo(Pose.cambiarEnVista(l0, [id], ahoraL(l0), (q: Nodo) => L.poner(q, { radio: nuevo || undefined })) as Documento);
       gesto.set((q) => ({ ...q, etiqueta: `Radio ${r}` }));
     }, (movido) => movido && finGesto());
   };
@@ -278,28 +304,32 @@ export function LienzoLamina() {
     ev.stopPropagation();
     const l0 = ed.get().l;
     const id = ed.get().sel[0];
-    const ex = L.extremos(l0, id)! as XY[];
+    const lp0 = posada(l0);
+    const en = ahoraL(l0);
+    const ex = L.extremos(lp0, id)! as XY[];
     let hecho = false;
     seguir(ev, (P, m) => {
       if (!hecho) paso();
       hecho = true;
       const otro = ex[1 - cual];
       const q = m.shiftKey ? aCuarenta(otro, P) : ([Math.round(P[0]), Math.round(P[1])] as XY);
-      enVivo(L.ponerExtremos(l0, id, ...((cual ? [otro, q] : [q, otro]) as [XY, XY])) as Documento);
+      const [a1, b1] = (cual ? [otro, q] : [q, otro]) as [XY, XY];
+      enVivo((lp0 === l0 && !en.graba ? L.ponerExtremos(l0, id, a1, b1) : Pose.ponerExtremosEn(l0, lp0, id, a1, b1, en)) as Documento);
     }, (movido) => movido && finGesto());
   };
 
   // ── Dibujar ────────────────────────────────────────────────────────
   const dibujar = (ev: React.PointerEvent, h: HerramientaL) => {
     const l0 = ed.get().l;
-    const padre = L.marcoEn(l0, ...doc(ev)) as string | null;
+    const lp0 = posada(l0);
+    const padre = L.marcoEn(lp0, ...doc(ev)) as string | null;
     const tipo = h === 'flecha' ? 'linea' : (h as Nodo['tipo']);
     let P0 = doc(ev);
-    const i0 = L.imanes(l0, [], { x: P0[0], y: P0[1], w: 0, h: 0 }, 5 / vista.get().z, { x: [0], y: [0] });
+    const i0 = L.imanes(lp0, [], { x: P0[0], y: P0[1], w: 0, h: 0 }, 5 / vista.get().z, { x: [0], y: [0] });
     P0 = [Math.round(P0[0] + i0.dx), Math.round(P0[1] + i0.dy)];
     const id = L.idNodo();
     const poner = (n: Nodo) => {
-      enVivo(L.llevar(L.insertar(l0, [n]), [n.id], padre) as Documento, [n.id]);
+      enVivo(llevarA(L.insertar(l0, [n]) as Documento, [n.id], padre, Infinity, true), [n.id]);
     };
     let hecho = false;
     seguir(
@@ -311,13 +341,13 @@ export function LienzoLamina() {
           const q = m.shiftKey ? aCuarenta(P0, P) : ([Math.round(P[0]), Math.round(P[1])] as XY);
           const n = L.crearNodo('linea', { id, ...(h === 'flecha' ? { puntaFin: 'flecha' } : {}) }) as Nodo;
           const d = L.ponerExtremos(L.insertar(l0, [n]), id, P0, q);
-          enVivo(L.llevar(d, [id], padre) as Documento, [id]);
+          enVivo(llevarA(d as Documento, [id], padre, Infinity, true), [id]);
           return;
         }
         let guias: Guia[] = [];
         let [x, y] = [Math.round(P[0]), Math.round(P[1])];
         if (!m.metaKey && !m.shiftKey) {
-          const i = L.imanes(l0, [], { x: P[0], y: P[1], w: 0, h: 0 }, 6 / vista.get().z, { x: [0], y: [0] });
+          const i = L.imanes(lp0, [], { x: P[0], y: P[1], w: 0, h: 0 }, 6 / vista.get().z, { x: [0], y: [0] });
           guias = i.guias as Guia[];
           if (guias.some((q) => q.eje === 'x')) x = P[0] + i.dx;
           if (guias.some((q) => q.eje === 'y')) y = P[1] + i.dy;
@@ -338,17 +368,17 @@ export function LienzoLamina() {
           paso();
           if (tipo === 'linea') {
             const d = L.ponerExtremos(L.insertar(l0, [L.crearNodo('linea', { id, ...(h === 'flecha' ? { puntaFin: 'flecha' } : {}) })]), id, P0, [P0[0] + 200, P0[1]]);
-            enVivo(L.llevar(d, [id], padre) as Documento, [id]);
+            enVivo(llevarA(d as Documento, [id], padre, Infinity, true), [id]);
           } else poner(L.crearNodo(tipo, { id, x: P0[0], y: tipo === 'texto' ? P0[1] - 38 : P0[1], ...(tipo === 'texto' ? {} : { ancho: 200, alto: 200 }) }) as Nodo);
         } else if (tipo === 'marco') {
           // Un marco dibujado alrededor de algo se lo queda dentro.
           const d = ed.get().l;
-          const k = L.cajaMundo(d, id)!;
+          const k = L.cajaMundo(posada(d), id)!;
           const suyos = (L.hermanos(l0, padre) as Nodo[]).filter((h) => {
-            const c = L.cajaMundo(l0, h.id)!;
+            const c = L.cajaMundo(lp0, h.id)!;
             return !h.bloqueado && c.x >= k.x - 0.01 && c.y >= k.y - 0.01 && c.x + c.w <= k.x + k.w + 0.01 && c.y + c.h <= k.y + k.h + 0.01;
           }).map((h) => h.id);
-          if (suyos.length && !(padre && (L.buscar(d, padre) as Nodo).auto)) enVivo(L.llevar(d, suyos, id) as Documento, [id]);
+          if (suyos.length && !(padre && (L.buscar(d, padre) as Nodo).auto)) enVivo(llevarA(d, suyos, id), [id]);
         } else if (tipo === 'texto') enVivo(L.cambiarProps(ed.get().l, [id], { modo: 'alto' }) as Documento, [id]);
         ed.set((x) => ({ ...x, herramienta: 'mover' }));
         if (tipo === 'texto') escribir(id);
@@ -402,7 +432,7 @@ export function LienzoLamina() {
     const { herramienta: h, puntos, sel } = ed.get();
     if (h === 'pluma') return pluma(ev);
     if (DIBUJAN.includes(h)) return dibujar(ev, h);
-    const d = ed.get().l;
+    const d = posada(ed.get().l);
     const P = doc(ev);
     const dos = esDoble(ev);
     if (puntos) {
@@ -413,13 +443,13 @@ export function LienzoLamina() {
         const c = L.tramoCerca(x.n, a0, b0);
         if (c && c.d < 8 / vista.get().z) {
           const trazos = L.puntosPx(x.n).map((t, k) => (k === c.t ? L.meterPunto(t, c.i, c.u) : t));
-          cambiarDoc((q) => L.cambiarNodos(q, [puntos.id], (n) => L.conPuntos(n, trazos)) as Documento);
+          cambiarDoc((q) => ponerPuntos(q, puntos.id, trazos as TrazosPx));
           ed.set((q) => ({ ...q, puntos: { id: puntos.id, sel: [`${c.t}.${c.i + 1}`] } }));
           return;
         }
       }
       return marquesina(ev, (r) => {
-        const x = L.indice(ed.get().l).get(puntos.id)!;
+        const x = L.indice(posada(ed.get().l)).get(puntos.id)!;
         const s = L.puntosPx(x.n).flatMap((t, k) => t.puntos.map((p, i) => ({ k: `${k}.${i}`, q: L.punto(x.M, p.x, p.y) }))).filter(({ q }) => q[0] >= r.x && q[0] <= r.x + r.w && q[1] >= r.y && q[1] <= r.y + r.h);
         ed.set((q) => ({ ...q, puntos: { id: puntos.id, sel: s.map((y) => y.k) } }));
       }, () => {
@@ -485,7 +515,7 @@ export function LienzoLamina() {
       const u = p.puntos[p.puntos.length - 1];
       gesto.set((q) => ({ ...q, pluma: { ...p, raton: cierra ? [p.puntos[0].x, p.puntos[0].y] : ev.shiftKey ? aCuarenta([u.x, u.y], P) : P, cierra } }));
     }
-    const id = (h !== 'mover' && h !== 'escalar') || puntos || escribe ? null : (L.elegible(ed.get().l, L.rutaEn(ed.get().l, ...P, tol()), sel, ev.metaKey) as string | null);
+    const id = (h !== 'mover' && h !== 'escalar') || puntos || escribe ? null : (L.elegible(posada(ed.get().l), L.rutaEn(posada(ed.get().l), ...P, tol()), sel, ev.metaKey) as string | null);
     if (id !== encima.get()) encima.set(id);
   };
 
@@ -499,12 +529,12 @@ export function LienzoLamina() {
   const cursor = tk.espacio || e.herramienta === 'mano' ? 'grab' : e.herramienta === 'pluma' || DIBUJAN.includes(e.herramienta) ? 'crosshair' : 'default';
   const zona = f.zona && almacen.get().proyecto.formato === '9:16' ? ZONA_SEGURA_REEL : null;
   return (
-    <div ref={caja} className="lm-lienzo" style={{ cursor }} onPointerDown={alPulsar} onPointerMove={alPasar} onPointerLeave={() => encima.set(null)} onDragOver={(ev) => ev.preventDefault()} onDrop={soltarArchivos}>
+    <div ref={caja} className={`lm-lienzo${graba ? ' graba' : ''}`} style={{ cursor }} onPointerDown={alPulsar} onPointerMove={alPasar} onPointerLeave={() => encima.set(null)} onDragOver={(ev) => ev.preventDefault()} onDrop={soltarArchivos}>
       <div className="lm-escena" style={{ width: l.ancho, height: l.alto, transform: `translate(${v.x}px, ${v.y}px) scale(${v.z})` }}>
         <div className={`lm-papel${a.foto && f.visible ? '' : ' damero'}`} style={{ backgroundSize: a.foto && f.visible ? undefined : `${16 / v.z}px ${16 / v.z}px` }}>
           {a.foto && f.visible && <img src={a.foto} alt="" draggable={false} style={{ opacity: f.opacidad }} />}
         </div>
-        {e.reproduce ? <Reproduce l={l} /> : <Lamina l={l} sin={e.escribe} />}
+        {e.reproduce ? <Reproduce l={l} /> : <Lamina l={l} t={t} dur={duracionL()} ini={iniL()} sin={e.escribe} />}
         {zona && (
           <div className="lm-zona">
             <div style={{ left: 0, right: 0, top: 0, height: zona.arriba }} />
@@ -512,10 +542,15 @@ export function LienzoLamina() {
             <div style={{ right: 0, width: zona.derecha, top: zona.arriba, bottom: zona.abajo }} />
           </div>
         )}
-        {e.escribe && <Escribe l={l} id={e.escribe} />}
+        {e.escribe && <Escribe l={lp} id={e.escribe} />}
       </div>
       {!e.reproduce && (
-        <Encima l={l} v={v} g={g} alt={tk.alt} estirar={estirar} girar={girar} radio={radio} extremo={extremo} seguir={seguir} doc={doc} />
+        <Encima l={lp} v={v} g={g} alt={tk.alt} estirar={estirar} girar={girar} radio={radio} extremo={extremo} seguir={seguir} doc={doc} />
+      )}
+      {graba && !e.reproduce && (
+        <span className="lm-grabando">
+          <i /> Grabando keyframes en {t === null ? '' : t.toFixed(2).replace('.', ',')} s · G para parar
+        </span>
       )}
     </div>
   );
@@ -525,7 +560,8 @@ const dentroDeCaja = (l: Documento, id: string, P: XY) => {
   const x = L.indice(l).get(id);
   if (!x) return false;
   const [a, b] = L.punto(L.inversa(x.M), ...P);
-  return a >= 0 && b >= 0 && a <= x.n.ancho && b <= x.n.alto;
+  const k = (x.n.pose?.caja ?? { x: 0, y: 0, w: x.n.ancho, h: x.n.alto }) as Caja;
+  return a >= k.x && b >= k.y && a <= k.x + k.w && b <= k.y + k.h;
 };
 /** El punto P llevado a la recta más cercana de 45° en 45° desde O. */
 function aCuarenta(O: XY, P: XY): XY {
@@ -535,27 +571,26 @@ function aCuarenta(O: XY, P: XY): XY {
   return [L.red(O[0] + Math.cos(a) * d, 2), L.red(O[1] + Math.sin(a) * d, 2)];
 }
 
-/** El diseño en marcha, en bucle: solo se repinta esto. */
-export const relojL = crearAlmacen(0);
+/** El diseño en marcha, en bucle, desde el cabezal: solo se repinta esto. */
 function Reproduce({ l }: { l: Documento }) {
   const dur = duracionL();
-  const [t, setT] = useState(0);
+  const [t, setT] = useState(() => (instanteL(l) === null || relojL.get() >= dur - 1.5 / fpsL() ? 0 : relojL.get()));
+  const desde = useRef(t);
   useEffect(() => {
     let raf = 0;
-    const t0 = performance.now();
-    const fps = almacen.get().proyecto.fps;
+    const t0 = performance.now() - desde.current * 1000;
+    const fps = fpsL();
     const andar = (ahora: number) => {
       raf = requestAnimationFrame(andar);
-      const q = Math.floor((((ahora - t0) / 1000) % dur) * fps) / fps;
+      const q = Math.floor((((ahora - t0) / 1000) % dur) * fps + 1e-6) / fps;
       setT(q);
       if (q !== relojL.get()) relojL.set(q);
     };
     raf = requestAnimationFrame(andar);
     return () => cancelAnimationFrame(raf);
   }, [dur]);
-  return <Lamina l={l} t={t} dur={dur} />;
+  return <Lamina l={l} t={t} dur={dur} ini={iniL()} />;
 }
-export const duracionL = () => almacen.get().proyecto.clips.find((c) => c.id === abierta.get()?.clip)?.dur ?? 4;
 
 /** El texto que se está escribiendo, en su sitio y con su letra. */
 function Escribe({ l, id }: { l: Documento; id: string }) {
@@ -626,7 +661,8 @@ function Encima({ l, v, g, alt, estirar, girar, radio, extremo, seguir, doc }: {
   const enEsq = (ax: number, ay: number): XY => [esq[0][0] + (esq[1][0] - esq[0][0]) * ax + (esq[3][0] - esq[0][0]) * ay, esq[0][1] + (esq[1][1] - esq[0][1]) * ax + (esq[3][1] - esq[0][1]) * ay];
   const abajo = esq.length ? esq.reduce((a, b) => (b[1] > a[1] ? b : a)) : null;
   const medio = esq.length ? (esq[0][0] + esq[2][0]) / 2 : 0;
-  const tam = uno ? [uno.n.ancho, uno.n.alto] : caja ? [caja.w, caja.h] : [0, 0];
+  const suya = uno?.n.pose?.caja as Caja | undefined;
+  const tam = suya ? [suya.w, suya.h] : uno ? [uno.n.ancho, uno.n.alto] : caja ? [caja.w, caja.h] : [0, 0];
   // ⌥: las distancias de lo elegido a lo que hay debajo del ratón (o a su marco).
   const distancias = alt && vivos.length && !g.moviendo && !puntos
     ? (() => {
@@ -638,6 +674,7 @@ function Encima({ l, v, g, alt, estirar, girar, radio, extremo, seguir, doc }: {
   const conRadio = uno && conAsas && ['rect', 'marco', 'imagen'].includes(uno.n.tipo) && Math.min(W, H) > 44 && herramienta === 'mover';
   return (
     <svg className="lm-encima">
+      {uno && !escribe && !puntos && <Trayectoria id={uno.n.id} v={v} seguir={seguir} moviendo={g.moviendo} />}
       {sobre && !vivos.includes(sobre) && !g.moviendo && !g.marco && <path className="lm-sobre" d={contorno(sobre)} />}
       {vivos.length > 1 && vivos.map((id) => <polygon key={id} className="lm-uno" points={pts(cuadro(id)!)} />)}
       {uno?.padre && !escribe && !g.moviendo && <polygon className="lm-padre" points={pts(cuadro(uno.padre)!)} />}
@@ -733,7 +770,7 @@ function Puntos({ l, id, sel, S, v, seguir }: { l: Documento; id: string; sel: s
     ev.stopPropagation();
     const clave = `${k}.${i}`;
     if (esDoble(ev)) {
-      cambiarDoc((q) => L.cambiarNodos(q, [id], (n) => L.conPuntos(n, trazos.map((t, j) => (j === k ? L.alternarPunto(t, i) : t)))) as Documento);
+      cambiarDoc((q) => ponerPuntos(q, id, trazos.map((t, j) => (j === k ? L.alternarPunto(t, i) : t)) as TrazosPx));
       return;
     }
     const s = ev.shiftKey ? (ver.has(clave) ? sel.filter((y) => y !== clave) : [...sel, clave]) : ver.has(clave) ? sel : [clave];
@@ -766,7 +803,7 @@ function Puntos({ l, id, sel, S, v, seguir }: { l: Documento; id: string; sel: s
       const f = enLinea ? Math.hypot(ox, oy) / (Math.hypot(dx, dy) || 1) : 0;
       const otro = enLinea ? [-dx * f, -dy * f] : [ox, oy];
       const q = lado === 'a' ? { ...p, ax: dx, ay: dy, bx: otro[0], by: otro[1] } : { ...p, bx: dx, by: dy, ax: otro[0], ay: otro[1] };
-      enVivo(L.cambiarNodos(l0, [id], (n) => L.conPuntos(n, trazos.map((t, j) => (j === k ? { ...t, puntos: t.puntos.map((y, w) => (w === i ? q : y)) } : t)))) as Documento);
+      enVivo(ponerPuntos(l0, id, trazos.map((t, j) => (j === k ? { ...t, puntos: t.puntos.map((y, w) => (w === i ? q : y)) } : t))));
     }, (movido) => movido && finGesto());
   };
   void v;
