@@ -14,6 +14,7 @@
 // da para todo el clip; si no, empieza en 0. Si el medio nuevo es más corto que lo que necesita
 // el clip, el clip se acorta (no se pisa nada ni se deja un tramo en negro).
 import { aFotograma, fin, finFuente, fuenteEn, localDeFuente, normalizarVelocidad } from './modelo.mjs';
+import { clipConTiempos } from './claves-lamina.mjs';
 import { papelTexto } from './pistas.mjs';
 
 const r6 = (x) => Math.round(x * 1e6) / 1e6 + 0; // (sin -0)
@@ -29,7 +30,7 @@ const moverClaves = (ks, d) => (Array.isArray(ks) ? ks.map((k) => ({ ...k, t: r6
 export function moverFuente(c0, d) {
   if (!d) return c0;
   const c = normalizarVelocidad(c0);
-  const out = { ...c, in: r6(c.in + d) };
+  const out = { ...clipConTiempos(c, (t) => t + d), in: r6(c.in + d) };
   if (c.claves) {
     out.claves = Object.fromEntries(Object.entries(c.claves).map(([k, ks]) => [k, c.seguirCara && PROPS_CARA.has(k) ? ks : moverClaves(ks, d)]));
   }

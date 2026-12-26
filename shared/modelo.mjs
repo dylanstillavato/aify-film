@@ -4,7 +4,7 @@
 
 import { sanearProyecto } from './sanear.mjs';
 import { sinBorde } from './bordes.mjs';
-import { normalizarLamina } from './lamina.mjs';
+import { clipConTiempos, normalizarLamina } from './lamina.mjs';
 import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
 import { ordenDeAntes } from './capas.mjs';
 import { baseFx, deProp, ponerBaseFx, propsFx } from './pila.mjs';
@@ -1413,7 +1413,7 @@ export function textosSiguen(antes, despues, pistas, { fps = 30, excluir = new S
         Object.entries(x.claves).map(([k, ks]) => [k, Array.isArray(ks) ? ks.map((q) => ({ ...q, t: us(base + mapear(pid, x.start + q.t - base) - y.start) })) : ks]),
       );
     }
-    return y;
+    return clipConTiempos(y, (t) => (x.in ?? 0) + mapear(pid, x.start + t - (x.in ?? 0)) - y.start);
   });
 }
 
