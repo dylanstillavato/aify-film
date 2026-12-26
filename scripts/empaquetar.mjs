@@ -53,6 +53,15 @@ for (const arch of arquitecturas) {
         artifactName: `aify-film-mac-${arch === 'arm64' ? 'apple' : 'intel'}.\${ext}`,
       },
       dmg: { title: '@Film', artifactName: `aify-film-mac-${arch === 'arm64' ? 'apple' : 'intel'}.\${ext}` },
+      // Sin las puertas de atrás de Electron: que nadie use @Film (y los permisos que le has dado sobre tus carpetas)
+      // como un Node cualquiera. Los interruptores AIFY_FILM_* siguen: solo abren la interfaz de la app.
+      electronFuses: {
+        runAsNode: false,
+        enableNodeOptionsEnvironmentVariable: false,
+        enableNodeCliInspectArguments: false,
+        onlyLoadAppFromAsar: true,
+        resetAdHocDarwinSignature: true,
+      },
       publish: null,
     },
   });
