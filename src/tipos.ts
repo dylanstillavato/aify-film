@@ -30,6 +30,10 @@ export interface Pista {
   oculta?: boolean;
   muda?: boolean;
   bloqueada?: boolean;
+  // Mezclador (shared/mezcla.mjs), solo en las de audio y solo si no están en su sitio:
+  volumen?: number; // ganancia, como la del clip: 1 = 0 dB, 0 = −∞
+  pan?: number; // −100 (izquierda) a 100 (derecha)
+  solo?: boolean;
 }
 
 export interface Clip {
@@ -369,6 +373,7 @@ export interface Palabra {
 export interface Proyecto {
   sfx?: Record<string, { on: boolean; sonidos: string[]; ajuste: number; cada?: number }>; // SFX del vídeo por momento
   sonoridad?: boolean; // false = la mezcla tal cual (sin llevarla a −14 LUFS)
+  master?: number; // ganancia de toda la mezcla (1 = 0 dB), antes de los −14 LUFS y del limitador
   limitador?: number; // techo de picos de la mezcla (0-1, p. ej. 0,891); sin él, nada
   version: number;
   nombre: string;

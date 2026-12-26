@@ -36,6 +36,7 @@ import { encadenar, radioDe, radioEnLienzo, traslacion } from '../shared/transfo
 import { cortesQuietos, estadosMedio, filtrosMovimiento, margenDesenfoque, reducirAntes } from './movimiento.mjs';
 import { camaraDePista, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
 import { esTitulo, papelTexto } from '../shared/pistas.mjs';
+import { filtroMaster, filtroMatriz, matrizDePista, pistasQueSuenan, vocesQueBajanMusica } from '../shared/mezcla.mjs';
 import { translucido } from '../shared/incluidos.mjs';
 import { A_BT709, archivoIncluido } from './incluidos.mjs';
 import { fondoDeClip, SIN_CLIP } from './fondo.mjs';
@@ -1665,9 +1666,35 @@ export function construirGrafo(proyecto, op = {}) {
 
   // ── Audio ─────────────────────────────────────────────
   // En la copia limpia solo suenan las pistas de voz (sonido de cámara), sin música ni efectos.
-  const pistasAudio = op.soloVideo ? [] : proyecto.pistas.filter((p) => p.tipo === 'audio' && !p.muda && (!op.limpia || p.papel === 'voz'));
+  // (ahí el solo no cuenta: es para trabajar y dejaría la copia muda si no es de la voz)
+  const pistasAudio = op.soloVideo ? [] : op.limpia ? proyecto.pistas.filter((p) => p.tipo === 'audio' && !p.muda && p.papel === 'voz') : pistasQueSuenan(proyecto);
   const porPapel = { voz: [], musica: [], sfx: [] };
+  // amix (ffmpeg 6) pierde la mezcla entera si todas sus entradas empiezan tarde (adelay de
+  // minutos: un tramo del final de un montaje largo salía en silencio). Una base de silencio
+  // desde el segundo 0 lo evita y no cambia el volumen (normalize=0).
+  const conBase = (lista) => {
+    const sil = `sil${k++}`;
+    filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[${sil}]`);
+    return [sil, ...lista];
+  };
+  const mezclar = (lista, nombre) => {
+    if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
+    else {
+      const todas = conBase(lista);
+      filtros.push(`${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest[${nombre}]`);
+    }
+    return nombre;
+  };
+  const suena = (c) => !!medio(c)?.audio;
+  const filtroPista = new Map(pistasAudio.map((p) => [p.id, filtroMatriz(matrizDePista(p))]));
+  // La música baja con la voz de antes de su fader: subirla o bajarla no cambia cuánto baja. Si ninguna voz
+  // está tocada en el mezclador, la llave es la mezcla de voz tal cual (más abajo).
+  const bajan = new Set(vocesQueBajanMusica(proyecto).map((p) => p.id));
+  const hayMusica = pistasAudio.some((p) => p.papel === 'musica' && proyecto.clips.some((c) => c.pista === p.id && suena(c)));
+  const llaveAparte = hayMusica && pistasAudio.some((p) => p.papel === 'voz' && filtroPista.get(p.id));
+  const llaves = [];
   for (const pista of pistasAudio) {
+    const suyos = [];
     for (const c of proyecto.clips.filter((c) => c.pista === pista.id)) {
       const m = medio(c);
       if (!m || !m.audio) continue;
@@ -1684,8 +1711,31 @@ export function construirGrafo(proyecto, op = {}) {
           filtrosAudioFx(c) +
           `${c.claves?.volumen?.length ? `volume='${expresionClave(c, 'volumen', 1)}':eval=frame` : `volume=${n(c.volumen ?? 1)}`}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
-      (porPapel[pista.papel] || porPapel.sfx).push(et);
+      suyos.push(et);
     }
+    if (!suyos.length) continue;
+    const destino = porPapel[pista.papel] || porPapel.sfx;
+    // Volumen y panorámica de la pista (shared/mezcla.mjs), sobre todos sus clips ya mezclados. Sin nada
+    // puesto en el mezclador, el grafo es el de siempre.
+    const filtro = filtroPista.get(pista.id);
+    const esLlave = llaveAparte && bajan.has(pista.id);
+    if (!filtro && !esLlave) {
+      destino.push(...suyos);
+      continue;
+    }
+    let mp = mezclar(suyos, `mpista${k++}`);
+    if (esLlave) {
+      const [a, b] = [`mp${k++}`, `mp${k++}`];
+      filtros.push(`[${mp}]asplit=2[${a}][${b}]`);
+      mp = a;
+      llaves.push(b);
+    }
+    if (filtro) {
+      const et = `pista${k++}`;
+      filtros.push(`[${mp}]${filtro}[${et}]`);
+      mp = et;
+    }
+    destino.push(mp);
   }
   // Audio que sigue la curva de velocidad sin cambiar el tono: rubberband (hecho para cambiar el
   // tempo sobre la marcha; atempo con cambios cada 10 ms repetía trozos) con el tempo cambiado
@@ -1743,22 +1793,6 @@ export function construirGrafo(proyecto, op = {}) {
     const fs = Math.min(c.fundidoSale || 0, c.dur);
     return (fe > 0.005 ? `,afade=t=in:st=0:d=${n(fe)}` : '') + (fs > 0.005 ? `,afade=t=out:st=${n(Math.max(0, c.dur - fs))}:d=${n(fs)}` : '');
   }
-  // amix (ffmpeg 6) pierde la mezcla entera si todas sus entradas empiezan tarde (adelay de
-  // minutos: un tramo del final de un montaje largo salía en silencio). Una base de silencio
-  // desde el segundo 0 lo evita y no cambia el volumen (normalize=0).
-  const conBase = (lista) => {
-    const sil = `sil${k++}`;
-    filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[${sil}]`);
-    return [sil, ...lista];
-  };
-  const mezclar = (lista, nombre) => {
-    if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
-    else {
-      const todas = conBase(lista);
-      filtros.push(`${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest[${nombre}]`);
-    }
-    return nombre;
-  };
   const finales = [];
   let voz = porPapel.voz.length ? mezclar(porPapel.voz, `mvoz${k++}`) : null;
   if (porPapel.musica.length) {
@@ -1768,11 +1802,14 @@ export function construirGrafo(proyecto, op = {}) {
       // deja la mitad sin comprimir): con 10-15 dB, en un vídeo hablado de principio a fin la
       // música desaparecía en la exportación aunque en la vista previa se oyera bien.
       const llave = `llave${k++}`;
-      const v2 = `v${k++}`;
-      filtros.push(`[${voz}]asplit=2[${v2}][${llave}]`);
+      if (llaves.length) mezclar(llaves, llave);
+      else {
+        const v2 = `v${k++}`;
+        filtros.push(`[${voz}]asplit=2[${v2}][${llave}]`);
+        voz = v2;
+      }
       const dk = `duck${k++}`;
       filtros.push(`[${musica}][${llave}]sidechaincompress=threshold=0.03:ratio=4:attack=40:release=400:makeup=1:mix=0.5[${dk}]`);
-      voz = v2;
       musica = dk;
     }
     finales.push(musica);
@@ -1789,7 +1826,9 @@ export function construirGrafo(proyecto, op = {}) {
     const sonoridad = proyecto.sonoridad === false ? '' : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
     // Limitador de picos (el af_lineal de los scripts: ganancia fija y alimiter).
     const limitador = proyecto.limitador ? `,alimiter=limit=${n(proyecto.limitador)}:attack=2:release=60:level=0` : '';
-    filtros.push(`${final}${finales.length === 1 ? '' : ''}apad,atrim=duration=${n(total)}${sonoridad}${limitador}[aout]`);
+    // El máster va antes de llevar la mezcla a −14 LUFS: con eso puesto cambia lo que entra, no lo fuerte que sale.
+    const master = filtroMaster(proyecto);
+    filtros.push(`${final}apad,atrim=duration=${n(total)}${master && `,${master}`}${sonoridad}${limitador}[aout]`);
   }
 
   return { entradas, grafo: filtros.join(';\n'), total, W, H };

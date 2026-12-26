@@ -11,6 +11,7 @@
 // exportación lo monta dentro de su grafo sin mirar el resto del proyecto.
 
 import { unirBordes } from './bordes.mjs';
+import { GANANCIA_MAX, volumenPista } from './mezcla.mjs';
 import { FORMATOS, enlazados, fin, finFuente, nuevoId, normalizarVelocidad, proyectoVacio } from './modelo.mjs';
 
 const tipoPista = (p, c) => p.pistas.find((t) => t.id === c.pista)?.tipo;
@@ -106,7 +107,16 @@ export function unirClips(p, ids, { fps = p.fps } = {}) {
   const { w: W, h: H } = FORMATOS[p.formato] || FORMATOS['9:16'];
   const usados = new Set(todos.map((c) => c.medio));
   const medios = Object.fromEntries([...usados].map((id) => [id, p.medios[id]]));
-  const pistas = p.pistas.filter((t) => porPista.has(t.id)).map((t) => ({ ...t, oculta: false, muda: false, bloqueada: false }));
+  // El sonido unido va a la primera de sus pistas de audio, que ya le pone su volumen y su panorámica: de las
+  // otras se guarda solo la diferencia de volumen (y su panorámica, si la de esa pista está en el centro).
+  const pistaAudio = p.pistas.find((t) => t.id === todos.find((c) => tipoPista(p, c) === 'audio')?.pista);
+  const mezclaDentro = (t) => {
+    const { volumen: _v, pan, solo: _s, ...resto } = t;
+    if (t.tipo !== 'audio' || t.id === pistaAudio?.id) return resto;
+    const g = volumenPista(pistaAudio) > 0 ? Math.min(GANANCIA_MAX, volumenPista(t) / volumenPista(pistaAudio)) : 1;
+    return { ...resto, ...(g !== 1 ? { volumen: g } : {}), ...(pan && !pistaAudio?.pan ? { pan } : {}) };
+  };
+  const pistas = p.pistas.filter((t) => porPista.has(t.id)).map((t) => ({ ...mezclaDentro(t), oculta: false, muda: false, bloqueada: false }));
   const compuesto = {
     version: 1,
     formato: p.formato,
