@@ -116,6 +116,7 @@ contextBridge.exposeInMainWorld('filmAlmacen', {
 
 // Editor de diseño: elementos guardados, la foto del visor de fondo, imágenes y archivos de letra.
 contextBridge.exposeInMainWorld('filmDiseno', {
+  abierto: (si) => ipcRenderer.send('diseno:abierto', si),
   fotoVentana: (r) => ipcRenderer.invoke('diseno:foto', r),
   elegirImagenes: () => ipcRenderer.invoke('diseno:imagenes'),
   elegirFuente: () => ipcRenderer.invoke('fuentes:elegir'),

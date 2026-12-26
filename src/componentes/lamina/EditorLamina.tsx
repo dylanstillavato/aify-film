@@ -47,6 +47,10 @@ function Pantalla() {
   const [lado, setLado] = useState<'capas' | 'elementos'>('capas');
   const [imagen, setImagen] = useState(false);
   useEffect(() => {
+    window.filmDiseno.abierto(true);
+    return () => window.filmDiseno.abierto(false);
+  }, []);
+  useEffect(() => {
     const pulsa = (e: KeyboardEvent) => tecla(e, () => setImagen(true));
     const suelta = (e: KeyboardEvent) => {
       if (e.code === 'Space') ponerEspacio(false);

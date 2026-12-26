@@ -690,6 +690,7 @@ declare global {
 declare global {
   interface Window {
     filmDiseno: {
+      abierto(si: boolean): void;
       fotoVentana(r: { x: number; y: number; width: number; height: number }): Promise<string | null>;
       elegirImagenes(): Promise<string[]>;
       elegirFuente(): Promise<string | null>;

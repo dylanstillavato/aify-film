@@ -55,6 +55,8 @@ let exportActual = null;
 let pantallaActual = 'inicio';
 let saliendo = false;
 ipcMain.on('pantalla', (_e, p) => (pantallaActual = p));
+let disenoAbierto = false;
+ipcMain.on('diseno:abierto', (_e, si) => (disenoAbierto = si === true));
 app.on('before-quit', () => (saliendo = true));
 app.on('will-quit', () => pararCodificaciones());
 
@@ -108,6 +110,11 @@ function crearVentana() {
   interfazLista = false;
   if (process.env.VITE_DEV_URL) ventana.loadURL(process.env.VITE_DEV_URL);
   else ventana.loadFile(path.join(AQUI, '..', 'dist', 'index.html'));
+  // Con el editor de diseño abierto, estas teclas son suyas y no del menú (⌘+ ampliaría la interfaz, ⌘R la
+  // recargaría y ⌘E abriría Exportar).
+  ventana.webContents.on('before-input-event', (_e, i) => {
+    if (i.type === 'keyDown') ventana.webContents.setIgnoreMenuShortcuts(disenoAbierto && i.meta && /^([-+=0_er])$/i.test(i.key));
+  });
   ventana.on('close', (e) => {
     if (saliendo || pantallaActual !== 'editor') return;
     e.preventDefault();
