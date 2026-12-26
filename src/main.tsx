@@ -4,6 +4,8 @@ import * as acciones from './acciones';
 import { App } from './App';
 import { SoloTextos } from './SoloTextos';
 import * as estado from './estado';
+import * as lamina from './lamina';
+import * as L from '../shared/lamina.mjs';
 import './estilos.css';
 
 // Evitar que soltar un archivo fuera de las zonas preparadas abra el archivo en la ventana.
@@ -28,7 +30,7 @@ window.film.alProgresoMedio(({ id, ...datos }) => {
 window.film2.alProgresoTexto(({ clave, pct }) => estado.progresoTexto.set((s) => ({ ...s, [clave]: pct })));
 
 // Gancho para las pruebas automáticas (CDP) y para depurar desde la consola.
-(window as any).__film = { acciones, estado, sintesis };
+(window as any).__film = { acciones, estado, sintesis, lamina: { ...lamina, L } };
 
 if (location.hash === '#capa-textos') document.documentElement.classList.add('captura');
 createRoot(document.getElementById('raiz')!).render(location.hash === '#capa-textos' ? <SoloTextos /> : <App />);

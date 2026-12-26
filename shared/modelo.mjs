@@ -4,6 +4,7 @@
 
 import { sanearProyecto } from './sanear.mjs';
 import { sinBorde } from './bordes.mjs';
+import { normalizarLamina } from './lamina.mjs';
 import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
 import { ordenDeAntes } from './capas.mjs';
 import { baseFx, deProp, ponerBaseFx, propsFx } from './pila.mjs';
@@ -82,7 +83,7 @@ export function normalizarProyecto(p0) {
   // Antes de los keyframes de textos (versión 1), la escala fija de un bloque o de un gráfico no
   // hacía nada: se quita, para que esos proyectos se vean igual.
   const vieja = (p.version ?? 1) < 2;
-  const alAbrir = (clips, pistas) => clips.map((c) => normalizarVelocidad(vieja ? sinEscalaMuerta(c, pistas, out.estilos) : c));
+  const alAbrir = (clips, pistas) => clips.map((c) => normalizarVelocidad(disenoSano(vieja ? sinEscalaMuerta(c, pistas, out.estilos) : c)));
   const deAntes = out.pistas; // las versiones sin pistas propias usaban estas
   const montaje = ({ pistas, clips }) => {
     const q = alDia({ estilos: out.estilos, medios: out.medios, pistas, clips: alAbrir(clips, pistas) });
@@ -94,6 +95,8 @@ export function normalizarProyecto(p0) {
   out.version = 3;
   return out;
 }
+/** Un diseño (grafico.lamina) se limpia al abrir: puede venir de un archivo de fuera. */
+const disenoSano = (c) => (c?.grafico?.tipo === 'diseno' ? { ...c, grafico: { ...c.grafico, datos: c.grafico.datos || {}, lamina: normalizarLamina(c.grafico.lamina) } } : c);
 function sinEscalaMuerta(c, pistas, estilos) {
   if ((c.escala ?? 1) === 1 || c.claves?.escala?.length) return c;
   const pista = pistas.find((t) => t.id === c.pista);

@@ -114,3 +114,15 @@ contextBridge.exposeInMainWorld('filmAlmacen', {
   limpiar: (tipo, rutas, destino) => ipcRenderer.invoke('almacen:limpiar', tipo, rutas, destino),
   alEspacio: escuchar('almacen:espacio'),
 });
+
+// Editor de diseño: elementos guardados, la foto del visor de fondo, imágenes y archivos de letra.
+contextBridge.exposeInMainWorld('filmDiseno', {
+  abierto: (si) => ipcRenderer.send('diseno:abierto', si),
+  fotoVentana: (r) => ipcRenderer.invoke('diseno:foto', r),
+  elegirImagenes: () => ipcRenderer.invoke('diseno:imagenes'),
+  elegirFuente: () => ipcRenderer.invoke('fuentes:elegir'),
+  elementos: () => ipcRenderer.invoke('elementos:listar'),
+  guardarElemento: (e) => ipcRenderer.invoke('elementos:guardar', e),
+  renombrarElemento: (id, nombre) => ipcRenderer.invoke('elementos:renombrar', id, nombre),
+  borrarElemento: (id) => ipcRenderer.invoke('elementos:borrar', id),
+});

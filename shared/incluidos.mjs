@@ -7,6 +7,7 @@
 // `medio.clave` sale de sus ajustes: al cambiarlos cambia la clave y todo lo guardado con la de
 // antes (miniaturas, trozos exportados) deja de valer solo.
 import { FORMATOS } from './modelo.mjs';
+import { mediosDeGrafico } from './lamina.mjs';
 
 const VERSION = 1; // súbela si cambia el dibujo de alguno: rehace lo guardado
 const pct = (v) => `${Math.round(v * 100)} %`;
@@ -148,7 +149,7 @@ export function incluidosAlFormato(p) {
 /** Sin los incluidos que ya no usa ningún clip (al poner otro: no se amontonan en el proyecto). */
 export function sinIncluidosSueltos(p) {
   const usados = new Set(p.clips.map((c) => c.medio));
-  for (const c of p.clips) for (const id of String(c.grafico?.datos?.medios || '').split(',')) usados.add(id);
+  for (const c of p.clips) for (const id of mediosDeGrafico(c.grafico)) usados.add(id);
   const fuera = Object.keys(p.medios).filter((id) => p.medios[id].incluido && !usados.has(id));
   if (!fuera.length) return p;
   const medios = { ...p.medios };

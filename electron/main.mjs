@@ -21,6 +21,7 @@ import { FORMATOS, duracionProyecto, normalizarProyecto, rangosDe, tramosArriba 
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
 import { banderasCapas, conVentana, escenaDeTanda, fotosDeTanda, pideSilueta, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
 import { esTitulo } from '../shared/pistas.mjs';
+import { mediosDeGrafico } from '../shared/lamina.mjs';
 import { seguirPunto } from './seguimiento.mjs';
 import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
@@ -32,6 +33,7 @@ import { escribirEntero } from './escribir.mjs';
 import { archivoLocal, carpetaDestino, destinoProyecto, leerProyecto, nombreExportado } from './rutas.mjs';
 import { blindarVentanas, cargarInterfaz, preferencias, soloInterfaz } from './ventana-segura.mjs';
 import { claveSana, esFuente, esRutaLocal, sanearProyecto, textoLlano } from '../shared/sanear.mjs';
+import { registrarElementos } from './elementos.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +63,8 @@ let exportActual = null;
 let pantallaActual = 'inicio';
 let saliendo = false;
 ipcMain.on('pantalla', (_e, p) => (pantallaActual = p));
+let disenoAbierto = false;
+ipcMain.on('diseno:abierto', (_e, si) => (disenoAbierto = si === true));
 app.on('before-quit', () => (saliendo = true));
 app.on('will-quit', () => pararCodificaciones());
 
@@ -109,6 +113,11 @@ function crearVentana() {
   });
   interfazLista = false;
   cargarInterfaz(ventana);
+  // Con el editor de diseño abierto, estas teclas son suyas y no del menú (⌘+ ampliaría la interfaz, ⌘R la
+  // recargaría y ⌘E abriría Exportar).
+  ventana.webContents.on('before-input-event', (_e, i) => {
+    if (i.type === 'keyDown') ventana.webContents.setIgnoreMenuShortcuts(disenoAbierto && i.meta && /^([-+=0_er])$/i.test(i.key));
+  });
   ventana.on('close', (e) => {
     if (saliendo || pantallaActual !== 'editor') return;
     e.preventDefault();
@@ -436,10 +445,10 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, foto, ventana = nul
   try {
     await cargarInterfaz(win, 'capa-textos');
     for (let i = 0; i < 50 && !(await win.webContents.executeJavaScript('!!window.__pintar')); i++) await new Promise((r) => setTimeout(r, 100));
-    // Imágenes y vídeos que salen dentro de los efectos (muro, órbita, tarjeta, sello).
+    // Imágenes y vídeos que salen dentro de los efectos (muro, órbita, tarjeta, sello) y de los diseños.
     const urls = {};
     for (const c of subs) {
-      for (const id of String(c.grafico?.datos?.medios || '').split(',').filter(Boolean)) {
+      for (const id of mediosDeGrafico(c.grafico)) {
         const m = proyecto.medios[id];
         if (!m || urls[id]) continue;
         const r = m.tipo === 'video' ? await proxy(m, () => {}) : m.ruta;
@@ -1320,6 +1329,25 @@ function vigilarVolumenes() {
     }, 1500);
   });
 }
+
+// Editor de diseño: «Mis elementos» (electron/elementos.mjs), la foto del visor que hace de fondo, y elegir
+// imágenes o un archivo de letra.
+registrarElementos(ipcMain, path.join(app.getPath('userData'), 'elementos'));
+ipcMain.handle('diseno:foto', async (e, r) => {
+  const n = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
+  const rect = { x: n(r?.x, 20000), y: n(r?.y, 20000), width: n(r?.width, 8000), height: n(r?.height, 8000) };
+  if (rect.width < 2 || rect.height < 2) return null;
+  const im = await e.sender.capturePage(rect, { stayHidden: true });
+  return im.isEmpty() ? null : `data:image/jpeg;base64,${im.toJPEG(92).toString('base64')}`;
+});
+ipcMain.handle('diseno:imagenes', async () => {
+  const r = await dialog.showOpenDialog(ventana, { title: 'Poner una imagen', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Imagen', extensions: ['jpg', 'jpeg', 'png', 'webp', 'heic'] }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('fuentes:elegir', async () => {
+  const r = await dialog.showOpenDialog(ventana, { title: 'Elegir un archivo de letra', properties: ['openFile'], filters: [{ name: 'Letra', extensions: ['ttf', 'otf', 'woff', 'woff2'] }] });
+  return r.canceled ? null : r.filePaths[0];
+});
 
 // «Edita con IA» (electron/analisis.mjs)
 registrarAnalisis(ipcMain, enviar);

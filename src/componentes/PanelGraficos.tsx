@@ -20,6 +20,7 @@ import { EditorTarjeta } from './EditorTarjeta';
 import { DATOS_TARJETA } from '../../shared/tarjeta.mjs';
 import { AjustesDocumental } from './AjustesDocumental';
 import { AJUSTES_DOCUMENTAL } from '../../shared/parametros-documental.mjs';
+import { abrirLamina, disenoNuevo } from '../lamina';
 
 const ANCHO = 120;
 
@@ -183,8 +184,12 @@ export function PanelGraficos() {
   const [aviso, setAviso] = useState<string | null>(null);
   return (
     <div className="panel-graficos">
+      <button className="boton" title="Un lienzo en blanco sobre el fotograma del cabezal: formas, texto, imágenes, pluma y animación" onClick={() => void disenoNuevo()}>
+        Diseño nuevo
+      </button>
+      <p className="ayuda">Dibuja un gráfico desde cero. Doble clic en él (en el visor o en la línea de tiempo) para volver a editarlo.</p>
       <button
-        className="boton"
+        className="boton-sec"
         disabled={ia.pensando}
         title="Tu Claude lee lo que se dice y pone emojis animados donde ayudan"
         onClick={async () => {
@@ -261,6 +266,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
   const pantallaEntera = ['flashcorte', 'velonegro', 'bandas', 'siluetanegro', 'siluetaparpadeo'].includes(g.tipo);
   // Con su propio editor de letra, color y sitio (Marcador.tsx, GloboLlamada.tsx).
   const propio = g.tipo === 'marcador' || g.tipo === 'llamada';
+  const diseno = g.tipo === 'diseno';
   const esObjeto = !!def.objeto;
   const conFondo = g.tipo === 'grafica' || g.tipo === 'comentario' || esObjeto;
   const conAcento = g.tipo === 'grafica' || g.tipo === 'titular' || g.tipo === 'etiqueta' || esObjeto;
@@ -284,6 +290,11 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         </label>
       ))}
 
+      {diseno && (
+        <button className="boton" onClick={() => void abrirLamina(c.id)}>
+          Editar diseño
+        </button>
+      )}
       {g.tipo === 'tarjetaflotante' && <EditorTarjeta c={c} editar={editar} />}
       {g.tipo === 'marcador' && <EditorMarcador c={c} editar={editar} />}
       {g.tipo === 'llamada' && <EditorLlamada c={c} editar={editar} />}
@@ -297,7 +308,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         </div>
       )}
       {documental && <AjustesDocumental c={c} />}
-      {!sinSitio && !documental && !propio && g.tipo !== 'tarjetaflotante' && (<>
+      {!sinSitio && !documental && !propio && !diseno && g.tipo !== 'tarjetaflotante' && (<>
       <h4 className="seccion-editor">Letra y color</h4>
       <select value={g.fuente || ''} onChange={(e) => editar({ fuente: e.target.value || undefined })}>
         <option value="">La suya</option>
@@ -340,7 +351,7 @@ export function EditorGrafico({ c, editar }: { c: Clip; editar: (cambios: Partia
         <input type="range" min={sinSitio ? 0.1 : 0.5} max={Math.max(10, Math.ceil(c.dur))} step={0.05} value={c.dur} onChange={(e) => moverClip({ dur: Number(e.target.value) })} />
         <span className="valor">{c.dur.toFixed(2)} s</span>
       </label>
-      {!sinSitio && !pantallaEntera && !propio && (<>
+      {!sinSitio && !pantallaEntera && !propio && !diseno && (<>
       <label className="campo">
         <span>Tamaño</span>
         <input type="range" min={0.3} max={2.5} step={0.05} value={g.escala ?? 1} onChange={(e) => editar({ escala: Number(e.target.value) })} />

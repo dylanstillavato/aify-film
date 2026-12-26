@@ -3,6 +3,7 @@
 // con palabra destacada. Como los subtítulos, todo depende solo del tiempo local del clip, así
 // que la exportación (que fotografía esta capa) sale igual que la vista previa.
 import type { Clip, Grafico, Proyecto, TipoGrafico } from '../tipos';
+import { FORMATOS } from '../../shared/modelo.mjs';
 import { esTitulo } from '../../shared/pistas.mjs';
 import { Objeto, OBJETOS } from './Objetos';
 import { Efecto, esEfecto } from './Efectos';
@@ -14,6 +15,8 @@ import { DATOS_MARCADOR } from '../../shared/marcador.mjs';
 import { DATOS_LLAMADA } from '../../shared/llamada.mjs';
 import { Marcador } from './Marcador';
 import { GloboLlamada } from './GloboLlamada';
+import { DisenoEnPantalla } from './lamina/Lamina';
+import { cajaVisible, laminaDe } from '../../shared/lamina.mjs';
 
 const SERIF = '"Hoefler Text", "Baskerville", Georgia, serif';
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -127,6 +130,8 @@ export const TIPOS_GRAFICO: Record<TipoGrafico, DefGrafico> = {
   // Estilo Mejuto (vlog de Gonzalo): se editan en su propio editor (Marcador.tsx, GloboLlamada.tsx).
   marcador: { nombre: 'Marcador de la semana', dur: 8, y: 0.06, datos: { ...DATOS_MARCADOR }, campos: [] },
   llamada: { nombre: 'Globo de llamada', dur: 4.2, y: 0.06, datos: { ...DATOS_LLAMADA }, campos: [] },
+  // Hecho desde cero en el editor de diseño (src/componentes/lamina): su documento va en `grafico.lamina`.
+  diseno: { nombre: 'Diseño', dur: 4, y: 0.5, datos: {}, campos: [], antiguo: true },
   etiqueta: { nombre: 'Etiqueta con destellos', dur: 2, y: 0.28, datos: { texto: 'ordenando' }, campos: [['texto', 'Texto']], antiguo: true },
   titular: { nombre: 'Titular serif', dur: 3, y: 0.2, datos: { texto: 'Cómo *piensa* el sistema' }, campos: [['texto', 'Texto (*destacada*)']], antiguo: true },
 };
@@ -388,6 +393,12 @@ function Pildora({ g, local, dur, k }: { g: Grafico; local: number; dur: number;
  * escalarlo cuando aún no tiene recuadro guardado (`cajaTexto`, que se mide al tocarlo en el visor).
  */
 export function pivoteTexto(p: Proyecto, c: Clip): { x: number; y: number } {
+  if (c.grafico?.tipo === 'diseno') {
+    const l = laminaDe(c.grafico);
+    const k = cajaVisible(l);
+    const { w, h } = FORMATOS[p.formato];
+    return k ? { x: 0.5 + (k.x + k.w / 2 - l.ancho / 2) / w, y: 0.5 + (k.y + k.h / 2 - l.alto / 2) / h } : { x: 0.5, y: 0.5 };
+  }
   if (c.grafico) {
     const x = c.grafico.tipo === 'pildora' ? Number(String(c.grafico.datos.x || '0').replace(',', '.')) || 0 : 0;
     return { x: 0.5 + x / 100, y: c.grafico.y ?? TIPOS_GRAFICO[c.grafico.tipo]?.y ?? 0.5 };
@@ -398,8 +409,8 @@ export function pivoteTexto(p: Proyecto, c: Clip): { x: number; y: number } {
   return { x: 0.5, y: e.posicionY };
 }
 
-/** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px. */
-export function GraficoEnPantalla(props: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
+/** Un gráfico centrado a su altura; `ancho` = ancho del lienzo en px y `W`, en px del proyecto (los diseños se miden con él). */
+export function GraficoEnPantalla(props: { c: Clip; local: number; ancho: number; W?: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
   // Rótulos con «Fundido al salir»: todo el rótulo se apaga en sus últimos segundos.
   const a = fundidoFinal(props.c.grafico, props.local, props.c.dur);
   // Número grande que cuenta: el mismo rótulo con el número de ese fotograma.
@@ -414,8 +425,9 @@ export function GraficoEnPantalla(props: { c: Clip; local: number; ancho: number
   );
 }
 
-function GraficoSinFundido({ c, local, ancho, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
+function GraficoSinFundido({ c, local, ancho, W, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; W?: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
   const g = c.grafico!;
+  if (g.tipo === 'diseno') return <DisenoEnPantalla g={g} local={local} dur={c.dur} ancho={ancho} W={W} fijo={fijo} />;
   if (esEfecto(g)) return <Efecto c={c} local={local} ancho={ancho} capa={capa} fijo={fijo} />;
   if (g.tipo === 'tarjetaflotante') return <TarjetaFlotante c={c} local={local} ancho={ancho} />;
   if (g.tipo === 'marcador') return <Marcador c={c} local={local} ancho={ancho} />;

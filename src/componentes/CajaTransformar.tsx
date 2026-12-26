@@ -107,6 +107,13 @@ export function medirTexto(id: string): Caja | null {
     // contenido tal cual y se deja todo como estaba, sin llegar a pintarse.
     const puesto = raiz.style.transform;
     raiz.style.transform = 'none';
+    // Un diseño dice él mismo qué ocupa (sus sombras y lo que lleva dentro del SVG no cuentan).
+    const suya = raiz.querySelector('[data-caja]');
+    if (suya) {
+      sumar(suya.getBoundingClientRect());
+      raiz.style.transform = puesto;
+      continue;
+    }
     const tw = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let n = tw.nextNode(); n; n = tw.nextNode()) {
       if (n.nodeType === Node.TEXT_NODE) {
