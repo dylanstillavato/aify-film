@@ -501,6 +501,12 @@ export function geqZona(W, H, r, R) {
   return `255*clip(0.5-${d},0,1)`;
 }
 
+// Capas RGB sobre el vídeo (YUV bt709) y vuelta, siempre con su matriz: la que pone ffmpeg por su cuenta es la de
+// definición estándar y cambia los colores.
+const A_VIDEO = aVideo('yuva444p');
+const A_VIDEO_OPACO = aVideo('yuv444p');
+const DE_VIDEO = aRgb(false, 8);
+
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
 export function leerLook(ruta) {
   if (!ruta) return null;
@@ -1387,9 +1393,9 @@ export function construirGrafo(proyecto, op = {}) {
         const zonas = extras.flash.clips.map(({ start: s, dur: d }) => `between(t,${n(s)},${n(s + d)})`).join('+');
         const [a, b, et] = [`fa${k++}`, `fb${k++}`, `fl${k++}`];
         // Las dos con el mismo reloj: si no, blend lee mal la hora (T) y el fogonazo no salía en el vídeo.
-        filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
+        filtros.push(`[${vfinal}]${DE_VIDEO},settb=1/${fps},setpts=N[${a}]`);
         filtros.push(`[${masc}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
-        filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}'[${et}]`);
+        filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}',${A_VIDEO_OPACO}[${et}]`);
         vfinal = et;
       }
     }
@@ -1445,11 +1451,11 @@ export function construirGrafo(proyecto, op = {}) {
           const [a, b, et] = [`sa${k++}`, `sb${k++}`, `sl${k++}`];
           // Las dos entradas numeradas igual (un fotograma de cada una por fotograma del trozo): si no,
           // blend empareja mal la silueta (a 15 fps, interpolada) y N se adelanta.
-          filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
+          filtros.push(`[${vfinal}]${DE_VIDEO},settb=1/${fps},setpts=N[${a}]`);
           filtros.push(`[${m}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
           const S = `${ex.S}*B/255`;
           const expr = ex.porPlano ? [0, 1, 2].map((i) => `c${i}_expr='${blendSilueta(ex, S, i)}'`).join(':') : `all_expr='${blendSilueta(ex, S)}'`;
-          filtros.push(`[${a}][${b}]blend=${expr}:enable='${zonas}'[${et}]`);
+          filtros.push(`[${a}][${b}]blend=${expr}:enable='${zonas}',${A_VIDEO_OPACO}[${et}]`);
           vfinal = et;
           if (original) {
             // La persona (sin retocar) encima de la silueta en los fotogramas en que hay silueta.
@@ -1458,10 +1464,10 @@ export function construirGrafo(proyecto, op = {}) {
               .filter(Boolean)
               .join('+');
             const [o1, o2, pa, et2] = [`so${k++}`, `so${k++}`, `sp${k++}`, `sd${k++}`];
-            filtros.push(`[${original}]format=gbrap,settb=1/${fps},setpts=N[${o1}]`);
+            filtros.push(`[${original}]format=yuva444p,settb=1/${fps},setpts=N[${o1}]`);
             filtros.push(`[${mascaras.shift()}]format=gray,lut=y='if(lte(val\\,16)\\,0\\,val)',settb=1/${fps},setpts=N[${o2}]`);
             filtros.push(`[${o1}][${o2}]alphamerge[${pa}]`);
-            filtros.push(`[${vfinal}][${pa}]overlay=0:0:format=auto:enable='${conSil || 0}'[${et2}]`);
+            filtros.push(`[${vfinal}][${pa}]overlay=0:0:format=yuv444:enable='${conSil || 0}'[${et2}]`);
             vfinal = et2;
           }
         }
@@ -1481,13 +1487,18 @@ export function construirGrafo(proyecto, op = {}) {
       }
       fuentePersona = b;
     }
+    // Las capas fotografiadas son RGB: a los colores del vídeo (bt709) antes de ponerlas. Si se deja a ffmpeg, lo
+    // junta todo en un RGB hecho con la matriz de definición estándar: un rojo #FF5533 salía #FF612E y el vídeo de
+    // debajo, un poco más oscuro.
     const ponerTextos = (mov) => {
       if (!mov) return;
       const i = entradas.length;
       entradas.push(['-i', mov]);
-      if (modos) return void (vfinal = poner(vfinal, `${i}:v`, modos));
+      const capa = `tc${k++}`;
+      filtros.push(`[${i}:v]${A_VIDEO}[${capa}]`);
+      if (modos) return void (vfinal = poner(vfinal, capa, modos));
       const et = `tx${k++}`;
-      filtros.push(`[${vfinal}][${i}:v]overlay=0:0:format=auto:eof_action=pass[${et}]`);
+      filtros.push(`[${vfinal}][${capa}]overlay=0:0:format=yuv444:eof_action=pass[${et}]`);
       vfinal = et;
     };
     // Negativo teñido (igual que la vista previa): dentro de las letras, el vídeo invertido en
@@ -1499,13 +1510,13 @@ export function construirGrafo(proyecto, op = {}) {
       entradas.push(['-i', mov]);
       const [b1, b2, inv, nm1, nm2, tc, ta, col, cola, et] = ['nb1', 'nb2', 'ninv', 'nm1', 'nm2', 'ntc', 'nta', 'ncol', 'ncola', 'nfin'].map((x) => `${x}${k++}`);
       filtros.push(`[${vfinal}]split[${b1}][${b2}]`);
-      filtros.push(`[${b2}]format=gbrp,negate,format=gray,gblur=sigma=1.2,format=gbrp[${inv}]`);
+      filtros.push(`[${b2}]${DE_VIDEO},negate,format=gray,gblur=sigma=1.2,format=gbrp[${inv}]`);
       filtros.push(`[${i}:v]format=rgba,split[${nm1}][${nm2}]`);
       filtros.push(`[${nm1}]format=gbrp[${tc}]`);
       filtros.push(`[${nm2}]alphaextract[${ta}]`);
       filtros.push(`[${inv}][${tc}]blend=all_expr='A*B/255+0.55*(255-(255-A*B/255)*(255-B)/255-A*B/255)':shortest=0[${col}]`);
-      filtros.push(`[${col}][${ta}]alphamerge[${cola}]`);
-      filtros.push(`[${b1}][${cola}]overlay=0:0:format=auto:eof_action=pass[${et}]`);
+      filtros.push(`[${col}][${ta}]alphamerge,${A_VIDEO}[${cola}]`);
+      filtros.push(`[${b1}][${cola}]overlay=0:0:format=yuv444:eof_action=pass[${et}]`);
       vfinal = et;
     };
     ponerTextos(extras?.textosMov);
