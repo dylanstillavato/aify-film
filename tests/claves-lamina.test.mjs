@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../shared/lamina.mjs';
 import * as P from '../shared/pose-lamina.mjs';
-import { fuenteEn, normalizarProyecto, partir, proyectoVacio, quitarRangos, sobrescribir } from '../shared/modelo.mjs';
+import { aplicarVelocidad, fuenteEn, normalizarProyecto, partir, proyectoVacio, quitarRangos, sobrescribir, textosSiguen } from '../shared/modelo.mjs';
 import { moverFuente } from '../shared/reemplazar.mjs';
 
 const cerca = (a, b, e = 1e-3) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
@@ -285,4 +285,15 @@ test('recortar, cortar y quitar trozos del clip deja cada keyframe en su segundo
   assert.deepEqual(sobrescribir([c], pista, 11, 12).map((q) => [q.start, x(q, q.start)]), [[10, 0], [12, 200]]);
   const r = quitarRangos([c], [[11, 12]], new Set([pista]));
   assert.deepEqual(r.map((q) => [q.start, x(q, q.start)]), [[10, 0], [11, 200]]);
+});
+
+test('si cambia la velocidad del vídeo de debajo, los keyframes siguen sobre los mismos momentos', () => {
+  const p = proyectoVacio('x');
+  p.medios = { m: { tipo: 'video', duracion: 60 } };
+  const pista = p.pistas.find((t) => t.tipo === 'texto').id;
+  const lamina = { nodos: [L.crearNodo('grupo', { id: 'g', hijos: [rect('a', 0, 0, 10, 10, { claves: { mx: [k(1, 0), k(2, 50, 'lineal')] } })] })] };
+  p.clips = [{ id: 'V', medio: 'm', pista: 'v1', start: 0, in: 5, dur: 6 }, { id: 'd', medio: '', pista, start: 1, in: 1, dur: 3, grafico: { tipo: 'diseno', datos: {}, lamina } }];
+  const lento = aplicarVelocidad(p.clips, new Set(['V']), { forma: 'constante', factor: 0.5 }, { fps: 30, duracionMedio: () => 60 });
+  const d = textosSiguen(p.clips, lento, p.pistas, { fps: 30 }).find((c) => c.id === 'd');
+  assert.deepEqual([d.start, d.dur, d.grafico.lamina.nodos[0].hijos[0].claves.mx.map((x) => x.t)], [2, 6, [1, 3]]);
 });

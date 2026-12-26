@@ -6,7 +6,7 @@ import { aceptarTransformar } from './componentes/CajaTransformar';
 import { TIPOS_GRAFICO } from './componentes/Graficos';
 import { almacen, avisar, cambiar, cambiarSinPaso, crearAlmacen, marcarPaso, medios, quitarPaso, reloj, reproducir } from './estado';
 import { alLlegarFuente } from './fuentes';
-import { acabarTiempo, ahoraL, clavesL, empezarTiempo, iniL, instanteL, posada, type RefK } from './lineaLamina';
+import { acabarTiempo, ahoraL, alFotograma, clavesL, empezarTiempo, iniL, instanteL, posada, relojL, type RefK } from './lineaLamina';
 import { salirMascara } from './mascaras';
 import type { Clip, ElementoGuardado, Lamina, Medio, Nodo, Pintura, Proyecto, PuntoPluma } from './tipos';
 import * as L from '../shared/lamina.mjs';
@@ -96,7 +96,12 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => !e.repeat && pulsacion++, true);
 }
 const hay = () => ({ hayPasado: pasado.length > 0, hayFuturo: futuro.length > 0 });
-const existentes = (l: Lamina, sel: string[]) => sel.filter((id) => L.indice(l).has(id));
+/** Los que siguen en el documento (la misma lista si están todos: así, en un arrastre, no se vuelve a pintar lo que solo mira la selección). */
+const existentes = (l: Lamina, sel: string[]) => {
+  const actual = ed.get().sel;
+  const q = sel.every((id) => L.indice(l).has(id)) ? sel : sel.filter((id) => L.indice(l).has(id));
+  return q.length === actual.length && q.every((id, i) => id === actual[i]) ? actual : q;
+};
 
 /** Deja un paso para lo que venga (al empezar un arrastre). */
 export function paso() {
@@ -310,6 +315,7 @@ export function ponerDuracion(s: number) {
   }
   otros = true;
   cambiarSinPaso((p) => ({ ...p, clips: p.clips.map((c) => (c.id === a.clip ? { ...c, dur: Math.max(1, Math.round(s * p.fps)) / p.fps } : c)) }));
+  relojL.set(alFotograma(relojL.get()));
 }
 /** Lo que pide el menú de la app con el editor abierto. true = ya está hecho (no sigue). */
 export function menuEnLamina(id: string) {

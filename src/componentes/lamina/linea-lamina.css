@@ -134,10 +134,13 @@
 }
 .lt-elemento {
   flex: none;
+  /* Las filas que no se ven no se pintan ni se miden: con muchos elementos, el cabezal y los arrastres van sueltos. */
+  content-visibility: auto;
 }
 .lt-fila {
   height: 24px;
   border-bottom: 1px solid #1e2024;
+  contain: strict;
 }
 .lt-fila.prop {
   height: 22px;

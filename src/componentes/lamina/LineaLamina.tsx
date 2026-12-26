@@ -352,7 +352,7 @@ const Elemento = memo(function Elemento({ n, hereda, hondo, props, elegido, pleg
     );
   };
   return (
-    <div className={`lt-elemento${elegido ? ' elegido' : ''}${n.oculto ? ' oculto' : ''}`} data-fila={n.id} onPointerEnter={() => encima.set(n.id)} onPointerLeave={() => encima.set(null)}>
+    <div className={`lt-elemento${elegido ? ' elegido' : ''}${n.oculto ? ' oculto' : ''}`} data-fila={n.id} style={{ containIntrinsicHeight: `auto ${24 + props.length * 22 + (curva ? ALTO : 0)}px` }} onPointerEnter={() => encima.set(n.id)} onPointerLeave={() => encima.set(null)}>
       <div className="lt-fila">
         <div className="lt-cab" style={{ paddingLeft: 6 + Math.min(4, hondo) * 10 }} onPointerDown={elegirlo}>
           {conClaves.length ? (

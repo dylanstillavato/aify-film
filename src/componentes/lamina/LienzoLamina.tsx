@@ -202,11 +202,10 @@ export function LienzoLamina() {
         const suyo = marcoPadre(b.l, b.padre);
         const marco = destino ? (L.buscar(q, destino) as Nodo) : null;
         const suelto = b.ids.every((id) => (L.buscar(b.l, id) as Nodo).suelto);
-        if (b.claves) void 0;
-        else if (marco?.auto && !suelto) {
+        if (!b.claves && marco?.auto && !suelto) {
           q = llevarA(q, b.ids, destino, L.sitioEnAuto(posada(q), destino, b.ids, P) as number);
           guias = [];
-        } else if (destino !== suyo) q = llevarA(q, b.ids, destino);
+        } else if (!b.claves && destino !== suyo) q = llevarA(q, b.ids, destino);
         enVivo(q, b.ids);
         gesto.set((x) => ({ ...x, guias, moviendo: true }));
       },
@@ -229,7 +228,7 @@ export function LienzoLamina() {
     const recto = !uno || (!uno.M[1] && uno.M[0] > 0 && uno.M[3] > 0);
     const c0 = caja0 ?? L.cajaMundo(lp0, ids[0])!;
     // Al animar la escala, una letra, una foto o un grupo no se deforman (⇧, sí).
-    const entero = !!uno && (uno.n.fijaRazon || (en.graba && ['texto', 'imagen', 'grupo'].includes(uno.n.tipo)));
+    const entero = !!uno && (uno.n.fijaRazon || ((en.graba || L.tieneClave(uno.n, 'escala')) && ['texto', 'imagen', 'grupo'].includes(uno.n.tipo)));
     let hecho = false;
     seguir(
       ev,
