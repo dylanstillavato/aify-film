@@ -23,7 +23,7 @@ import { banderasCapas, conVentana, escenaDeTanda, fotosDeTanda, pideSilueta, pi
 import { esTitulo } from '../shared/pistas.mjs';
 import { mediosDeGrafico } from '../shared/lamina.mjs';
 import { seguirPunto } from './seguimiento.mjs';
-import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
+import { CACHE, alPintarCompuesto, alPintarSecuencia, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor, servible } from './servidor.mjs';
 import { registrarAlmacenamiento } from './almacenamiento.mjs';
@@ -34,6 +34,9 @@ import { archivoLocal, carpetaDestino, destinoProyecto, leerProyecto, nombreExpo
 import { blindarVentanas, cargarInterfaz, preferencias, soloInterfaz } from './ventana-segura.mjs';
 import { claveSana, esFuente, esRutaLocal, sanearProyecto, textoLlano } from '../shared/sanear.mjs';
 import { registrarElementos } from './elementos.mjs';
+import { activarSecuencia, hayMontaje, resolverSecuencias } from '../shared/secuencias.mjs';
+import { capasDentro, crearSecuencias } from './secuencias.mjs';
+import { crearAutoguardado } from './autoguardado.mjs';
 import { agrupar, buscarBrutos, carpetaPieza, copiarPieza, esExterno, ficha, inicioHablado, marcarOrdenados, frasesGuardadas } from './ordenar.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
@@ -66,7 +69,10 @@ ipcMain.on('pantalla', (_e, p) => (pantallaActual = p));
 let disenoAbierto = false;
 ipcMain.on('diseno:abierto', (_e, si) => (disenoAbierto = si === true));
 app.on('before-quit', () => (saliendo = true));
-app.on('will-quit', () => pararCodificaciones());
+app.on('will-quit', () => {
+  secuencias.parar();
+  pararCodificaciones();
+});
 
 function enviar(canal, datos) {
   if (ventana && !ventana.isDestroyed()) ventana.webContents.send(canal, datos);
@@ -137,6 +143,7 @@ function menu() {
         label: 'Archivo',
         submenu: [
           { label: 'Nuevo proyecto', accelerator: 'CmdOrCtrl+N', click: accion('nuevo') },
+          { label: 'Secuencia nueva…', click: accion('secuencia') },
           { label: 'Abrir…', accelerator: 'CmdOrCtrl+O', click: accion('abrir') },
           { label: 'Guardar', accelerator: 'CmdOrCtrl+S', click: accion('guardar') },
           { label: 'Guardar como…', accelerator: 'CmdOrCtrl+Shift+S', click: accion('guardarComo') },
@@ -188,6 +195,9 @@ function destinos() {
 }
 
 alPintarCompuesto(pintarCompuesto);
+// La vista previa de una secuencia puesta dentro de otra (electron/secuencias.mjs).
+const secuencias = crearSecuencias({ trozos: () => motorTrozos(), cache: CACHE });
+alPintarSecuencia(secuencias.copia);
 
 // Lo que la vista previa tiene pedido y cómo rehacerlo si desaparece (limpiado o movido en
 // Almacenamiento): el servidor avisa al pedirlo y no estar, y se rehace solo.
@@ -206,7 +216,9 @@ function faltaArchivo(ruta) {
 }
 
 async function prepararMedio(id, medio) {
-  const avisar = (cambios) => enviar('medio:progreso', { id, ...cambios });
+  if (medio.secuencia) medio = secuencias.apuntar(id, medio);
+  // (de una secuencia, solo la última que se ha pedido: la de como estaba antes ya no se enseña)
+  const avisar = (cambios) => (!medio.secuencia || secuencias.esLaUltima(id, medio.clave)) && enviar('medio:progreso', { id, ...cambios });
   if (medio.incluido) {
     // Color, degradado o textura: su PNG (electron/incluidos.mjs) hace también de miniatura.
     try {
@@ -222,9 +234,9 @@ async function prepararMedio(id, medio) {
   try {
     if (medio.compuesto) {
       // Clip unido: su montaje de dentro, pintado al tamaño de un proxy (y de ahí la tira y la onda).
-      const p = await proxy(medio, (pct) => avisar({ proxyPct: pct }));
+      const p = await proxy(medio, (pct) => avisar({ proxyPct: Math.min(0.99, pct) }));
       siFalta(p, () => prepararMedio(id, medio));
-      avisar({ proxyPct: 1, urlProxy: servidor.url(p) });
+      avisar({ proxyPct: 1, urlProxy: servidor.url(p), error: undefined });
       const conArchivo = { ...medio, ruta: p };
       tira(conArchivo).then((info) => avisar({ tira: { ...info, url: servidor.url(info.ruta) } })).catch(() => {});
       if (medio.audio) onda(conArchivo).then((picos) => avisar({ picos })).catch(() => {});
@@ -314,8 +326,6 @@ ipcMain.handle('proyecto:abrir', async () => {
   return { ruta: r.filePaths[0], json: abrirProyecto(r.filePaths[0]) };
 });
 
-// Seguro: si el autoguardado que hay es de OTRO proyecto con cambios sin guardar (p. ej. se
-// pulsa «Nuevo» sin guardar), antes de pisarlo se copia a copias/ (se quedan las 20 últimas).
 // Exportación por trozos por detrás (ver trozos.mjs). La firma cambia con cada versión del motor
 // de exportación o de la vista previa, y entonces los trozos viejos dejan de valer.
 let trozos = null;
@@ -328,7 +338,7 @@ function motorTrozos() {
       h.update(fs.readFileSync(path.join(AQUI, f)));
     } catch {}
   }
-  for (const f of ['incluidos.mjs', 'fondo.mjs', 'pila.mjs', 'mascaras.mjs', 'borroso.mjs', '../shared/pila.mjs', '../shared/mascaras.mjs', '../shared/borroso.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
+  for (const f of ['secuencias.mjs', '../shared/secuencias.mjs', '../shared/compuestos.mjs', 'incluidos.mjs', 'fondo.mjs', 'pila.mjs', 'mascaras.mjs', 'borroso.mjs', '../shared/pila.mjs', '../shared/mascaras.mjs', '../shared/borroso.mjs']) h.update(fs.readFileSync(path.join(AQUI, f)));
   try {
     h.update(fs.readdirSync(path.join(AQUI, '..', 'dist', 'assets')).sort().join(','));
   } catch {}
@@ -357,6 +367,7 @@ registrarAlmacenamiento({
   cache: CACHE,
   dirTrozos: path.join(app.getPath('userData'), 'trozos'),
   trozos: () => motorTrozos(),
+  otras: () => autoguardado.otras(),
   proyectos: () => {
     let recientes = [];
     try {
@@ -374,34 +385,13 @@ registrarAlmacenamiento({
   },
 });
 
-ipcMain.handle('proyecto:autoguardar', async (_e, json) => {
-  try {
-    const e = JSON.parse(json);
-    // En las fotos del visor (pruebas) no se adelantan trozos: gastarían disco y CPU.
-    if (e?.proyecto && !exportActual && !process.env.AIFY_FILM_VISOR && !process.env.AIFY_FILM_SIN_TROZOS) motorTrozos().cambio(sanearProyecto(e.proyecto));
-  } catch {}
-  try {
-    if (fs.existsSync(AUTOGUARDADO())) {
-      const viejo = JSON.parse(fs.readFileSync(AUTOGUARDADO(), 'utf8'));
-      const nuevo = JSON.parse(json);
-      const otro = (viejo.ruta || viejo.proyecto?.nombre) !== (nuevo.ruta || nuevo.proyecto?.nombre);
-      // Un proyecto vacío nunca pisa a otro sin guardar que tiene clips (pasó el 2026-12-05 al
-      // recargar: entró un «Sin título» vacío y se llevó el montaje). Se guarda cuando tenga algo.
-      if (otro && !viejo.guardado && viejo.proyecto?.clips?.length && !nuevo.proyecto?.clips?.length) return true;
-      if (otro && !viejo.guardado && viejo.proyecto?.clips?.length) {
-        const dir = path.join(app.getPath('userData'), 'copias');
-        fs.mkdirSync(dir, { recursive: true });
-        fs.copyFileSync(AUTOGUARDADO(), path.join(dir, `autoguardado-${new Date().toISOString().replace(/[:.]/g, '-')}.aifyfilm`));
-        const lista = fs.readdirSync(dir).filter((f) => f.endsWith('.aifyfilm')).sort();
-        for (const f of lista.slice(0, Math.max(0, lista.length - 20))) fs.unlinkSync(path.join(dir, f));
-      }
-    }
-  } catch {
-    /* el seguro nunca impide guardar */
-  }
-  escribirEntero(AUTOGUARDADO(), json);
-  return true;
+const autoguardado = crearAutoguardado({
+  ruta: AUTOGUARDADO,
+  copias: () => path.join(app.getPath('userData'), 'copias'),
+  // En las fotos del visor (pruebas) no se adelantan trozos: gastarían disco y CPU.
+  alCambiar: (proyecto) => !exportActual && !process.env.AIFY_FILM_VISOR && !process.env.AIFY_FILM_SIN_TROZOS && motorTrozos().cambio(proyecto),
 });
+ipcMain.handle('proyecto:autoguardar', async (_e, d) => autoguardado.guardar(d));
 ipcMain.handle('proyecto:recuperar', async () => (fs.existsSync(AUTOGUARDADO()) ? fs.readFileSync(AUTOGUARDADO(), 'utf8') : null));
 
 ipcMain.handle('exportar:destinos', async () => destinos());
@@ -567,7 +557,9 @@ async function siluetasDe(p, clips) {
  * gráficos, sus capturas y las siluetas de su escena (los vídeos que tiene debajo).
  */
 async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas = banderasCapas(proyecto)) {
-  if (!banderas.capas) return null;
+  // Las de las secuencias que lleva dentro, para el tramo suyo que se ve (electron/secuencias.mjs).
+  const dentro = await capasDentro(proyecto, dir, ventana, prepararCapas);
+  if (!banderas.capas) return dentro && { dentro };
   const pila = pilaDeCapas(proyecto, { conPersona: banderas.subDetras && banderas.delante });
   const tandas = tandasDe(pila);
   const fotos = tandas.map((t) => fotosDeTanda(proyecto, t, banderas, tandas.length === 1));
@@ -599,7 +591,7 @@ async function prepararCapas(proyecto, dir, alProgreso, ventana = null, banderas
     const silueta = efSil.length ? { ...(await siluetasDe(escena, efSil)), efectos: efSil.map((c) => ({ start: c.start, dur: c.dur, grafico: c.grafico })) } : null;
     listas.push({ fotografiada: true, textosMov, negativoMov, persona, textosDelanteMov, negativoDelanteMov, flash, silueta, titulos: banderas.titulos });
   }
-  return { pila, tandas: listas };
+  return { pila, tandas: listas, ...(dentro ? { dentro } : {}) };
 }
 
 /** ¿Hay ya algo con ese nombre? (la ventana de exportar lo dice antes de empezar). */
@@ -613,7 +605,7 @@ const parcialDe = (salida) => path.join(path.dirname(salida), `.${path.basename(
 
 ipcMain.handle('exportar:empezar', async (_e, recibido, op) => {
   if (exportActual) throw new Error('Ya hay una exportación en marcha');
-  const proyecto = sanearProyecto(recibido);
+  const proyecto = resolverSecuencias(sanearProyecto(recibido));
   const base = nombreExportado(op.fecha, op.pieza);
   const linea = destinos().some((d) => d.linea === op.linea) ? op.linea : 'otros';
   fs.mkdirSync(carpetaDestino(op.carpeta), { recursive: true });
@@ -1262,20 +1254,22 @@ function buscarProyectos() {
   return out;
 }
 const MINIS = path.join(CACHE, 'minis');
+/** El proyecto por una secuencia con algo montado (si la que se quedó abierta está vacía, la primera que no). */
+const conAlgo = (p) => (p.clips?.length || !Array.isArray(p.secuencias) ? p : { ...p, clips: p.secuencias.find((s) => s?.clips?.length)?.clips ?? [] });
 ipcMain.handle('inicio:proyectos', async () => {
   fs.mkdirSync(MINIS, { recursive: true });
   const lista = [];
   for (const ruta of buscarProyectos()) {
     try {
       const st = fs.statSync(ruta);
-      const p = JSON.parse(leerProyecto(ruta));
+      const p = conAlgo(JSON.parse(leerProyecto(ruta)));
       const texto = (x) => (typeof x === 'string' ? textoLlano(x) : null);
       const clips = (p.clips || []).filter((c) => c.medio && p.medios?.[c.medio]);
       const duracion = clips.reduce((a, c) => Math.max(a, c.start + c.dur), 0);
       // Miniatura: un fotograma del primer clip de vídeo (en caché por proyecto y fecha).
-      const v = clips.filter((c) => p.medios[c.medio].tipo !== 'audio').sort((a, b) => a.start - b.start)[0];
+      const v = clips.filter((c) => p.medios[c.medio].tipo !== 'audio' && !p.medios[c.medio].secuencia).sort((a, b) => a.start - b.start)[0];
       const mini = path.join(MINIS, `${Buffer.from(ruta).toString('base64url').slice(-60)}-${Math.round(st.mtimeMs)}.jpg`);
-      lista.push({ ruta, nombre: texto(p.nombre) || path.basename(ruta, '.aifyfilm'), formato: texto(p.formato), cliente: texto(p.cliente), plantilla: texto(p.plantilla), modificado: st.mtimeMs, duracion, brutos: Object.keys(p.medios || {}).length, mini, fuente: v ? { ruta: p.medios[v.medio].ruta, t: v.in + Math.min(1, v.dur / 2) } : null });
+      lista.push({ ruta, nombre: texto(p.nombre) || path.basename(ruta, '.aifyfilm'), formato: texto(p.formato), cliente: texto(p.cliente), plantilla: texto(p.plantilla), modificado: st.mtimeMs, duracion, brutos: Object.values(p.medios || {}).filter((m) => !m?.secuencia).length, ...(Array.isArray(p.secuencias) && p.secuencias.length > 1 ? { secuencias: p.secuencias.length } : {}), mini, fuente: v ? { ruta: p.medios[v.medio].ruta, t: v.in + Math.min(1, v.dur / 2) } : null });
     } catch {}
   }
   lista.sort((a, b) => b.modificado - a.modificado);
@@ -1295,7 +1289,7 @@ ipcMain.handle('inicio:proyectos', async () => {
 ipcMain.handle('inicio:hayAutoguardado', async () => {
   try {
     const d = JSON.parse(fs.readFileSync(AUTOGUARDADO(), 'utf8'));
-    return d.proyecto?.clips?.length ? { nombre: d.proyecto.nombre, ruta: d.ruta, guardado: d.guardado } : null;
+    return hayMontaje(d.proyecto) ? { nombre: d.proyecto.nombre, ruta: d.ruta, guardado: d.guardado } : null;
   } catch {
     return null;
   }
@@ -1364,7 +1358,11 @@ async function exportarSinVentana(rutaTrabajo) {
   const leido = JSON.parse(fs.readFileSync(tr.proyecto, 'utf8'));
   // Un autoguardado ({ proyecto, ruta, guardado }) también vale.
   // (como al abrirlo en la app: los proyectos de antes se ven igual).
-  const proyecto = normalizarProyecto(leido.proyecto && !leido.clips ? leido.proyecto : leido);
+  // (`secuencia`: el nombre o el id de otra que no sea la abierta).
+  const abierto = normalizarProyecto(leido.proyecto && !leido.clips ? leido.proyecto : leido);
+  const cual = abierto.secuencias?.find((s) => s.id === tr.secuencia || s.nombre === tr.secuencia);
+  if (tr.secuencia && !cual) throw new Error(`No hay ninguna secuencia «${tr.secuencia}»`);
+  const proyecto = resolverSecuencias(cual ? activarSecuencia(abierto, cual.id) : abierto);
   const fps = proyecto.fps;
   const a = tr.desde ?? 0;
   const b = Math.min(duracionProyecto(proyecto), tr.hasta ?? Infinity);

@@ -3,7 +3,9 @@
 
 import { useSyncExternalStore } from 'react';
 import { incluidosAlFormato } from '../shared/incluidos.mjs';
-import { proyectoVacio } from '../shared/modelo.mjs';
+import { duracionProyecto, proyectoVacio } from '../shared/modelo.mjs';
+import { activarSecuencia, alDia, conSecuencias, problemaAnidado } from '../shared/secuencias.mjs';
+import { limitarZoom } from '../shared/ventana-linea.mjs';
 import type { EstadoMedio, Palabra, Proyecto } from './tipos';
 
 export type Herramienta = 'seleccion' | 'cuchilla' | 'deslizar';
@@ -66,10 +68,62 @@ export function cambiar(fn: (p: Proyecto) => Proyecto, extra: Partial<Estado> = 
   let despues = fn(antes);
   if (despues.formato !== antes.formato) despues = incluidosAlFormato(despues) as Proyecto;
   if (despues === antes) return;
+  // Una secuencia no puede acabar dentro de sí misma, se ponga como se ponga (soltar, pegar, reemplazar…).
+  const mal = despues.clips !== antes.clips && !problemaAnidado(antes) ? problemaAnidado(despues) : null;
+  if (mal) return avisar(mal);
   pasado.push(antes);
   if (pasado.length > 300) pasado.shift();
   futuro = [];
-  almacen.set((e) => ({ ...e, ...extra, proyecto: despues, guardado: false }));
+  poner(despues, { ...extra, guardado: false });
+}
+
+// ── Secuencias (shared/secuencias.mjs) ────────────────────────────
+// De cada una se recuerda cómo se estaba viendo (zoom, sitio, cabezal y selección), fuera del archivo.
+const vistas = new Map<string, { zoom: number; scroll: number; t: number; seleccion: string[] }>();
+/** Id que recibió la secuencia del proyecto cuando aún era la única. */
+export const laUnica: { id?: string } = {};
+const cajaLinea = () => (typeof document === 'undefined' ? null : document.querySelector<HTMLElement>('.linea-scroll'));
+
+/** Pone el proyecto; si con eso se pasa a otra secuencia, también la vista que tenía. */
+function poner(proyecto: Proyecto, extra: Partial<Estado> = {}) {
+  const e = almacen.get();
+  const [de, a] = [e.proyecto.secuencia, proyecto.secuencia];
+  if (!de || !a || de === a) return almacen.set((x) => ({ ...x, ...extra, proyecto }));
+  const caja = cajaLinea();
+  vistas.set(de, { zoom: e.zoom, scroll: caja?.scrollLeft ?? 0, t: reloj.get().t, seleccion: e.seleccion });
+  // La primera vez, entera a la vista.
+  const v = vistas.get(a) ?? { zoom: limitarZoom(((caja?.clientWidth ?? 1200) - 196) / Math.max(5, duracionProyecto(proyecto))), scroll: 0, t: 0, seleccion: [] };
+  vistaMedio.set(null);
+  reloj.set({ t: v.t, reproduciendo: false });
+  almacen.set((x) => ({ ...x, zoom: v.zoom, ...extra, seleccion: (extra.seleccion ?? v.seleccion).filter((id) => proyecto.clips.some((c) => c.id === id)), proyecto }));
+  requestAnimationFrame(() => cajaLinea()?.scrollTo({ left: v.scroll }));
+}
+
+/** Pasa a otra secuencia. No es un paso de deshacer: ⌘Z sigue con el último cambio, esté donde esté. */
+export function abrirSecuencia(id: string) {
+  const e = almacen.get();
+  const p = activarSecuencia(e.proyecto, id) as Proyecto;
+  if (p !== e.proyecto && !e.exportando) poner(p);
+}
+/**
+ * Para lo que tarda (tu Claude, medir el sonido…): devuelve una función que vuelve a la secuencia en la que se
+ * empezó, por si mientras se ha abierto otra. Lo que llegue se aplica donde se pidió, y se ve.
+ */
+export function anclarSecuencia() {
+  const antes = almacen.get().proyecto.secuencia;
+  return () => {
+    const id = antes ?? laUnica.id;
+    if (id) abrirSecuencia(id);
+  };
+}
+/** El proyecto con lista de secuencias, antes de crear la segunda. No es un cambio: se ve y se exporta igual. */
+export function conLista(): Proyecto {
+  const p = almacen.get().proyecto;
+  if (p.secuencias?.length) return p;
+  const q = conSecuencias(p) as Proyecto;
+  laUnica.id = q.secuencia;
+  almacen.set((e) => ({ ...e, proyecto: q }));
+  return q;
 }
 
 /** Para arrastres: un paso de deshacer al empezar y luego cambios sin paso. */
@@ -108,20 +162,34 @@ export function ajustar(extra: Partial<Estado>) {
 export function deshacer() {
   const p = pasado.pop();
   if (!p) return;
-  futuro.push(almacen.get().proyecto);
-  almacen.set((e) => ({ ...e, proyecto: p, guardado: false, seleccion: e.seleccion.filter((id) => p.clips.some((c) => c.id === id)) }));
+  volverA(p, futuro, 'Deshecho');
+}
+
+/**
+ * El historial es uno para todo el proyecto, en el orden en que se han hecho las cosas. Si lo que toca deshacer
+ * se hizo en otra secuencia, se abre esa y se dice: nada cambia sin que se vea. Al otro montón (`pila`) va el
+ * proyecto de ahora visto desde esa misma secuencia, para que rehacerlo también lleve a ella.
+ */
+function volverA(p: Proyecto, pila: Proyecto[], verbo: string) {
+  const ahora = almacen.get().proyecto;
+  pila.push(p.secuencia ? (activarSecuencia(ahora, p.secuencia) as Proyecto) : ahora);
+  const q = alDia(p) as Proyecto;
+  const otra = q.secuencia && ahora.secuencia && q.secuencia !== ahora.secuencia;
+  poner(q, { guardado: false, ...(otra ? {} : { seleccion: almacen.get().seleccion.filter((id) => q.clips.some((c) => c.id === id)) }) });
+  if (otra) avisar(`${verbo} en «${q.secuencias?.find((s) => s.id === q.secuencia)?.nombre}».`);
 }
 
 export function rehacer() {
   const p = futuro.pop();
   if (!p) return;
-  pasado.push(almacen.get().proyecto);
-  almacen.set((e) => ({ ...e, proyecto: p, guardado: false, seleccion: e.seleccion.filter((id) => p.clips.some((c) => c.id === id)) }));
+  volverA(p, pasado, 'Rehecho');
 }
 
 export function reiniciarHistorial() {
   pasado.length = 0;
   futuro = [];
+  vistas.clear();
+  laUnica.id = undefined;
 }
 
 // ── Estado de los medios (proxies, ondas, miniaturas) ─────────────

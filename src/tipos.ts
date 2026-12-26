@@ -17,7 +17,14 @@ export interface Medio {
   /** Color, degradado o textura hecho por código, sin archivo (shared/incluidos.mjs). */
   incluido?: Incluido;
   /** Clip unido: su «bruto» es este pequeño montaje (shared/compuestos.mjs), sin archivo propio. */
-  compuesto?: { version: 1; formato: Formato; fps: number; origen: number; pistas: Pista[]; clips: Clip[]; medios: Record<string, Medio> };
+  compuesto?: { version: 1; formato: Formato; fps: number; origen: number; pistas: Pista[]; clips: Clip[]; medios: Record<string, Medio>; secuencia?: boolean };
+  /** Otra secuencia del proyecto, puesta como un clip (shared/secuencias.mjs). Duración, tamaño y clave, al día al abrir la que la lleva. */
+  secuencia?: string;
+}
+/** Una secuencia del proyecto. La abierta solo lleva id y nombre: su montaje está en el propio proyecto. */
+export interface Secuencia extends Partial<Pick<Proyecto, 'formato' | 'fps' | 'pistas' | 'clips' | 'marcadores' | 'rango' | 'ducking' | 'sonoridad' | 'limitador'>> {
+  id: string;
+  nombre: string;
 }
 
 export interface Pista {
@@ -386,6 +393,8 @@ export interface Proyecto {
   clips: Clip[];
   rango?: { a?: number; b?: number }; // tramo marcado con I y O, para exportar solo eso (shared/exportacion.mjs)
   marcadores?: Marcador[]; // marcas en la regla (M), en orden; no salen en el vídeo
+  secuencias?: Secuencia[]; // en el orden de las pestañas; sin poner, una sola (shared/secuencias.mjs)
+  secuencia?: string; // la abierta
 }
 /** Qué se exporta y cómo. */
 export interface OpcionesExportar {
@@ -485,7 +494,7 @@ declare global {
       alProgresoSeguir(fn: (d: { hecho: number; total: number }) => void): () => void;
       alProgresoCaras(fn: (d: { hecho: number; total: number }) => void): () => void;
       frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;
-      proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;
+      proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number; secuencias?: number }[]>;
       alMini(fn: (d: { ruta: string; url: string }) => void): () => void;
       hayAutoguardado(): Promise<{ nombre: string; ruta: string | null; guardado: boolean } | null>;
       abrirEnFinder(ruta: string): Promise<string>;
@@ -497,7 +506,7 @@ declare global {
       rutaDeArchivo(f: File): string;
       guardar(json: string, ruta?: string | null): Promise<string | null>;
       abrir(): Promise<{ ruta: string; json: string } | null>;
-      autoguardar(json: string): Promise<boolean>;
+      autoguardar(d: { proyecto: string; ruta: string | null; guardado: boolean; secuencias: string[] | null; nuevas: Record<string, string> }): Promise<true | { faltan: string[] }>;
       recuperar(): Promise<string | null>;
       destinos(): Promise<Destino[]>;
       elegirCarpeta(): Promise<string | null>;

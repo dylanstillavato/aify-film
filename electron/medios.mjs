@@ -151,9 +151,18 @@ function ffmpegConProgreso(args, duracion, onProgreso) {
 // Los clips unidos no tienen archivo: su «proxy» lo pinta la exportación (main.mjs lo enchufa aquí).
 let pintarUnidos = null;
 export const alPintarCompuesto = (fn) => (pintarUnidos = fn);
+// Y la de otra secuencia puesta dentro, electron/secuencias.mjs.
+let pintarSecuencias = null;
+export const alPintarSecuencia = (fn) => (pintarSecuencias = fn);
 
 export async function proxy(medio, onProgreso) {
   const salida = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
+  if (medio.secuencia) {
+    if (fs.existsSync(salida)) return salida;
+    if (!pintarSecuencias) throw new Error('No se puede preparar la secuencia.');
+    // (sin turno en la cola: si necesita la copia ligera de otra que lleva dentro, se esperarían la una a la otra)
+    return pintarSecuencias(medio, salida, onProgreso);
+  }
   if (medio.compuesto) {
     if (fs.existsSync(salida)) return salida;
     if (!pintarUnidos) throw new Error('No se puede preparar el clip unido.');
@@ -259,7 +268,7 @@ async function hacerTira(medio, ruta, meta) {
     const nT = Math.max(1, Math.min(120, Math.ceil(medio.duracion)));
     // De la copia ligera si ya está: sacar las miniaturas de un 4K largo tenía al Mac ocupado minutos.
     const ligero = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
-    const fuente = !medio.compuesto && fs.existsSync(ligero) && (await proxyValido(ligero)) ? ligero : archivoLocal(medio.ruta);
+    const fuente = !medio.compuesto && !medio.secuencia && fs.existsSync(ligero) && (await proxyValido(ligero)) ? ligero : archivoLocal(medio.ruta);
     const intervalo = medio.duracion / nT;
     await ejecutar(FFMPEG, [
       '-hide_banner', '-y', '-skip_frame', 'nokey', '-i', fuente,

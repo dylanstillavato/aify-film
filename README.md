@@ -15,6 +15,10 @@ mientras cortas. La IA es tu Claude: la cuenta que ya tienes en Claude Code, sin
 - **Montar como en Premiere**: arrastrar un corte (cambia la salida de uno y la entrada del otro),
   ⌘ + arrastrar un borde (recorta y cierra el hueco), ⌥⌘ + arrastrar un clip (se desliza entre sus
   vecinos), Q y W, J/K/L, marcadores (M) y monitor de origen con I, O, insertar (,) y sobrescribir (.).
+- **Varias secuencias en un proyecto**: el vlog en 16:9 y sus reels en 9:16 con los mismos brutos, cada una en
+  su pestaña. Marca un tramo con I y O y pulsa «Sacar», o duplica en otro formato: los vídeos llenan el lienzo
+  nuevo y los textos quedan en la zona segura. Una secuencia se puede poner dentro de otra (arrástrala desde
+  Medios, o «Meter en una secuencia»): doble clic la abre y lo que cambies dentro se ve fuera. Se exportan en cola.
 - **Diseño desde cero** (pestaña Gráficos → «Diseño nuevo»): un editor de formas, texto, imágenes y pluma
   encima del fotograma, con marcos, auto layout, capas, guías y animación por elemento. Se guarda en el
   proyecto y sale igual al exportar. Lo que quieras repetir, a «Mis elementos» (copias sueltas, no enlazadas).
@@ -48,6 +52,7 @@ npm test        # pruebas del modelo de la línea de tiempo
 
 - `shared/modelo.mjs`: modelo de la línea de tiempo (lo usan la interfaz y el exportador).
 - `electron/`: proceso principal, medios (proxies, ondas, miniaturas), servidor local con Range, exportación a ffmpeg.
+- `shared/secuencias.mjs`: varias secuencias por proyecto y una dentro de otra (`electron/secuencias.mjs`: su vista previa).
 - `src/`: interfaz en React (visor + motor de reproducción, línea de tiempo, biblioteca, inspector).
 
 El primer @Film era un fork de FilmCraft; quedó archivado en

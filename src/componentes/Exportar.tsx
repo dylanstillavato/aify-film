@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { duracionProyecto, FORMATOS } from '../../shared/modelo.mjs';
 import { rangoDe, segundosRestantes, textoRestante } from '../../shared/exportacion.mjs';
 import { ajustar, almacen, reloj, useEstado } from '../estado';
-import type { Destino, OpcionesExportar } from '../tipos';
+import { proyectoDe } from '../../shared/secuencias.mjs';
+import { secuenciasDe } from '../secuencias';
+import type { Destino, OpcionesExportar, Proyecto } from '../tipos';
 
 type Que = NonNullable<OpcionesExportar['que']>;
 const QUE: [Que, string, string][] = [
@@ -29,12 +31,22 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   const proyecto = useEstado((e) => e.proyecto);
   const [destinos, setDestinos] = useState<Destino[]>([]);
   const [destino, setDestino] = useState<Destino | null>(null);
+  // Con varias secuencias, cuáles se exportan (en el orden de las pestañas) y con qué nombre cada una.
+  const secuencias = secuenciasDe(proyecto);
+  const varias = secuencias.length > 1;
+  const [elegidas, setElegidas] = useState<string[]>([proyecto.secuencia ?? '']);
+  const [nombres, setNombres] = useState<Record<string, string>>(() => Object.fromEntries(secuencias.map((s) => [s.id, `${slug(proyecto.nombre)}-${slug(s.nombre)}`])));
   const [pieza, setPieza] = useState(slug(proyecto.nombre));
   const [fecha, setFecha] = useState(hoy());
   const [limpia, setLimpia] = useState(true);
   const [rapido, setRapido] = useState(proyecto.formato === '16:9');
   const [que, setQue] = useState<Que>('video');
-  const rango = rangoDe(proyecto);
+  // El fotograma del cabezal es siempre de la abierta.
+  const cola = !varias
+    ? [{ id: '', nombre: '', formato: proyecto.formato, pieza: slug(pieza), p: proyecto }]
+    : secuencias.filter((s) => (que === 'foto' ? s.activa : elegidas.includes(s.id)) && !s.vacia).map((s) => ({ id: s.id, nombre: s.nombre, formato: s.formato, pieza: slug(nombres[s.id] ?? s.nombre), p: proyectoDe(proyecto, s.id) as Proyecto }));
+  const iguales = new Set(cola.map((x) => x.pieza)).size < cola.length;
+  const rango = cola.map((x) => rangoDe(x.p)).find(Boolean) ?? null;
   const [tramo, setTramo] = useState(!!rango);
   const [nombre, setNombre] = useState('');
   const [sustituir, setSustituir] = useState(false);
@@ -42,21 +54,26 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   const [pct, setPct] = useState<number | null>(null);
   const [paso, setPaso] = useState('');
   const [programar, setProgramar] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<{ salida: string; biblioteca: string | null } | null>(null);
+  const [hechos, setHechos] = useState<{ salida: string; biblioteca: string | null }[]>([]);
+  const [cual, setCual] = useState(0); // por cuál va de la cola
   const [error, setError] = useState<string | null>(null);
-  const f = FORMATOS[proyecto.formato];
-  const total = duracionProyecto(proyecto);
+  const total = cola.reduce((x, { p }) => {
+    const r = tramo ? rangoDe(p) : null;
+    return x + (r ? r.b - r.a : duracionProyecto(p));
+  }, 0);
   const ext = QUE.find((x) => x[0] === que)![2];
-  const base = `${fecha}_${slug(pieza)}`;
+  const una = cola.length === 1 ? cola[0] : null;
+  const base = `${fecha}_${una?.pieza ?? ''}`;
   // Si ya hay uno con ese nombre, se dice antes de empezar.
   useEffect(() => {
     if (!destino) return;
     let vivo = true;
-    window.film.nombreExportacion(destino.carpeta, fecha, slug(pieza), ext).then((n) => vivo && setNombre(n), () => vivo && setNombre(''));
+    // (con varias en cola, basta con saber si alguna ya está: «repetido» lleva la primera)
+    Promise.all(cola.map((x) => window.film.nombreExportacion(destino.carpeta, fecha, x.pieza, ext).then((n) => (cola.length === 1 || n !== `${fecha}_${x.pieza}.${ext}` ? n : ''), () => ''))).then((ns) => vivo && setNombre(ns.find(Boolean) ?? ''));
     return () => {
       vivo = false;
     };
-  }, [destino, base, ext, resultado]);
+  }, [destino, fecha, ext, hechos, cola.map((x) => x.pieza).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   const repetido = !!nombre && nombre !== `${base}.${ext}`;
 
   useEffect(() => {
@@ -74,14 +91,17 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   const empezar = async () => {
     if (!destino) return;
     setError(null);
-    setResultado(null);
-    setPct(0);
-    setPaso('');
-    setDesde(Date.now());
+    setHechos([]);
     ajustar({ exportando: true });
     try {
-      const r = await window.film.exportar(almacen.get().proyecto, { carpeta: destino.carpeta, pieza: slug(pieza), fecha, limpia, rapido, linea: destino.linea, que, tramo: tramo && !!rango, t: reloj.get().t, sustituir: sustituir && repetido });
-      setResultado(r);
+      for (const [i, x] of cola.entries()) {
+        setCual(i);
+        setPct(0);
+        setPaso('');
+        setDesde(Date.now());
+        const r = await window.film.exportar(x.p, { carpeta: destino.carpeta, pieza: x.pieza, fecha, limpia, rapido: rapido && (cola.length === 1 || x.formato === '16:9'), linea: destino.linea, que, tramo: tramo && !!rango, t: reloj.get().t, sustituir: sustituir && repetido });
+        setHechos((h) => [...h, r]);
+      }
       // Recordar el destino para la próxima vez (sin paso de deshacer).
       ajustar({ proyecto: { ...almacen.get().proyecto, cliente: destino.linea } });
     } catch (e: any) {
@@ -108,7 +128,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
       <div className="modal">
         <h3>Exportar</h3>
         <div className="dato tenue">
-          {f.nombre} · {f.w}×{f.h} · {proyecto.fps} fps · {(tramo && rango ? rango.b - rango.a : total).toFixed(1).replace('.', ',')} s
+          {una ? `${FORMATOS[una.formato].nombre} · ${FORMATOS[una.formato].w}×${FORMATOS[una.formato].h} · ${una.p.fps} fps` : `${cola.length} secuencias, una detrás de otra`} · {total.toFixed(1).replace('.', ',')} s
           {que === 'video' ? ' · H.264 16 Mbps bt709 · AAC 48 kHz' : que === 'audio' ? ' · WAV 24 bits 48 kHz' : ''}
         </div>
         <label className="campo campo-texto">
@@ -121,10 +141,24 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
             ))}
           </select>
         </label>
-        <label className="campo campo-texto">
-          <span>Pieza</span>
-          <input value={pieza} onChange={(e) => setPieza(e.target.value)} />
-        </label>
+        {varias && que !== 'foto' ? (
+          <div className="exportar-secuencias" role="group" aria-label="Secuencias que se exportan">
+            {secuencias.map((s) => (
+              <label key={s.id} title={s.vacia ? 'Está vacía' : undefined}>
+                <input type="checkbox" disabled={s.vacia || pct !== null} checked={elegidas.includes(s.id) && !s.vacia} onChange={(e) => setElegidas((x) => (e.target.checked ? [...x, s.id] : x.filter((k) => k !== s.id)))} />
+                <span className="sec-nombre">
+                  {s.nombre} <span className="tenue mini">{s.formato} · {s.duracion.toFixed(1).replace('.', ',')} s{s.activa ? ' · abierta' : ''}</span>
+                </span>
+                <input aria-label={`Nombre del archivo de ${s.nombre}`} value={nombres[s.id] ?? ''} disabled={!elegidas.includes(s.id) || pct !== null} onChange={(e) => setNombres((x) => ({ ...x, [s.id]: e.target.value }))} />
+              </label>
+            ))}
+          </div>
+        ) : varias ? null : (
+          <label className="campo campo-texto">
+            <span>Pieza</span>
+            <input value={pieza} onChange={(e) => setPieza(e.target.value)} />
+          </label>
+        )}
         <label className="campo campo-texto">
           <span>Publicación</span>
           <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
@@ -146,17 +180,18 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
             <option value="__otra">Otra carpeta…</option>
           </select>
         </label>
-        <div className="dato tenue ruta">{destino ? `${destino.carpeta}/${sustituir && repetido ? `${base}.${ext}` : nombre || `${base}.${ext}`}` : ''}</div>
+        <div className="dato tenue ruta">{destino ? `${destino.carpeta}/${una ? (sustituir && repetido ? `${base}.${ext}` : nombre || `${base}.${ext}`) : ''}` : ''}</div>
+        {iguales && <div className="error">Hay dos con el mismo nombre de archivo: cambia uno.</div>}
         {repetido && (
           <label className="casilla">
             <input type="checkbox" checked={sustituir} onChange={(e) => setSustituir(e.target.checked)} />
-            Ya hay un «{base}.{ext}»: sustituirlo (si no, se guarda al lado con un número)
+            {una ? `Ya hay un «${base}.${ext}»: sustituirlo (si no, se guarda al lado con un número)` : 'Alguno de esos archivos ya está: sustituirlos (si no, se guardan al lado con un número)'}
           </label>
         )}
         {rango && que !== 'foto' && (
           <label className="casilla">
             <input type="checkbox" checked={tramo} onChange={(e) => setTramo(e.target.checked)} />
-            Solo el tramo marcado con I y O ({(rango.b - rango.a).toFixed(1).replace('.', ',')} s)
+            {una ? `Solo el tramo marcado con I y O (${(rango.b - rango.a).toFixed(1).replace('.', ',')} s)` : 'Solo el tramo marcado con I y O, en las que lo tengan'}
           </label>
         )}
         {que === 'video' && (
@@ -167,7 +202,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
         </label>
         <label className="casilla">
           <input type="checkbox" checked={rapido} onChange={(e) => setRapido(e.target.checked)} />
-          Rápido con el codificador del Mac (para largos de YouTube; los reels mejor sin marcar)
+          Rápido con el codificador del Mac ({una ? 'para largos de YouTube; los reels mejor sin marcar' : 'solo en las de 16:9'})
         </label>
           </>
         )}
@@ -177,10 +212,10 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
             <span>{Math.round(pct * 100)}%</span>
           </div>
         )}
-        {pct !== null && <p className="ayuda">{[paso, falta && `faltan ${falta}`].filter(Boolean).join(' · ')}</p>}
+        {pct !== null && <p className="ayuda">{[cola.length > 1 && `${cual + 1} de ${cola.length}: ${cola[cual]?.nombre}`, paso, falta && `faltan ${falta}`].filter(Boolean).join(' · ')}</p>}
         {error && <pre className="error">{error}</pre>}
-        {resultado && (
-          <div className="hecho">
+        {hechos.map((resultado) => (
+          <div className="hecho" key={resultado.salida}>
             Listo: {resultado.salida.split('/').pop()}
             {resultado.biblioteca && <div className="tenue">{resultado.biblioteca}</div>}
             <button className="boton-sec" onClick={() => window.film.mostrarEnFinder(resultado.salida)}>
@@ -192,7 +227,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
               </button>
             )}
           </div>
-        )}
+        ))}
         <div className="modal-botones">
           {pct !== null ? (
             <button className="boton-sec" onClick={() => window.film.cancelarExportacion()}>
@@ -203,8 +238,8 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
               <button className="boton-sec" onClick={cerrar}>
                 Cerrar
               </button>
-              <button className="boton" disabled={!destino || !proyecto.clips.length} onClick={empezar}>
-                Exportar
+              <button className="boton" disabled={!destino || iguales || !cola.length || cola.some((x) => !x.p.clips.length)} onClick={empezar}>
+                {cola.length > 1 ? `Exportar ${cola.length}` : 'Exportar'}
               </button>
             </>
           )}
