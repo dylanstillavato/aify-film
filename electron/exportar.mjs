@@ -15,6 +15,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { prepararFuentes } from './fuentes.mjs';
+import { comprobarGrafo, comprobarLook, valorGrafo } from './grafos.mjs';
+import { archivoLocal } from './rutas.mjs';
+import { esLook, sanearMedio } from '../shared/sanear.mjs';
 import { construirAss } from './subtitulos.mjs';
 import { filtrosCamara } from '../shared/efectos.mjs';
 import { FOTOGRAMAS_SILUETA, blendSilueta, claveMascaraSilueta, comandosPasoBajo, estiloSilueta, expresionCurva, expresionesSilueta, filtrosMascaraSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO, siluetaFotograma } from '../shared/documental.mjs';
@@ -501,10 +504,11 @@ export function geqZona(W, H, r, R) {
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
 export function leerLook(ruta) {
   if (!ruta) return null;
-  if (ruta.endsWith('.cube')) return `lut3d=file='${ruta.replace(/'/g, "'\\''")}'`;
-  const txt = fs.readFileSync(ruta, 'utf8').trim();
+  if (!esLook(ruta)) throw new Error('Un look es un archivo .cube o .ffgraph de este Mac.');
+  if (/\.cube$/i.test(ruta)) return `lut3d=file=${valorGrafo(ruta)}`;
+  const txt = fs.readFileSync(archivoLocal(ruta), 'utf8').trim();
   const m = txt.match(/^\[in\]([\s\S]*)\[out\]$/);
-  return (m ? m[1] : txt).trim();
+  return comprobarLook((m ? m[1] : txt).trim());
 }
 
 /**
@@ -796,7 +800,7 @@ export function construirGrafo(proyecto, op = {}) {
     const j = prisa && !corte && !conAlfa && color.length && esPuntual(look) ? dondeReduce(geo, medio(c).ancho * medio(c).alto) : -1;
     if (j < 0) return [...color, ...aColoresDeVideo(m), ...negro, ...filtrosGiro(c), ...(corte ? [corte] : []), ...geo];
     // Un .cube da igual a cuántos bits; un .ffgraph puede llevar números a la escala del bruto.
-    const formato = !c.look || c.look.endsWith('.cube') ? 'gbrp10le' : prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
+    const formato = !c.look || /\.cube$/i.test(c.look) ? 'gbrp10le' : prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
     // (exact: en 4:2:0, crop redondea a pares y la imagen se corría una fracción de píxel)
     const antes = geo.slice(0, j + 1).map((x) => (x.startsWith('crop=') ? `${x}:exact=1` : x));
     return [...filtrosGiro(c), ...antes, `format=${formato}`, ...color, ...negro, ...geo.slice(j + 1)];
@@ -1797,7 +1801,7 @@ const CODIF_AUDIO = ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'];
 /** Argumentos de ffmpeg para una salida (`limpia` = copia de Biblioteca). */
 export function argsFfmpeg(proyecto, { salida, scriptGrafo, rapido = false, limpia = false, extras = null, prisa = null }) {
   const g = construirGrafo(proyecto, { limpia, dirTmp: path.dirname(scriptGrafo), extras, prisa });
-  fs.writeFileSync(scriptGrafo, g.grafo);
+  fs.writeFileSync(scriptGrafo, comprobarGrafo(g.grafo));
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
   for (const e of prisa ? conChip(g.entradas, prisa.fichas) : g.entradas) args.push(...e);
   args.push(...argsGrafo(scriptGrafo), '-map', '[vout]', '-map', '[aout]');
@@ -1896,7 +1900,7 @@ export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpi
   let cancelado = false;
   const pasadaTrozo = async (prisa) => {
     const g = construirGrafo(proyecto, { dirTmp, extras, ventana, soloVideo: true, limpia, prisa });
-    fs.writeFileSync(script, g.grafo);
+    fs.writeFileSync(script, comprobarGrafo(g.grafo));
     const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
     const entradas = prisa ? conChip(g.entradas, prisa.fichas) : g.entradas;
     // (para probar la vuelta atrás: AIFY_FILM_ROMPER=1 estropea solo el camino rápido)
@@ -1942,7 +1946,7 @@ export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpi
 export function exportarAudio(proyecto, { salida, dirTmp, limpia = false, onProgreso, alHijo }) {
   const g = construirGrafo(proyecto, { dirTmp, soloAudio: true, limpia });
   const script = path.join(dirTmp, 'grafo-audio.txt');
-  fs.writeFileSync(script, g.grafo);
+  fs.writeFileSync(script, comprobarGrafo(g.grafo));
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
   for (const e of g.entradas) args.push(...e);
   args.push(...argsGrafo(script), '-map', '[aout]', '-vn', ...CODIF_AUDIO, '-t', n(g.total), salida);
@@ -1964,14 +1968,15 @@ export function unirTrozos(trozos, audio, { salida, total, dirTmp, alHijo }) {
 // de dentro va a calidad completa en el propio grafo (construirGrafo → montarCompuesto).
 
 /** Pinta el compuesto `medio` a `salida` (mp4 del tamaño de un proxy). Devuelve la ruta. */
-export async function pintarCompuesto(medio, salida, onProgreso) {
+export async function pintarCompuesto(recibido, salida, onProgreso) {
+  const medio = sanearMedio(recibido);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-unidos-'));
   try {
     const pv = proyectoCompuesto(medio);
     const g = construirGrafo(pv, { dirTmp: tmp });
     const escala = medio.ancho >= medio.alto ? 'scale=-2:720' : 'scale=720:-2';
     const script = path.join(tmp, 'grafo.txt');
-    fs.writeFileSync(script, `${g.grafo};\n[vout]${escala}:flags=bicubic,format=yuv420p[vproxy]`);
+    fs.writeFileSync(script, `${comprobarGrafo(g.grafo)};\n[vout]${escala}:flags=bicubic,format=yuv420p[vproxy]`);
     const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
     for (const e of g.entradas) args.push(...e);
     const parcial = path.join(tmp, 'unidos.mp4');
