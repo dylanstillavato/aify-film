@@ -68,7 +68,7 @@ function textoEn(x: number, y: number) {
   for (const el of els) {
     const r = document.createRange();
     r.selectNodeContents(el);
-    const b = r.getBoundingClientRect();
+    const b = (el.querySelector('[data-caja]') ?? r).getBoundingClientRect();
     const m = 8;
     if (b.width && x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m && !tapado(el.dataset.clip!, x, y)) return el.dataset.clip!;
   }

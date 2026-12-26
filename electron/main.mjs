@@ -20,6 +20,7 @@ import { FORMATOS, duracionProyecto, normalizarProyecto, rangosDe, tramosArriba 
 import { EFECTOS_SILUETA } from '../shared/documental.mjs';
 import { banderasCapas, conVentana, escenaDeTanda, fotosDeTanda, pideSilueta, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
 import { esTitulo } from '../shared/pistas.mjs';
+import { mediosDeGrafico } from '../shared/lamina.mjs';
 import { seguirPunto } from './seguimiento.mjs';
 import { CACHE, alPintarCompuesto, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
@@ -417,10 +418,10 @@ async function capturarSubtitulos(proyecto, dir, alProgreso, foto, ventana = nul
     if (process.env.VITE_DEV_URL) await win.loadURL(`${process.env.VITE_DEV_URL}#capa-textos`);
     else await win.loadFile(path.join(AQUI, '..', 'dist', 'index.html'), { hash: 'capa-textos' });
     for (let i = 0; i < 50 && !(await win.webContents.executeJavaScript('!!window.__pintar')); i++) await new Promise((r) => setTimeout(r, 100));
-    // Imágenes y vídeos que salen dentro de los efectos (muro, órbita, tarjeta, sello).
+    // Imágenes y vídeos que salen dentro de los efectos (muro, órbita, tarjeta, sello) y de los diseños.
     const urls = {};
     for (const c of subs) {
-      for (const id of String(c.grafico?.datos?.medios || '').split(',').filter(Boolean)) {
+      for (const id of mediosDeGrafico(c.grafico)) {
         const m = proyecto.medios[id];
         if (!m || urls[id]) continue;
         urls[id] = servidor.url(m.tipo === 'video' ? await proxy(m, () => {}) : m.ruta);

@@ -513,6 +513,7 @@ export type TipoGrafico =
   | 'tarjetaflotante' // tarjeta casi negra con iconos que se llena línea a línea (estilo Mejuto)
   | 'marcador' // marcador de la semana: etiqueta, valor que sube en sus claves, objetivo y barra
   | 'llamada' // globo de llamada estilo notificación de iOS: llamando…, tiempo y estado final
+  | 'diseno' // diseño hecho desde cero en el editor de diseño (grafico.lamina, shared/lamina.mjs)
   | 'lupa' | 'portatil' | 'movil' | 'casa' | 'llave' | 'bombilla' | 'reloj' | 'dinero' | 'ubicacion' | 'check' | 'subida' | 'corazon';
 /** Motion graphic: tipo, sus datos (texto, valores…), tamaño y altura en pantalla. */
 export interface Grafico {
@@ -524,6 +525,135 @@ export interface Grafico {
   color?: string; // color del texto
   acento?: string; // punto final de la gráfica, palabra destacada del titular, destellos
   fondo?: string; // tarjeta de la gráfica o del comentario
+  lamina?: Lamina; // tipo «diseno»: su documento
+}
+
+// ── Diseños (shared/lamina.mjs) ───────────────────────────────────────
+/** Un diseño: un árbol de nodos sobre un lienzo del tamaño del proyecto (1080 en el lado corto). */
+export interface Lamina {
+  v: 1;
+  ancho: number;
+  alto: number;
+  nodos: Nodo[]; // de abajo arriba, como se pintan
+}
+export type TipoNodo = 'marco' | 'grupo' | 'rect' | 'elipse' | 'poligono' | 'estrella' | 'linea' | 'trazado' | 'texto' | 'imagen';
+export interface Parada {
+  p: number; // 0-1
+  color: string; // #RRGGBB
+  op?: number;
+}
+export interface Pintura {
+  tipo: 'solido' | 'lineal' | 'radial' | 'angular' | 'imagen';
+  color?: string;
+  op?: number;
+  oculta?: boolean;
+  paradas?: Parada[];
+  x1?: number; // degradados: de dónde a dónde, en partes de la caja
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  medio?: string; // imagen: id del medio del proyecto
+  razon?: number; // ancho / alto de la imagen
+  ajuste?: 'llenar' | 'encajar' | 'estirar';
+  zoom?: number; // llenar: ampliada (1 = lo justo) y hacia dónde
+  fx?: number;
+  fy?: number;
+}
+export interface EfectoNodo {
+  tipo: 'sombra' | 'interior' | 'desenfoque';
+  oculto?: boolean;
+  color?: string;
+  op?: number;
+  x?: number;
+  y?: number;
+  radio: number; // px del desenfoque
+  crece?: number;
+}
+export interface PasoNodo {
+  tipo: TipoEntrada | 'dibuja';
+  dur?: number;
+  fuerza?: number;
+  curva?: PasoEntrada['curva'];
+  retraso?: number; // s desde que empieza el diseño (entrada) o antes de que acabe (salida)
+}
+export type Restriccion = 'ini' | 'fin' | 'ambos' | 'centro' | 'escala';
+export interface AutoLayout {
+  dir: 'h' | 'v';
+  hueco: number;
+  relleno: [number, number, number, number]; // arriba, derecha, abajo, izquierda
+  eje: 'ini' | 'centro' | 'fin' | 'entre';
+  cruz: 'ini' | 'centro' | 'fin';
+  ancho: 'fijo' | 'contenido';
+  alto: 'fijo' | 'contenido';
+}
+export interface Nodo {
+  id: string;
+  tipo: TipoNodo;
+  nombre?: string;
+  x: number; // esquina de su caja sin girar, en el sistema de su padre
+  y: number;
+  ancho: number;
+  alto: number;
+  giro?: number; // grados, alrededor del centro
+  espejoX?: boolean;
+  espejoY?: boolean;
+  opacidad?: number;
+  fusion?: string;
+  oculto?: boolean;
+  bloqueado?: boolean;
+  rellenos?: Pintura[]; // de abajo arriba
+  bordes?: Pintura[];
+  grosor?: number;
+  lado?: 'dentro' | 'centro' | 'fuera';
+  guion?: number;
+  hueco?: number;
+  remate?: 'plano' | 'redondo' | 'cuadrado';
+  union?: 'pico' | 'redonda' | 'bisel';
+  radio?: number | number[];
+  efectos?: EfectoNodo[];
+  fijaX?: Restriccion; // cómo se pega a su marco cuando cambia de tamaño
+  fijaY?: Restriccion;
+  llenaX?: boolean; // en un marco con auto layout: ocupa lo que quede
+  llenaY?: boolean;
+  suelto?: boolean; // en un marco con auto layout: no cuenta para la colocación
+  anima?: { entra?: PasoNodo; sale?: PasoNodo };
+  // marco y grupo
+  hijos?: Nodo[];
+  recorta?: boolean;
+  auto?: AutoLayout;
+  escalona?: { paso: number; inverso?: boolean; entra?: PasoNodo; sale?: PasoNodo };
+  // figuras
+  arco?: { ini: number; barre: number; hueco: number };
+  lados?: number;
+  puntas?: number;
+  interior?: number;
+  puntaIni?: string;
+  puntaFin?: string;
+  trazos?: { cerrado: boolean; puntos: PuntoPluma[] }[]; // en partes de la caja (0 … 1)
+  // texto
+  texto?: string;
+  modo?: 'ancho' | 'alto' | 'fijo'; // ancho automático, alto automático o caja fija
+  fuente?: string;
+  archivoFuente?: string | null;
+  peso?: number;
+  cursiva?: boolean;
+  tam?: number;
+  interlineado?: number; // × el tamaño (sin poner, 1,2)
+  espaciado?: number; // em
+  alinear?: 'izq' | 'centro' | 'der' | 'justo';
+  alinearV?: 'arriba' | 'medio' | 'abajo';
+  letras?: 'normal' | 'mayusculas' | 'minusculas';
+  subrayado?: boolean;
+}
+/** Un elemento guardado («Mis elementos»): copias independientes, con las imágenes que lleva. */
+export interface ElementoGuardado {
+  id: string;
+  nombre: string;
+  ancho: number;
+  alto: number;
+  nodos: Nodo[];
+  medios: Record<string, Medio>;
+  creado: number;
 }
 
 export type Entrada = 'desliza' | 'fundido' | 'pop' | 'sube' | 'baja' | 'zoom' | 'encoge' | 'golpe';
@@ -551,6 +681,21 @@ declare global {
       elegirCarpeta(): Promise<string | null>;
       limpiar(tipo: 'medios' | 'trozos', rutas: string[], destino: string | null): Promise<{ hechos: number; bytes: number; errores: string[]; carpeta: string | null; resumen: ResumenAlmacen }>;
       alEspacio(fn: (d: EspacioDisco) => void): () => void;
+    };
+  }
+}
+
+/** Editor de diseño (electron/elementos.mjs). */
+declare global {
+  interface Window {
+    filmDiseno: {
+      fotoVentana(r: { x: number; y: number; width: number; height: number }): Promise<string | null>;
+      elegirImagenes(): Promise<string[]>;
+      elegirFuente(): Promise<string | null>;
+      elementos(): Promise<ElementoGuardado[]>;
+      guardarElemento(e: Omit<ElementoGuardado, 'id' | 'creado'>): Promise<ElementoGuardado>;
+      renombrarElemento(id: string, nombre: string): Promise<boolean>;
+      borrarElemento(id: string): Promise<boolean>;
     };
   }
 }
