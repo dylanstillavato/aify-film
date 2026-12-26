@@ -19,6 +19,7 @@ import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
 import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
 import { LienzoBorroso } from './borrosoVisor';
 import { marcha } from './marcha';
+import { porPista } from '../shared/ventana-linea.mjs';
 import { crearGrupo, FondoVisor } from './fondoVisor';
 import { crearMarco, movido, vestirMarco, type Movido } from './movimientoVisor';
 import { conOpacidad, esAjuste, hayPila } from '../shared/pila.mjs';
@@ -438,7 +439,7 @@ class MotorPista {
   /** Clips de la pista (en vídeo, con los fundidos resueltos), recalculados solo si cambian. */
   private piezas(p: Proyecto): Clip[] {
     if (this.cachePiezas.clips !== p.clips) {
-      const propios = p.clips.filter((c) => c.pista === this.pistaId);
+      const propios = (porPista(p.clips).get(this.pistaId) ?? []).slice();
       this.cachePiezas = { clips: p.clips, lista: this.esVideo ? piezasPista(propios.filter((c) => !esAjuste(p.medios[c.medio])), p.medios, p.fps) : propios.sort((a, b) => a.start - b.start) };
     }
     return this.cachePiezas.lista;
@@ -686,14 +687,15 @@ export class Motor {
     let listo = true;
     let completo = true;
     // Pista maestra: la primera de voz con un clip sonando bajo el cabezal (si no, la primera de audio).
-    const activaEn = (id: string) => p.clips.some((c) => c.pista === id && c.medio && t >= c.start && t < fin(c));
+    const clipsDe = porPista(p.clips);
+    const activaEn = (id: string) => !!clipsDe.get(id)?.some((c) => c.medio && t >= c.start && t < fin(c));
     const audios = p.pistas.filter((x) => x.tipo === 'audio');
     const maestra = (audios.find((x) => x.papel === 'voz' && activaEn(x.id)) || audios.find((x) => activaEn(x.id)))?.id ?? null;
     this.tiempoMaestro = null;
     // Música por debajo de la voz (como el ducking de la exportación).
     const vozActiva =
       p.ducking !== false &&
-      p.pistas.some((x) => x.papel === 'voz' && !x.muda && p.clips.some((c) => c.pista === x.id && t >= c.start && t < fin(c)));
+      p.pistas.some((x) => x.papel === 'voz' && !x.muda && !!clipsDe.get(x.id)?.some((c) => t >= c.start && t < fin(c)));
     for (const pista of p.pistas) {
       if (pista.tipo === 'texto') continue;
       let mp = this.pistas.get(pista.id);

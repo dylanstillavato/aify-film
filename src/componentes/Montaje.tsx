@@ -1,24 +1,26 @@
 // Piezas de la interfaz para montar (src/montaje.ts): el tirador de cada corte, los dos fotogramas
 // mientras se arrastra, los marcadores de la regla y la marcha de J y L.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { cortesDe, nombrarMarcador } from '../../shared/montaje.mjs';
 import { cambiar, irA, medios, reproducir, useEstado } from '../estado';
 import { alLlegarCubo, cubo, esCubo, hayLutVivo, LienzoLut } from '../lutVivo';
 import { formatoMarcha, marcha } from '../marcha';
 import { pulsarCorte, vistaCorte, type LadoCorte } from '../montaje';
 import type { Clip, Marcador, Pista, Proyecto } from '../tipos';
+import type { VentanaLinea } from '../../shared/ventana-linea.mjs';
 import './montaje.css';
 
 /** Tirador de cada corte entre dos clips pegados: encima de los dos bordes, para moverlos a la vez. */
-export function CortesPista({ pista, zoom }: { pista: Pista; zoom: number }) {
+export function CortesPista({ pista, zoom, vista }: { pista: Pista; zoom: number; vista: VentanaLinea }) {
   const proyecto = useEstado((e) => e.proyecto);
+  const cortes = useMemo(() => cortesDe(proyecto as Proyecto, pista.id) as { a: Clip; b: Clip; t: number }[], [proyecto.clips, proyecto.medios, pista.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const seleccion = useEstado((e) => e.herramienta === 'seleccion');
   if (!seleccion || pista.bloqueada || pista.tipo === 'texto') return null;
   return (
     <>
-      {(cortesDe(proyecto as Proyecto, pista.id) as { a: Clip; b: Clip; t: number }[])
+      {cortes
         // En clips muy estrechos el tirador se los comería enteros.
-        .filter(({ a, b }) => Math.min(a.dur, b.dur) * zoom > 16)
+        .filter(({ a, b, t }) => t >= vista.a && t <= vista.b && Math.min(a.dur, b.dur) * zoom > 16)
         .map(({ a, b, t }) => (
           <div
             key={b.id}

@@ -3,7 +3,7 @@ import { GraficoEnPantalla } from './Graficos';
 import { efectoPersona } from './Efectos';
 import { esRotuloDocumental } from './Documental';
 import { emojiNegativo } from './Objetos';
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
@@ -17,6 +17,7 @@ import { cuantas, instantes, obturadorDe, QUIETO_PX, recorridoPx } from '../../s
 import { hayPila } from '../../shared/pila.mjs';
 import { actualizarFiltro, pilaVista } from '../pilaVisor';
 import { esperarTambien } from './CapaPersona';
+import { porPista } from '../../shared/ventana-linea.mjs';
 
 const cargadas = new Set<string>();
 /** Fuentes pedidas que aún no han llegado. */
@@ -143,7 +144,9 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
   // Con tiempo fijo (miniaturas, exportación) no sigue al reloj: no se repinta al reproducir.
   const t = useSyncExternalStore(tFijo === undefined ? reloj.suscribir : sinReloj, () => tFijo ?? reloj.get().t);
   const est = proyecto.estilos;
-  useFuentes([est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[]);
+  // (una vez por cambio del proyecto y no 60 por segundo: recorrer 1.500 clips en cada fotograma se notaba)
+  const estilos = useMemo(() => [est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[], [proyecto.clips, est.subtitulo, est.titulo]);
+  useFuentes(estilos);
   const escala = ancho / 1080;
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const alto = (ancho * H) / W;
@@ -213,7 +216,7 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
           negativo y de la de delante de la persona). */}
       {parte !== 'negativo' && capa !== 'delante' && <CromosVentana p={proyecto} t={t} ancho={ancho} solo={cromos} />}
       {pistas.map((p) => {
-        const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && (x.texto || x.grafico));
+        const c = porPista(proyecto.clips).get(p.id)?.find((x) => t >= x.start && t < fin(x) && (x.texto || x.grafico));
         if (!c) return null;
         // Sitio, escala, giro, opacidad (con sus keyframes en este instante), transformación libre
         // sobre el recuadro guardado del texto y zoom de la escena: la misma cuenta en el visor y en la
