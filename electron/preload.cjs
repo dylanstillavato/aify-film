@@ -19,7 +19,7 @@ contextBridge.exposeInMainWorld('film', {
   destinos: () => ipcRenderer.invoke('exportar:destinos'),
   elegirCarpeta: () => ipcRenderer.invoke('exportar:elegirCarpeta'),
   exportar: (proyecto, op) => ipcRenderer.invoke('exportar:empezar', proyecto, op),
-  nombreExportacion: (carpeta, base, ext) => ipcRenderer.invoke('exportar:nombre', carpeta, base, ext),
+  nombreExportacion: (carpeta, fecha, pieza, ext) => ipcRenderer.invoke('exportar:nombre', carpeta, fecha, pieza, ext),
   cancelarExportacion: () => ipcRenderer.invoke('exportar:cancelar'),
   mostrarEnFinder: (ruta) => ipcRenderer.invoke('finder:mostrar', ruta),
   alProgresoMedio: escuchar('medio:progreso'),

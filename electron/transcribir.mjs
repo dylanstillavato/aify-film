@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { FFMPEG } from './binarios.mjs';
 import { CACHE } from './medios.mjs';
+import { archivoLocal } from './rutas.mjs';
+import { claveSana } from '../shared/sanear.mjs';
 
 fs.mkdirSync(path.join(CACHE, 'textos'), { recursive: true });
 
@@ -19,7 +21,7 @@ export function whisperDisponible() {
 }
 
 export function textoEnCache(medio) {
-  const f = path.join(CACHE, 'textos', `${medio.clave}.json`);
+  const f = path.join(CACHE, 'textos', `${claveSana(medio.clave)}.json`);
   return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null;
 }
 
@@ -50,7 +52,7 @@ async function palabrasDe(medio, desde, hasta, onProgreso) {
   const wav = path.join(tmp, 'voz.wav');
   try {
     const corte = desde != null ? ['-ss', String(desde), '-t', String(hasta - desde)] : [];
-    await correr(FFMPEG, ['-hide_banner', '-nostdin', '-y', ...corte, '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '16000', wav]);
+    await correr(FFMPEG, ['-hide_banner', '-nostdin', '-y', ...corte, '-i', archivoLocal(medio.ruta), '-map', '0:a:0', '-ac', '1', '-ar', '16000', wav]);
     onProgreso?.(0.05);
     const base = path.join(tmp, 'w');
     await correr(w.bin, ['-m', w.modelo, '-l', 'es', '-dtw', path.basename(w.modelo).includes('small') ? 'small' : 'large.v3.turbo', '-nfa', '-mc', '0', '-pp', '-ojf', '-of', base, '-f', wav], (s) => {
@@ -82,7 +84,7 @@ export async function transcribir(medio, onProgreso) {
   const ya = textoEnCache(medio);
   if (ya) return ya;
   const palabras = await palabrasDe(medio, null, null, onProgreso);
-  fs.writeFileSync(path.join(CACHE, 'textos', `${medio.clave}.json`), JSON.stringify(palabras));
+  fs.writeFileSync(path.join(CACHE, 'textos', `${claveSana(medio.clave)}.json`), JSON.stringify(palabras));
   return palabras;
 }
 
@@ -96,6 +98,6 @@ export async function rellenarTramo(medio, desde, hasta) {
   const nuevas = await palabrasDe(medio, Math.max(0, desde), hasta);
   const fuera = antes.filter((w) => w.s < desde || w.s >= hasta);
   const todas = [...fuera, ...nuevas.filter((w) => w.s >= desde && w.s < hasta)].sort((a, b) => a.s - b.s);
-  fs.writeFileSync(path.join(CACHE, 'textos', `${medio.clave}.json`), JSON.stringify(todas));
+  fs.writeFileSync(path.join(CACHE, 'textos', `${claveSana(medio.clave)}.json`), JSON.stringify(todas));
   return todas;
 }

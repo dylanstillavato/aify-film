@@ -14,6 +14,8 @@ import path from 'node:path';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { conImagenes } from './claude.mjs';
 import { CACHE } from './medios.mjs';
+import { archivoLocal, dentroDe } from './rutas.mjs';
+import { claveSana, textoLlano } from '../shared/sanear.mjs';
 import { whisperDisponible } from './transcribir.mjs';
 
 const DIR = path.join(CACHE, 'ordenar');
@@ -101,6 +103,7 @@ function sidecarSony(ruta) {
 
 /** Ficha de un bruto (se guarda en caché por ruta, tamaño y fecha). */
 export async function ficha(b) {
+  archivoLocal(b.ruta);
   const clave = crypto.createHash('sha1').update(`${b.ruta}|${b.tam}|${b.mtime}`).digest('hex').slice(0, 16);
   const json = path.join(DIR, `${clave}.json`);
   if (fs.existsSync(json)) return JSON.parse(fs.readFileSync(json, 'utf8'));
@@ -157,7 +160,7 @@ export async function inicioHablado(f, segundos = 12) {
     }
   }
   f.texto = texto;
-  fs.writeFileSync(path.join(DIR, `${f.clave}.json`), JSON.stringify(f));
+  fs.writeFileSync(path.join(DIR, `${claveSana(f.clave)}.json`), JSON.stringify(f));
   return texto;
 }
 
@@ -207,12 +210,14 @@ export async function agrupar(fichas, plantillas, { alHijo, alPaso } = {}) {
       if (f.hoja) partes.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: fs.readFileSync(f.hoja).toString('base64') } });
     }
     const r = await conImagenes(partes, { alHijo });
-    for (const v of r.videos || []) {
-      const igual = videos.find((x) => x.titulo.trim().toLowerCase() === String(v.titulo || '').trim().toLowerCase());
+    // Lo que devuelve es texto suyo: a texto de una línea antes de usarlo en carpetas o en la pantalla.
+    for (const x of Array.isArray(r.videos) ? r.videos : []) {
+      const v = { titulo: textoLlano(x?.titulo, 120) || 'vídeo', tipo: textoLlano(x?.tipo, 20) || 'otro', cliente: plantillas.some((p) => p.id === x?.cliente) ? x.cliente : null, resumen: textoLlano(x?.resumen, 300), clips: Array.isArray(x?.clips) ? x.clips : [] };
+      const igual = videos.find((x) => x.titulo.trim().toLowerCase() === v.titulo.trim().toLowerCase());
       if (igual) igual.clips = [...(igual.clips || []), ...(v.clips || [])];
       else videos.push(v);
     }
-    for (const d of r.descartes || []) descartes.push(d);
+    for (const d of Array.isArray(r.descartes) ? r.descartes : []) if (d) descartes.push({ clip: d.clip, motivo: textoLlano(d.motivo, 200) });
   }
   // Limpieza: cada bruto en un solo sitio; los que Claude no colocó van a «Sin ordenar».
   const usados = new Set();
@@ -266,7 +271,7 @@ export function carpetaPieza(boveda, linea, tipo, fecha, titulo) {
     const sub = tipo === 'vlog' || tipo === 'youtube' ? 'vlogs' : tipo === 'historia' ? 'historias' : 'reels';
     return path.join(res, 'marca-personal', sub, nombre);
   }
-  return path.join(res, linea, nombre);
+  return dentroDe(res, linea, nombre); // la línea viene de una plantilla: nunca fuera de resources/
 }
 
 /** Copia (con progreso por bytes) los brutos a <dir>/brutos. Si ya están con el mismo tamaño, no los copia otra vez. */

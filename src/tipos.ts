@@ -502,7 +502,7 @@ declare global {
       destinos(): Promise<Destino[]>;
       elegirCarpeta(): Promise<string | null>;
       exportar(p: Proyecto, op: OpcionesExportar): Promise<{ salida: string; biblioteca: string | null }>;
-      nombreExportacion(carpeta: string, base: string, ext: string): Promise<string>;
+      nombreExportacion(carpeta: string, fecha: string, pieza: string, ext: string): Promise<string>;
       cancelarExportacion(): Promise<boolean>;
       mostrarEnFinder(ruta: string): Promise<void>;
       alProgresoMedio(fn: (d: { id: string } & EstadoMedio) => void): () => void;

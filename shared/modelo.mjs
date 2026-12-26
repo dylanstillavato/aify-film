@@ -2,6 +2,7 @@
 // Todo en segundos. Un clip ocupa [start, start + dur) en la línea de tiempo y lee
 // [in, finFuente(c)) de su medio (= [in, in + dur) a velocidad normal).
 
+import { sanearProyecto } from './sanear.mjs';
 import { sinBorde } from './bordes.mjs';
 import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
 import { ordenDeAntes } from './capas.mjs';
@@ -63,7 +64,8 @@ export function estilosPorDefecto() {
 }
 
 /** Pone al día un proyecto guardado con una versión anterior (sin pistas de texto, etc.). */
-export function normalizarProyecto(p) {
+export function normalizarProyecto(p0) {
+  const p = sanearProyecto(p0); // puede venir de otra persona o estar dañado
   const base = proyectoVacio(p.nombre);
   const out = { ...base, ...p, estilos: { ...base.estilos, ...(p.estilos || {}) } };
   // Antes de que el orden de las pistas fuera el de la pantalla (versión 3), los textos iban siempre

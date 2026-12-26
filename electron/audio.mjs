@@ -2,6 +2,8 @@
 // La voz limpia es un WAV aparte del bruto (el bruto no se toca): la vista previa y la exportación
 // lo usan en las pistas de audio; la transcripción, la onda y el vídeo siguen saliendo del bruto.
 import { execFile } from 'node:child_process';
+import { archivoLocal } from './rutas.mjs';
+import { claveSana } from '../shared/sanear.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,7 +31,7 @@ function correr(bin, args) {
 
 /** Sonoridad integrada (LUFS) de un tramo del archivo; null si no hay audio o es silencio. */
 export async function sonoridad(ruta, desde, dur) {
-  const out = await correr(FFMPEG, ['-nostdin', '-hide_banner', '-ss', String(Math.max(0, desde)), '-t', String(Math.max(0.4, dur)), '-i', ruta, '-map', '0:a:0', '-af', 'loudnorm=print_format=json', '-f', 'null', '-']);
+  const out = await correr(FFMPEG, ['-nostdin', '-hide_banner', '-ss', String(Math.max(0, desde)), '-t', String(Math.max(0.4, dur)), '-i', archivoLocal(ruta), '-map', '0:a:0', '-af', 'loudnorm=print_format=json', '-f', 'null', '-']);
   const json = out.slice(out.lastIndexOf('{'), out.lastIndexOf('}') + 1);
   const i = Number(JSON.parse(json).input_i);
   return Number.isFinite(i) && i > -60 ? i : null;
@@ -43,13 +45,13 @@ export async function limpiarVoz(medio, rutaProyecto) {
   const dir = rutaProyecto ? path.join(path.dirname(rutaProyecto), 'voz') : path.join(CACHE, 'voz');
   fs.mkdirSync(dir, { recursive: true });
   const base = path.basename(medio.nombre || medio.ruta).replace(/\.[^.]+$/, '');
-  const salida = path.join(dir, `${base}-${medio.clave.slice(0, 6)}-limpia.wav`);
+  const salida = path.join(dir, `${base}-${claveSana(medio.clave).slice(0, 6)}-limpia.wav`);
   const df = deepFilter();
   if (fs.existsSync(salida)) return { ruta: salida, ia: !!df };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'film-voz-'));
   try {
     const bruto = path.join(tmp, 'voz.wav');
-    await correr(FFMPEG, ['-nostdin', '-v', 'error', '-y', '-i', medio.ruta, '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '48000', bruto]);
+    await correr(FFMPEG, ['-nostdin', '-v', 'error', '-y', '-i', archivoLocal(medio.ruta), '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '48000', bruto]);
     let limpia;
     if (df) {
       // -a 35: como mucho 35 dB menos de ruido, para que la voz no suene a robot.

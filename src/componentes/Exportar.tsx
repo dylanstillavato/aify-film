@@ -52,7 +52,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   useEffect(() => {
     if (!destino) return;
     let vivo = true;
-    window.film.nombreExportacion(destino.carpeta, base, ext).then((n) => vivo && setNombre(n));
+    window.film.nombreExportacion(destino.carpeta, fecha, slug(pieza), ext).then((n) => vivo && setNombre(n), () => vivo && setNombre(''));
     return () => {
       vivo = false;
     };

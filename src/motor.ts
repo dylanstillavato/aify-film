@@ -1,5 +1,6 @@
 import { FORMATOS } from '../shared/modelo.mjs';
 import { localDeFuente } from '../shared/modelo.mjs';
+import { idSano } from '../shared/sanear.mjs';
 // Motor de la vista previa.
 //
 // Cada pista tiene dos reproductores: el del clip activo y el del siguiente, ya cargado
@@ -305,7 +306,7 @@ class MotorPista {
       if (this.vineta) this.vineta.style.display = 'none';
       return;
     }
-    const id = `trato-${this.pistaId}`;
+    const id = `trato-${idSano(this.pistaId)}`; // va dentro de innerHTML
     if (!this.svg) {
       this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       this.svg.setAttribute('width', '0');
