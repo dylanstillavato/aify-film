@@ -1130,6 +1130,7 @@ function Regla({ zoom, fps, ancho, scroll, onPointerDown, children }: { zoom: nu
 function Cabezal({ zoom, scroll }: { zoom: number; scroll: React.RefObject<HTMLDivElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    let antes = reloj.get().t; // (al cambiar el zoom no se mueve: eso lo lleva la rueda)
     const pintar = () => {
       const { t, reproduciendo } = reloj.get();
       const x = t * zoom;
@@ -1138,7 +1139,12 @@ function Cabezal({ zoom, scroll }: { zoom: number; scroll: React.RefObject<HTMLD
       if (el && reproduciendo) {
         const vis = el.clientWidth - CAB;
         if (x < el.scrollLeft || x > el.scrollLeft + vis - 40) el.scrollLeft = x - 40;
+      } else if (el && t !== antes) {
+        // Parado: si has saltado a un sitio que no se ve (teclas, marcadores, un clic en el texto…), se va allí.
+        const vis = el.clientWidth - CAB;
+        if (x < el.scrollLeft || x > el.scrollLeft + vis) el.scrollLeft = Math.max(0, x - vis / 3);
       }
+      antes = t;
     };
     pintar();
     const quitar = reloj.suscribir(pintar);
