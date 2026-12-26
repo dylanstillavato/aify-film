@@ -7,7 +7,7 @@ import { claveEn, encuadreEn, fuenteEn, localDeFuente, medioFotograma, ponerCurv
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { limitarZoom } from '../shared/ventana-linea.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
-import { ajustar, almacen, avisar, cambiar, cambiarSinPaso, crearAlmacen, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import { ajustar, almacen, anclarSecuencia, avisar, cambiar, cambiarSinPaso, crearAlmacen, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido, Trato } from './tipos';
 import { moverTiemposGrafico } from '../shared/parametros-documental.mjs';
 import { detrasEfectivo, ponerDetras } from '../shared/detras.mjs';
@@ -17,6 +17,8 @@ import { COLOR_NEUTRO, congelarEn } from '../shared/modelo.mjs';
 import { cerrarHueco, cerrarTodos, huecoPara } from '../shared/huecos.mjs';
 import { enPista, esPistaVoz, esTitulo, papelTexto, pistaDePapel, reordenarPista } from '../shared/pistas.mjs';
 import { separarCompuesto, unirClips } from '../shared/compuestos.mjs';
+import { conMedioDe, hayMontaje, medioDe, mediosDe } from '../shared/secuencias.mjs';
+import { conVozDentro, olvidarSecuencias, prepararDentro } from './secuencias';
 import type { Clip, Diseno, EstiloTexto, Grafico, Medio, Palabra, Pista, Plantilla, Proyecto, TipoGrafico } from './tipos';
 
 const est = () => almacen.get();
@@ -54,12 +56,15 @@ export function prepararTodos(p: Proyecto) {
   // En el orden en que salen en el montaje: lo primero que ves es lo primero que se prepara.
   const primero = (id: string) => Math.min(Infinity, ...p.clips.filter((c) => c.medio === id).map((c) => c.start));
   const orden = Object.entries(p.medios).sort(([a], [b]) => primero(a) - primero(b));
+  olvidarSecuencias();
   for (const [id, m] of orden) {
+    if (m.secuencia) continue; // las secuencias puestas dentro de otra (src/secuencias.ts)
     medios.set((s) => ({ ...s, [id]: { proxyPct: 0 } }));
     window.film.preparar(id, m);
     window.film2.textoCache(m).then((ws) => ws && textos.set((t) => ({ ...t, [m.clave]: ws })));
   }
   pedirProxiesDeColor(p);
+  prepararDentro(0);
 }
 
 /** Pide el proxy con color de cada (medio, look) que use el montaje. */
@@ -115,6 +120,7 @@ export function colocar(medioId: string, pistaId: string | null, start: number, 
 }
 /** El proyecto con el medio puesto (lo mismo que `colocar`, sin tocar el estado). */
 export function conMedio(p: Proyecto, medioId: string, pistaId: string | null, start: number, desde = 0, dur?: number, capaNueva = false): Proyecto {
+  p = conMedioDe(p, medioId) as Proyecto; // otra secuencia, que aún no estaba en Medios
   const m = p.medios[medioId];
   if (!m) return p;
   let pista = p.pistas.find((t) => t.id === pistaId);
@@ -140,7 +146,7 @@ export function conMedio(p: Proyecto, medioId: string, pistaId: string | null, s
   if (pista.bloqueada) return p;
   const base: Clip = { id: nuevoId('c'), medio: medioId, pista: pista.id, start: s, in: desde, dur: d, volumen: 1, escala: 1, x: 0, y: 0 };
   // El color de la plantilla entra solo en los vídeos (no en fotos ni audio).
-  if (m.tipo === 'video' && p.look) base.look = p.look;
+  if (m.tipo === 'video' && p.look && !m.secuencia) base.look = p.look; // (los clips de dentro de una secuencia ya llevan el suyo)
   let clips = sobrescribir(p.clips, pista.id, s, s + d);
   const nuevos: Clip[] = [base];
   const voz = pistaVozPorDefecto(p);
@@ -156,7 +162,7 @@ export function conMedio(p: Proyecto, medioId: string, pistaId: string | null, s
 /** Añade el medio al final de la pista principal (o de su pista de audio). */
 export function anadirAlFinal(medioId: string) {
   const p = proy();
-  const m = p.medios[medioId];
+  const m = medioDe(p, medioId) as Medio | undefined;
   if (!m) return;
   const pista = m.tipo === 'audio' ? p.pistas.find((t) => t.tipo === 'audio' && t.papel === 'musica') : pistaVideoPrincipal(p);
   const finPista = p.clips.filter((c) => c.pista === pista?.id).reduce((a, c) => Math.max(a, fin(c)), 0);
@@ -450,7 +456,7 @@ export async function guardar(como = false) {
 export async function irAInicio() {
   const e = est();
   reproducir(false);
-  if (!e.guardado && e.proyecto.clips.length) {
+  if (!e.guardado && hayMontaje(e.proyecto)) {
     if (!(await guardar())) return;
   }
   ajustar({ pantalla: 'inicio', seleccion: [] });
@@ -463,7 +469,9 @@ export async function abrir() {
 
 // ── Desde una ruta (biblioteca de sonidos): importar y colocar ────
 export async function colocarRuta(ruta: string, pistaId: string | null, t: number, capaNueva = false) {
+  const volver = anclarSecuencia();
   const [id] = await importar([ruta]);
+  volver();
   if (id) colocar(id, pistaId, t, 0, undefined, capaNueva);
 }
 
@@ -478,7 +486,8 @@ export function palabrasMontaje() {
 export async function transcribirMontaje() {
   const p = proy();
   const voz = new Set(p.pistas.filter((t) => t.papel === 'voz').map((t) => t.id));
-  const ids = [...new Set(p.clips.filter((c) => voz.has(c.pista)).map((c) => c.medio))];
+  // (de una secuencia puesta dentro, los brutos con voz que lleva ella)
+  const ids = conVozDentro(p, [...new Set(p.clips.filter((c) => voz.has(c.pista)).map((c) => c.medio))]);
   for (const id of ids) {
     const m = p.medios[id];
     if (!m || textos.get()[m.clave]) continue;
@@ -663,6 +672,7 @@ export async function rellenarHuecos(rangos?: [number, number][]) {
  * subtítulos llevan su propio estilo y el resto del vídeo sigue como estaba.
  */
 export async function subtitulosConEstilo(pl: Plantilla, todo = false) {
+  const volver = anclarSecuencia();
   const { modo, palabras, notas: _n, ...resto } = pl.subtitulos;
   const sub = { ...resto, sonidos: false }; // los textos van sin sonidos (la música y los SFX no son cosa de la plantilla)
   const rangos = todo ? undefined : rangosSeleccion();
@@ -679,6 +689,7 @@ export async function subtitulosConEstilo(pl: Plantilla, todo = false) {
       marcar();
       return r;
     }
+    volver();
     generarSubtitulos(modo, palabras || 3, rangos);
     marcar();
     return { ok: true };
@@ -775,6 +786,7 @@ async function sfxBloques() {
  * propuesta automática. Con `rangos`, solo rehace los subtítulos de esos tramos.
  */
 export async function generarBloques(planes: Record<string, Seg[]> | null, rangos?: [number, number][]) {
+  const volver = anclarSecuencia();
   const grupos = palabrasPorClip(rangos);
   const est = estiloSub();
   const sfx = est.sonidos ? await sfxBloques() : null;
@@ -786,6 +798,7 @@ export async function generarBloques(planes: Record<string, Seg[]> | null, rango
     return r;
   };
   const sonidos: { ruta: string; t: number; vol: number }[] = [];
+  volver();
   cambiar((p) => {
     const destino = pistaParaTexto(p, 'subtitulo', tocaTramos(rangos));
     const { pista, principal } = destino;
@@ -838,10 +851,12 @@ export async function generarBloques(planes: Record<string, Seg[]> | null, rango
 
 /** Los efectos de los bloques van a su propia pista de audio (`uso: 'sfx-textos'`; se rehacen enteros). */
 async function ponerSonidosBloques(lista: { ruta: string; t: number; vol: number }[], rangos?: [number, number][]) {
+  const volver = anclarSecuencia();
   const ids = await importar([...new Set(lista.map((x) => x.ruta))]);
   const porRuta = new Map<string, string>();
   const p0 = proy();
   for (const id of ids) porRuta.set(p0.medios[id]?.ruta, id);
+  volver();
   cambiar((p) => {
     let pista = p.pistas.find((t) => t.uso === 'sfx-textos');
     if (!pista) {
@@ -875,6 +890,7 @@ async function ponerSonidosBloques(lista: { ruta: string; t: number; vol: number
 
 /** Tu Claude propone, clip a clip, qué frase va en bloque y cómo (líneas, colores, fuente). */
 export async function bloquesConIA(soloSeleccion = true, rangosFijos?: [number, number][]) {
+  const volver = anclarSecuencia();
   const rangos = rangosFijos ?? (soloSeleccion ? rangosSeleccion() : undefined);
   const grupos = palabrasPorClip(rangos);
   if (!grupos.length) return { ok: false, motivo: 'No hay palabras transcritas en esos clips.' };
@@ -924,12 +940,14 @@ export async function bloquesConIA(soloSeleccion = true, rangosFijos?: [number, 
   ia.set((x) => ({ ...x, pensando: true, error: null }));
   try {
     const r = await window.film2.proponer(prompt);
+    volver();
     const planes: Record<string, Seg[]> = r?.clips || {};
     const validos = grupos.filter(([id, ws]) => planValido(planes[id], ws.length)).length;
     await generarBloques(planes, rangos);
     ia.set((x) => ({ ...x, pensando: false }));
     return { ok: true, clips: grupos.length, deLaIA: validos };
   } catch (e: any) {
+    volver();
     await generarBloques(null, rangos);
     const motivo = String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
     ia.set((x) => ({ ...x, pensando: false, error: motivo }));
@@ -1139,6 +1157,7 @@ export async function seguirCara(
   op: { zoom: number; suavidad?: number },
   alProgreso?: (hecho: number, total: number) => void,
 ) {
+  const volver = anclarSecuencia();
   const p = proy();
   const principal = pistaVideoPrincipal(p);
   const elegidos = ids ? new Set(ids) : null;
@@ -1162,6 +1181,7 @@ export async function seguirCara(
   alProgreso?.(clips.length, clips.length);
   if (!nuevos.size) return { ok: false, motivo: 'No he encontrado a nadie a cámara en esos clips.' };
   // Se aplica sobre el proyecto de ahora (por si ha cambiado algo mientras se buscaban las caras).
+  volver();
   cambiar((q) => ({
     ...q,
     clips: q.clips.map((c) => {
@@ -1307,6 +1327,7 @@ export function silenciarSeleccion() {
  * Decide por lo que se dice (transcripción o lo que se oyó al ordenar) y, si no hay, por la onda.
  */
 export async function brollArriba() {
+  const volver = anclarSecuencia();
   const p = proy();
   const rutas = Object.values(p.medios).map((m) => m.ruta);
   const frases = await window.film2.frasesGuardadas(rutas);
@@ -1325,6 +1346,7 @@ export async function brollArriba() {
     return voz && (r === null || r === undefined ? true : hayPersona(r)); // sin detector: solo la voz
   };
   const r = separarBroll(p, esHablado);
+  volver();
   if (r.p !== p) cambiar(() => r.p as Proyecto, { seleccion: [] });
   return { hablados: r.hablados, broll: r.broll };
 }
@@ -1335,6 +1357,7 @@ export async function brollArriba() {
  * montaje, y coloca los b-rolls donde mejor ilustran la frase, en la pista de b-roll (encima de V1).
  */
 export async function brollConIA() {
+  const volver = anclarSecuencia();
   const p = proy();
   const v1 = pistaVideoPrincipal(p);
   if (!v1) return { ok: false, motivo: 'No hay pista de vídeo.' };
@@ -1343,7 +1366,7 @@ export async function brollConIA() {
   const rotComun = rots.sort((a, b) => rots.filter((x) => x === b).length - rots.filter((x) => x === a).length)[0] ?? 0;
   const tx = textos.get();
   const candidatos = Object.entries(p.medios)
-    .filter(([id, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !m.incluido && !hablados.has(id))
+    .filter(([id, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !m.incluido && !m.secuencia && !hablados.has(id))
     .filter(([, m]) => m.tipo === 'imagen' || (tx[m.clave]?.length ?? 0) < 6) // con mucha voz, es otra toma a cámara
     .slice(0, 40)
     .map(([id, m], i) => ({ id: `b${i + 1}`, medioId: id, medio: m, rot: p.clips.find((c) => c.medio === id)?.rot ?? (m.tipo === 'imagen' ? 0 : rotComun) }));
@@ -1368,6 +1391,7 @@ export async function brollConIA() {
     const r = await window.film2.brollIA({ candidatos: candidatos.map(({ id, medio, rot }) => ({ id, medio, rot })), frases: frases.join('\n'), duracion: total, formato: p.formato });
     const porId = new Map(candidatos.map((c) => [c.id, c]));
     let puestos = 0;
+    volver();
     cambiar((q) => {
       // Cada b-roll va a una pista de vídeo visible y libre encima de V1; si no hay, se crea una,
       // para no pisar nada de lo que ya hay.
@@ -1600,6 +1624,7 @@ export function editarGrafico(id: string, cambios: Partial<Grafico>) {
  * con varios datos, etiquetas de lo que se está haciendo, titulares). Sustituye los que puso antes.
  */
 export async function graficosConIA() {
+  const volver = anclarSecuencia();
   const p = proy();
   const ws = palabrasDelMontaje(p, textos.get()) as { t: string; s: number; e: number }[];
   if (!ws.length) return { ok: false, motivo: 'Transcribe el montaje primero (pestaña Texto).' };
@@ -1621,6 +1646,7 @@ export async function graficosConIA() {
   try {
     const r = await window.film2.proponer(prompt);
     const lista = (Array.isArray(r?.graficos) ? r.graficos : []).filter((g: { tipo: string; en: number }) => g && g.tipo in TIPOS_GRAFICO && !TIPOS_GRAFICO[g.tipo as TipoGrafico].antiguo && Number.isFinite(g.en));
+    volver();
     cambiar((p0) => {
       const [p, pista] = pistaGraficos(p0);
       let clips = p.clips.filter((c) => !(c.pista === pista && c.origen === 'graficos-ia'));
@@ -1784,6 +1810,7 @@ export async function sonidosElegibles() {
 const DINERO = /[€$]|\b\d[\d.,]*\s*(k|mil|millones?|euros?|pavos|dólares?)\b|\beuros?\b|\bdólares?\b/i;
 
 export async function sfxDelVideo() {
+  const volver = anclarSecuencia();
   const p = proy();
   const cfg = configSfx(p);
   const voz = nivelVoz(p);
@@ -1886,6 +1913,7 @@ export async function sfxDelVideo() {
   const paron = paronMusica(p);
   const golpes = lista.filter((e) => e.fuerte || e.mom === 'dinero').map((e) => e.t);
   let parones = 0;
+  volver();
   cambiar((q) => {
     let pista = q.pistas.find((t) => t.uso === 'sfx-video');
     if (!pista) {
@@ -2243,7 +2271,7 @@ export async function borrarPlantilla(id: string) {
 
 // ── Audio de la voz ──────────────────────────────────────────────
 const pistasVoz = (p: Proyecto) => new Set(p.pistas.filter((t) => esPistaVoz(t)).map((t) => t.id));
-const clipsVoz = (p: Proyecto) => p.clips.filter((c) => pistasVoz(p).has(c.pista) && c.medio && p.medios[c.medio] && p.medios[c.medio].tipo !== 'imagen' && p.medios[c.medio].audio);
+const clipsVoz = (p: Proyecto) => p.clips.filter((c) => pistasVoz(p).has(c.pista) && c.medio && p.medios[c.medio] && p.medios[c.medio].tipo !== 'imagen' && p.medios[c.medio].audio && !p.medios[c.medio].secuencia);
 
 /**
  * Igualar volumen: mide cada clip de voz (LUFS) y le pone el volumen para que todos suenen igual.
@@ -2251,6 +2279,7 @@ const clipsVoz = (p: Proyecto) => p.clips.filter((c) => pistasVoz(p).has(c.pista
  * al exportar, el vídeo entero sale a −14 LUFS.
  */
 export async function igualarVolumen(alProgreso?: (hecho: number, total: number) => void) {
+  const volver = anclarSecuencia();
   const p = proy();
   const clips = clipsVoz(p).filter((c) => !c.claves?.volumen?.length);
   if (!clips.length) return { ok: false, motivo: 'No hay clips con sonido en la pista de voz.' };
@@ -2271,6 +2300,7 @@ export async function igualarVolumen(alProgreso?: (hecho: number, total: number)
   const orden = [...medidas.values()].sort((a, b) => a - b);
   const mediana = orden[Math.floor(orden.length / 2)];
   const objetivo = Math.max(orden[0], mediana - 6);
+  volver();
   cambiar((q) => ({
     ...q,
     clips: q.clips.map((c) => {
@@ -2345,12 +2375,20 @@ export function cortarClips() {
 
 export function pegarClips() {
   if (!portapapeles?.clips.length) return;
-  const copia = portapapeles;
+  let copia = portapapeles;
+  // Una secuencia copiada en otro proyecto no está en este (sus brutos y su montaje tampoco).
+  const deFuera = (c: Clip) => !!copia.medios[c.medio]?.secuencia && !medioDe(proy(), c.medio);
+  if (copia.clips.some(deFuera)) {
+    avisar('Hay una secuencia de otro proyecto: esa no se puede pegar.');
+    copia = { ...copia, clips: copia.clips.filter((c) => !deFuera(c)) };
+    if (!copia.clips.length) return;
+  }
   const nuevosIds: string[] = [];
   cambiar(
     (p0) => {
       let p: Proyecto = { ...p0, medios: { ...p0.medios }, clips: [...p0.clips] };
-      for (const [k, m] of Object.entries(copia.medios)) if (!p.medios[k]) p.medios[k] = m;
+      for (const [k, m] of Object.entries(copia.medios)) if (!p.medios[k] && !m.secuencia) p.medios[k] = m;
+      for (const k of mediosDe(copia.clips)) p = conMedioDe(p, k) as Proyecto;
       const t = aFotograma(reloj.get().t, p.fps);
       const inicio = Math.min(...copia.clips.map((c) => c.start));
       const enlaces = new Map<string, string>();

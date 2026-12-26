@@ -2,7 +2,7 @@
 // cambiar de versión y apuntar lo que eliges para que la próxima vez acierte más.
 import { useSyncExternalStore } from 'react';
 import { agruparTomas, anadirVersion, anotarEleccion, cambiarToma, cambiarVersion, duracionDeNota, frases, mejoresMomentos, montarVersion, notas, notaTramo, ordenarTomas, PESOS_POR_DEFECTO, referencia, resumenPreferencias, validarVersion } from '../shared/brutos.mjs';
-import { almacen, cambiar, crearAlmacen, textos } from './estado';
+import { almacen, anclarSecuencia, cambiar, crearAlmacen, textos } from './estado';
 import type { Medio, Palabra, Proyecto } from './tipos';
 import type { AnalisisBruto, Pesos, Preferencias } from './tipos-edita';
 
@@ -24,7 +24,7 @@ const bueno = (a: unknown): a is AnalisisBruto => !!a && !(a as any).error && Ar
 
 /** Brutos que cuentan: vídeos y fotos del proyecto. */
 export function brutosDe(p: Proyecto): [string, Medio][] {
-  return Object.entries(p.medios).filter(([, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !m.incluido);
+  return Object.entries(p.medios).filter(([, m]) => (m.tipo === 'video' || m.tipo === 'imagen') && !m.incluido && !m.secuencia);
 }
 
 /** Transcribe (si hace falta) y analiza todos los brutos. */
@@ -132,6 +132,7 @@ const f1 = (x: number) => x.toFixed(1);
 
 /** Pide una versión a tu Claude y la monta (un paso de deshacer). `otra` = distinta de las que hay. */
 export async function hacerVersion(otra = false) {
+  const volver = anclarSecuencia(); // si mientras se abre otra secuencia, la versión es de esta
   const p = proy();
   const pesos = edita.get().pesos;
   poner({ pensando: true, error: null, aviso: null });
@@ -153,6 +154,7 @@ export async function hacerVersion(otra = false) {
     const json = await window.filmEdita.version({ nota: p.nota || '', duracion, formato: p.formato, preferencias: resumenPreferencias(await preferencias()), otras, brutos, tomas });
     const v = validarVersion(json, p.medios, { duracion, fps: p.fps });
     if (!v.cortes.length) throw new Error('Tu Claude no ha devuelto ningún corte que sirva. Prueba otra vez o escribe más en la nota.');
+    volver();
     cambiar((x) => anadirVersion(x, montarVersion(x, v), { resumen: v.resumen }) as Proyecto, { seleccion: [] });
     apuntar({ tipo: 'pesos', pesos });
     poner({ aviso: `${v.resumen ? `${v.resumen} ` : ''}(${Math.round(v.duracion)} s, ${v.cortes.length} cortes${v.brolls.length ? `, ${v.brolls.length} b-roll` : ''}${v.titulos.length ? `, ${v.titulos.length} títulos` : ''}). ⌘Z la quita.${v.avisos.length ? ` ${v.avisos.slice(0, 3).join(' ')}` : ''}` });

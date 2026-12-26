@@ -1,5 +1,6 @@
 import { FORMATOS } from '../shared/modelo.mjs';
 import { localDeFuente } from '../shared/modelo.mjs';
+import { agotada } from '../shared/secuencias.mjs';
 import { idSano } from '../shared/sanear.mjs';
 // Motor de la vista previa.
 //
@@ -455,6 +456,7 @@ class MotorPista {
     // con la opacidad de la mezcla; con negro, el clip se oscurece (brightness, como fade de ffmpeg).
     const pieza = piezaEn(clips, t) as (Clip & { fundido?: { a: Clip; b: Clip } }) | null;
     let activo: Clip | null = pieza?.fundido ? pieza.fundido.a : pieza;
+    if (activo && agotada(activo, p.medios[activo.medio], t)) activo = null; // la secuencia de dentro ya se ha acabado
     const extra: Clip | null = pieza?.fundido ? pieza.fundido.b : null;
     const mezcla = extra && pieza ? mezclaEn(pieza, t - pieza.start, p.fps) : 0;
     const brillo = activo && this.esVideo ? 1 - negroEn(activo, t - activo.start, p.fps) : 1;

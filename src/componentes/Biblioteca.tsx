@@ -4,6 +4,9 @@ import { cambiar, useEstado, useMedios, vistaMedio } from '../estado';
 import { GenerarIA } from './GenerarIA';
 import { Icono } from './Iconos';
 import { GaleriaIncluidos } from './Incluidos';
+import { SecuenciasEnMedios } from './Secuencias';
+import { quitarMedio } from '../../shared/secuencias.mjs';
+import type { Proyecto } from '../tipos';
 
 const dur = (s: number) => {
   const m = Math.floor(s / 60);
@@ -12,17 +15,14 @@ const dur = (s: number) => {
 
 export function Biblioteca() {
   const medios = useEstado((e) => e.proyecto.medios);
-  const usados = useEstado((e) => new Set(e.proyecto.clips.map((c) => c.medio).filter((id) => !e.proyecto.medios[id]?.incluido)).size);
+  const usados = useEstado((e) => new Set(e.proyecto.clips.map((c) => c.medio).filter((id) => !e.proyecto.medios[id]?.incluido && !e.proyecto.medios[id]?.secuencia)).size);
   const est = useMedios();
   const [encima, setEncima] = useState(false);
   const [conIA, setConIA] = useState(false);
-  const lista = Object.entries(medios).filter(([, m]) => !m.incluido); // los incluidos, abajo
+  const lista = Object.entries(medios).filter(([, m]) => !m.incluido && !m.secuencia); // los incluidos, abajo; las secuencias, arriba
 
   const quitar = (id: string) =>
-    cambiar((p) => {
-      const { [id]: _fuera, ...resto } = p.medios;
-      return { ...p, medios: resto, clips: p.clips.filter((c) => c.medio !== id) };
-    });
+    cambiar((p) => quitarMedio(p, id) as Proyecto); // (de todas las secuencias)
 
   return (
     <div
@@ -54,6 +54,7 @@ export function Biblioteca() {
         {conIA && <GenerarIA cerrar={() => setConIA(false)} />}
       </div>
       <div className="medios">
+        <SecuenciasEnMedios />
         {!lista.length && <div className="vacio">Arrastra aquí brutos, música o fotos (también desde el USB), o pulsa Importar.</div>}
         {lista.map(([id, m]) => {
           const s = est[id] || {};

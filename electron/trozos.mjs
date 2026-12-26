@@ -9,9 +9,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { duracionProyecto, fin } from '../shared/modelo.mjs';
+import { proyectoCompuesto } from '../shared/compuestos.mjs';
+import { duracionProyecto, fin, fuenteEn } from '../shared/modelo.mjs';
 import { cfgVentana } from '../shared/ventana.mjs';
 import { bytesNecesarios, enGB, recortarVentanas } from '../shared/exportacion.mjs';
+import { banderasCapas } from '../shared/capas.mjs';
 import { mediosDeGrafico } from '../shared/lamina.mjs';
 import { exportarAudio, exportarTrozo, unirTrozos } from './exportar.mjs';
 
@@ -56,8 +58,10 @@ export function turnos(n) {
 export function soloVideos(p, v) {
   const tipo = new Map(p.pistas.filter((t) => !t.oculta).map((t) => [t.id, t.tipo]));
   const dentro = p.clips.filter((c) => fin(c) > v.a - 1e-6 && c.start < v.b + 1e-6 && tipo.has(c.pista) && tipo.get(c.pista) !== 'audio');
-  return dentro.every((c) => tipo.get(c.pista) === 'video' && !cfgVentana(c));
+  return dentro.every((c) => tipo.get(c.pista) === 'video' && !cfgVentana(c) && !textosDentro(p.medios[c.medio]));
 }
+/** ¿Es una secuencia con textos o gráficos (ella o las que lleva dentro)? En la copia limpia no salen. */
+const textosDentro = (m) => !!m?.compuesto?.secuencia && (m.compuesto.pistas.some((t) => t.tipo === 'texto' && !t.oculta && m.compuesto.clips.some((c) => c.pista === t.id)) || Object.values(m.compuesto.medios).some(textosDentro));
 
 /** Trozos del montaje en fotogramas exactos: [{ fa, fb, a, b }]. */
 export function ventanas(p) {
@@ -96,6 +100,26 @@ const mtime = (ruta) => {
   }
 };
 
+const montajes = new WeakMap(); // el montaje de una secuencia, listo para pintar (y sus banderas): se mira en cada trozo
+function montajeDe(m) {
+  if (!montajes.has(m.compuesto)) {
+    const p = proyectoCompuesto(m);
+    montajes.set(m.compuesto, { p, banderas: banderasCapas(p) });
+  }
+  return montajes.get(m.compuesto);
+}
+/**
+ * Lo que enseña un trozo de otra secuencia puesta dentro: solo la parte que se ve en él, así que cambiar algo
+ * de su minuto 2 no rehace los trozos que enseñan el 1. El margen es para los fundidos (duran hasta 2 s).
+ */
+function huellaDentro(m, c, v) {
+  const { p, banderas } = montajeDe(m);
+  const en = (t) => fuenteEn(c, Math.max(0, Math.min(c.dur, t - c.start)));
+  const [fa, fb] = [Math.max(0, Math.floor(en(v.a - 2.5) * p.fps)), Math.ceil(en(v.b + 2.5) * p.fps) + 1];
+  const w = { fa, fb, a: fa / p.fps, b: fb / p.fps };
+  return huella(proyectoVentana(p, w), w, { rapido: false, firma: '', banderas });
+}
+
 /** Huella del trozo: si no cambia, el trozo de la caché vale tal cual. */
 export function huella(pv, v, { rapido, firma, banderas }) {
   const ids = new Set();
@@ -105,6 +129,7 @@ export function huella(pv, v, { rapido, firma, banderas }) {
   }
   const medios = [...ids].sort().map((id) => {
     const m = pv.medios[id];
+    if (m?.compuesto?.secuencia) return [id, m.ancho, m.alto, m.fps, m.duracion, ...(pv.clips.some((c) => mediosDeGrafico(c.grafico).includes(id)) ? [m.clave] : [])];
     if (m?.compuesto) {
       // Clip unido: su clave ya es la huella de su montaje; cuentan además los brutos de dentro.
       const dentro = Object.entries(m.compuesto.medios || {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, x.ruta, x.clave, mtime(x.ruta)]);
@@ -112,6 +137,7 @@ export function huella(pv, v, { rapido, firma, banderas }) {
     }
     return m ? [id, m.ruta, m.clave, m.tipo, m.ancho, m.alto, m.fps, m.rot, mtime(m.ruta)] : [id];
   });
+  const dentro = pv.clips.filter((c) => pv.medios[c.medio]?.compuesto?.secuencia).map((c) => [c.id, huellaDentro(pv.medios[c.medio], c, v)]);
   // Lo que solo afecta al audio no cuenta (subir la música no rehace el vídeo).
   const clips = pv.clips.map(({ volumen, fundidoEntra, fundidoSale, enlace, claves, ...c }) => {
     if (claves) {
@@ -135,6 +161,7 @@ export function huella(pv, v, { rapido, firma, banderas }) {
     clips,
     medios,
     looks,
+    ...(dentro.length ? { dentro } : {}),
   });
   return crypto.createHash('sha1').update(datos).digest('hex');
 }
@@ -154,6 +181,7 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
   let pausado = false; // reproduciendo
   let parado = false; // exportación final en marcha o apagado
   let activo = true;
+  let ajenos = 0; // trozos que se están haciendo para la vista previa de una secuencia
 
   /** Los trozos del montaje, o los del tramo `rango` (los de los bordes, a medida; el resto son los de siempre). */
   const lista = (p, rapido, rango = null) => {
@@ -272,7 +300,7 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
 
   async function bucle() {
     temporizador = null;
-    if (!activo || parado || pausado || actual || !ultimo) return;
+    if (!activo || parado || pausado || actual || ajenos || !ultimo) return;
     if (libres(dirCache) < MINIMO_LIBRE) {
       try {
         limpiarCache();
@@ -334,10 +362,10 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
       estado();
     },
     estado,
-    /** Huellas de los trozos del montaje abierto tal y como está (no se limpian). */
-    vigentes() {
+    /** Huellas de los trozos del montaje abierto tal y como está, y de los montajes `otros` (no se limpian). */
+    vigentes(otros = []) {
       const out = new Set();
-      if (ultimo) for (const { h } of lista(ultimo.proyecto, ultimo.rapido)) out.add(h);
+      for (const p of [ultimo?.proyecto, ...otros]) if (p?.clips?.length) for (const { h } of lista(p, p.formato === '16:9')) out.add(h);
       if (actual) out.add(actual.h);
       return out;
     },
@@ -346,6 +374,31 @@ export function crearTrozos({ dirCache, firma, banderas: banderasDe, prepararCap
       estado();
       if (!parado && !actual) programar(1500);
     },
+    /**
+     * El trozo `v` de otro montaje (una secuencia de la que se prepara la vista previa), hecho si falta: la
+     * ruta de su .mp4. Es el mismo que usará su exportación. Mientras tanto no se adelanta nada por detrás.
+     */
+    async pieza(proyecto, v, { alEmpezar, onProgreso } = {}) {
+      const rapido = proyecto.formato === '16:9';
+      const banderas = banderasDe(proyecto);
+      const h = huella(proyectoVentana(proyecto, v), v, { rapido, firma, banderas });
+      if (hay(h)) return rutaDe(h);
+      if (libres(dirCache) < 700e6) throw new Error('Queda muy poco disco para preparar la vista previa de la secuencia (Archivo › Almacenamiento).');
+      ajenos++;
+      try {
+        await actual?.promesa.catch(() => {});
+        const t = hacer(proyecto, v, h, { rapido, prioridadBaja: true, banderas, onProgreso });
+        alEmpezar?.(t.cancelar);
+        await t.promesa;
+        return rutaDe(h);
+      } finally {
+        ajenos--;
+        if (!ajenos && !parado) programar(2000);
+      }
+    },
+    /** La huella de ese trozo (para guardar aparte su copia pequeña). */
+    huellaDe: (proyecto, v) => huella(proyectoVentana(proyecto, v), v, { rapido: proyecto.formato === '16:9', firma, banderas: banderasDe(proyecto) }),
+    limpiar: () => limpiarCache(),
     /**
      * Exportación final: hace los trozos que falten, mezcla el audio y lo pega todo.
      * Con `rango` (shared/exportacion.mjs), solo ese tramo; `limpia`: después irá la copia limpia (para

@@ -29,7 +29,8 @@ export const POR_MEDIO = [
 // Lo que se cuenta pero no se limpia: transcripciones y lo que aprende «Edita con IA» u «Ordenar».
 const SOLO_CONTAR = ['textos', 'analisis', 'ordenar', 'voz'];
 
-const CLAVE = /^([0-9a-f]{16})(?=[-.])/;
+// (sec… y cmp…: las copias ligeras de las secuencias y de los clips unidos)
+const CLAVE = /^((?:sec|cmp)?[0-9a-f]{16})(?=[-.])/;
 /** Clave del medio de un archivo de la caché (o null si no es de un medio, p. ej. las minis). */
 export const claveDeArchivo = (nombre) => CLAVE.exec(nombre)?.[1] ?? null;
 
@@ -190,12 +191,13 @@ export function carpetaDrive() {
 
 /**
  * IPC de Almacenamiento y el aviso de poco espacio (cada minuto y al pedirlo).
- * `proyectos()` = rutas de los proyectos abiertos o recientes; `trozos()` = el motor de trozos.
+ * `proyectos()` = rutas de los proyectos abiertos o recientes; `trozos()` = el motor de trozos; `otras()` =
+ * las demás secuencias del proyecto abierto (sus trozos tampoco sobran).
  */
-export function registrarAlmacenamiento({ ipcMain, dialog, ventana, enviar, cache, dirTrozos, proyectos, trozos }) {
+export function registrarAlmacenamiento({ ipcMain, dialog, ventana, enviar, cache, dirTrozos, proyectos, trozos, otras = () => [] }) {
   const ahora = () => {
     const t = trozos();
-    return revisar({ cache, dirTrozos, enUso: clavesDeProyectos(proyectos()), trozosVigentes: t.vigentes() });
+    return revisar({ cache, dirTrozos, enUso: clavesDeProyectos(proyectos()), trozosVigentes: t.vigentes(otras()) });
   };
   const resumen = (r) => ({ categorias: r.categorias, libre: r.libre, total: r.total, poco: r.libre < POCO_ESPACIO, sobran: r.sobran, trozosSobran: r.trozosSobran, proyectos: proyectos().length, drive: carpetaDrive() });
   const avisar = () => {

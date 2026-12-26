@@ -764,6 +764,24 @@ export function vinetaDeprisa(angulo, { W, H, fps, id, escalas = null }) {
   );
 }
 
+const claveDentro = (m, v) => `${m.clave}|${v.fa}|${v.fb}`;
+/** Con qué se monta el tramo `v` de una secuencia puesta dentro: las fotos de sus textos y su propia carpeta de temporales. */
+function deSecuencia(m, v, op) {
+  let dirTmp = op.dirTmp;
+  if (dirTmp && !op.limpia) fs.mkdirSync((dirTmp = path.join(dirTmp, `secuencia-${++UNICO}`)), { recursive: true });
+  return { dirTmp, extras: op.extras?.dentro?.get(claveDentro(m, v)) ?? null };
+}
+/**
+ * Los tramos de otras secuencias que pide un montaje (o su trozo `ventana`): [{ clave, m, ventana }]. Son
+ * exactamente los que montará construirGrafo, porque los dice él; con ellos se fotografían los textos de
+ * dentro antes de exportar (electron/secuencias.mjs).
+ */
+export function ventanasDentro(proyecto, { ventana = null, dirTmp }) {
+  const pedidas = new Map();
+  construirGrafo(proyecto, { ventana, dirTmp, soloVideo: true, limpia: true, apuntar: (m, v) => pedidas.set(claveDentro(m, v), { clave: claveDentro(m, v), m, ventana: v }) });
+  return [...pedidas.values()];
+}
+
 export function construirGrafo(proyecto, op = {}) {
   // Las rampas de velocidad de antes, como claves de velocidad (mismo tiempo).
   proyecto = { ...proyecto, clips: proyecto.clips.map(normalizarVelocidad) };
@@ -814,8 +832,14 @@ export function construirGrafo(proyecto, op = {}) {
 
   // Clip unido (compuesto): su montaje de dentro va metido en este grafo (entradas renumeradas y
   // etiquetas con prefijo); de vídeo, solo el tramo [s0, s1) de su montaje que hace falta.
+  // Una secuencia puesta dentro (shared/secuencias.mjs) va igual, con sus textos y gráficos: los que se
+  // fotografían llegan hechos en `extras.dentro` para el tramo que pide cada clip (ventanasDentro).
   const montarCompuesto = (m, opc) => {
-    const g = construirGrafo(proyectoCompuesto(m), { ...opc, dirTmp: op.dirTmp, limpia: op.limpia, prisa });
+    if (op.apuntar) {
+      if (m.compuesto.secuencia) op.apuntar(m, opc.ventana);
+      return `cp${k++}_vout`;
+    }
+    const g = construirGrafo(proyectoCompuesto(m), { ...opc, dirTmp: op.dirTmp, limpia: op.limpia, prisa, ...(m.compuesto.secuencia && opc.ventana ? deSecuencia(m, opc.ventana, op) : {}) });
     const off = entradas.length;
     entradas.push(...g.entradas);
     const pref = `cp${k++}_`;
@@ -833,6 +857,14 @@ export function construirGrafo(proyecto, op = {}) {
   const entradaV = (c, lee = null) => {
     const m = medio(c);
     const [desde, dura] = lee ? [lee.desde, lee.dura] : [c.in, largoFuente(c)];
+    if (m.compuesto?.secuencia) {
+      // Otra secuencia, a sus fps: los fotogramas suyos que hacen falta, en los segundos de ella.
+      const fi = m.compuesto.fps;
+      const fa = Math.max(0, Math.floor(desde * fi + 1e-6));
+      const fb = Math.max(fa, Math.ceil((desde + (c.congelado ? 3 / fi : dura)) * fi - 1e-6)) + 1;
+      const sub = montarCompuesto(m, { ventana: { fa, fb, a: fa / fi, b: fb / fi }, soloVideo: true });
+      return { ref: sub, pre: 'settb=AVTB,setpts=PTS-STARTPTS', inicio: fa / fi };
+    }
     if (m.compuesto) {
       const s0 = Math.max(0, Math.floor(desde * fps + 1e-6) / fps);
       const s1 = Math.max(s0 + 1 / fps, Math.ceil((desde + dura) * fps - 1e-6) / fps + 1 / fps);
@@ -991,7 +1023,7 @@ export function construirGrafo(proyecto, op = {}) {
   // ── Vídeo ─────────────────────────────────────────────
   // La pila de capas, de abajo arriba (shared/capas.mjs): pistas de vídeo y, entre ellas, las tandas
   // de textos y gráficos. La copia limpia, solo los vídeos.
-  const extras0 = op.limpia || op.soloAudio ? null : op.extras;
+  const extras0 = op.limpia || op.soloAudio || (op.extras?.dentro && !op.extras.pila) ? null : op.extras;
   const pila = op.soloAudio ? [] : (extras0?.pila ?? pilaDeCapas(proyecto)).filter((x) => !op.limpia || x.tipo === 'video');
   // Pistas de vídeo sin ningún texto por debajo.
   const primeraTanda = pila.findIndex((x) => x.tipo === 'tanda');
@@ -1094,8 +1126,9 @@ export function construirGrafo(proyecto, op = {}) {
       let lee = null; // tramo del bruto que se lee (lecturaCorta); sin él, el clip entero
       let desdeF = 0; // fotograma del clip en el primero que sale de la cadena
       const mf = medio(c0);
-      const pasoFijo = mf.compuesto ? fps : mf.tipo === 'imagen' ? 0 : pasoFijoDe(prisa?.fichas.get(mf.ruta), mf);
-      if (prisa && pasoFijo > 0 && !c0.congelado && !congela && (corteF > 0 || N < entero)) {
+      const pasoFijo = mf.compuesto ? (mf.compuesto.secuencia ? mf.compuesto.fps : fps) : mf.tipo === 'imagen' ? 0 : pasoFijoDe(prisa?.fichas.get(mf.ruta), mf);
+      // (de una secuencia, siempre: sus textos se fotografían solo en ese tramo)
+      if ((prisa || mf.compuesto?.secuencia) && pasoFijo > 0 && !c0.congelado && !congela && (corteF > 0 || N < entero)) {
         // Solo lo que se ve en el trozo; los keyframes y los fundidos cuentan desde `desdeF`.
         lee = lecturaCorta({
           corte: corteF, N, entero, fpsFuente: pasoFijo, fps, inicioClip: c0.in,

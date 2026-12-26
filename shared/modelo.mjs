@@ -7,6 +7,7 @@ import { sinBorde } from './bordes.mjs';
 import { clipConTiempos, normalizarLamina } from './lamina.mjs';
 import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
 import { ordenDeAntes } from './capas.mjs';
+import { alDia as secuenciasAlDia, enOrden, sinCirculos } from './secuencias.mjs';
 import { baseFx, deProp, ponerBaseFx, propsFx } from './pila.mjs';
 import { alQuitar, curvaVelocidad, esCurvaNueva, insertarClave, integralPeso, limitarValor, MARGEN_SALTO, pesoCurva } from './curvas.mjs';
 
@@ -89,11 +90,34 @@ export function normalizarProyecto(p0) {
     const q = alDia({ estilos: out.estilos, medios: out.medios, pistas, clips: alAbrir(clips, pistas) });
     return { pistas: q.pistas, clips: q.clips };
   };
-  Object.assign(out, montaje({ pistas: deAntes, clips: out.clips || [] }));
+  const versionesDe = (s, pistas) => (Array.isArray(s.versiones) ? { versiones: s.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, ...montaje({ pistas: v.pistas || pistas, clips: v.clips }) } : v)) } : {});
+  Object.assign(out, montaje({ pistas: deAntes, clips: out.clips || [] }), versionesDe(out, deAntes));
   out.clips = repararEnlaces(out.clips);
-  if (Array.isArray(out.versiones)) out.versiones = out.versiones.map((v) => (Array.isArray(v?.clips) ? { ...v, ...montaje({ pistas: v.pistas || deAntes, clips: v.clips }) } : v));
   out.version = 3;
-  return out;
+  return conSusSecuencias(out, (s) => {
+    const pistas = s.pistas?.length ? s.pistas : base.pistas;
+    const m = montaje({ pistas, clips: s.clips || [] });
+    return { ...s, formato: s.formato ?? base.formato, fps: s.fps ?? base.fps, ...m, clips: repararEnlaces(m.clips), ...versionesDe(s, pistas) };
+  });
+}
+/** Las demás secuencias (shared/secuencias.mjs), al día una por una. Con una sola, el proyecto de siempre. */
+function conSusSecuencias(out, alDia) {
+  if (!Array.isArray(out.secuencias) || !out.secuencias.length) {
+    delete out.secuencias;
+    delete out.secuencia;
+    return out;
+  }
+  let abierta = out.secuencia;
+  const dentro = out.secuencias.some((s) => s.id === abierta);
+  if (!dentro) {
+    // La lista no dice cuál es la abierta (archivo a medias): lo que se ve es una más.
+    abierta = nuevoId('s');
+    out.secuencias = [{ id: abierta, nombre: 'Secuencia' }, ...out.secuencias];
+  }
+  out.secuencia = abierta;
+  // (la abierta, por si trae un montaje: el bueno es el del proyecto)
+  out.secuencias = out.secuencias.map((s) => (s.id === abierta ? { id: s.id, nombre: s.nombre } : alDia(s)));
+  return secuenciasAlDia(sinCirculos(enOrden(out)));
 }
 /** Un diseño (grafico.lamina) se limpia al abrir: puede venir de un archivo de fuera. */
 const disenoSano = (c) => (c?.grafico?.tipo === 'diseno' ? { ...c, grafico: { ...c.grafico, datos: c.grafico.datos || {}, lamina: normalizarLamina(c.grafico.lamina) } } : c);
@@ -130,6 +154,9 @@ export function clipEn(p, pistaId, t) {
 export function aFotograma(t, fps) {
   return Math.round(t * fps) / fps;
 }
+
+/** Los clips de las demás secuencias del proyecto (las que no están abiertas). */
+export const clipsDeOtras = (p) => (p.secuencias ?? []).flatMap((s) => s.clips ?? []);
 
 /** Puntos de edición (inicios y finales de clips) ordenados y sin repetir. */
 export function puntosDeEdicion(p) {
@@ -339,7 +366,7 @@ export function conPlantilla(p, pl, reglasGlobales = []) {
     estilos: { subtitulo: sub, titulo: pl.hook },
     ...(pl.sfxMomentos ? { sfx: { ...(p.sfx || {}), ...pl.sfxMomentos } } : {}),
     ...(pl.ducking !== undefined ? { ducking: pl.ducking } : {}),
-    clips: p.clips.map((c) => (p.medios[c.medio]?.tipo === 'video' ? { ...c, look: pl.look || undefined } : c)),
+    clips: p.clips.map((c) => (p.medios[c.medio]?.tipo === 'video' && !p.medios[c.medio].secuencia ? { ...c, look: pl.look || undefined } : c)),
   };
 }
 

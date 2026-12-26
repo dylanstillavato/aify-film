@@ -22,10 +22,13 @@ import { FilasClaves, RombosClip } from './ClavesLinea';
 import { separarSeleccion } from '../acciones';
 import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } from '../reemplazo';
 import { medioCompatible } from '../../shared/reemplazar.mjs';
+import { medioDe } from '../../shared/secuencias.mjs';
 import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
 import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
 import { CortesPista, MarcadoresRegla, RangoRegla } from './Montaje';
+import { abrirDentro } from '../secuencias';
+import { BotonSecuencia, PestanasSecuencias } from './Secuencias';
 import { deslizadorZoom, limitarZoom, porPista, tramoVisible, zoomDeslizador, trozoDeClip, ventanaDe, type VentanaLinea } from '../../shared/ventana-linea.mjs';
 
 const CAB = 156;
@@ -446,7 +449,7 @@ export function Linea() {
   /** En la fila de abajo («pista nueva»), siempre una pista nueva de su tipo. */
   const colocarEnCapa = (mid: string, pista: Pista | null, t: number) => {
     if (pista) return colocar(mid, pista.id, t, 0, undefined, true);
-    const m = almacen.get().proyecto.medios[mid];
+    const m = medioDe(almacen.get().proyecto, mid) as Medio | undefined;
     if (!m) return;
     anadirPista(m.tipo === 'audio' ? 'audio' : 'video');
     const p = almacen.get().proyecto;
@@ -456,6 +459,7 @@ export function Linea() {
 
   return (
     <div className="linea">
+      <PestanasSecuencias />
       <div className="linea-barra">
         <div className="grupo">
           <button className={herramienta === 'seleccion' ? 'activo' : ''} title="Selección (A). Arrastra justo sobre un corte para moverlo · ⌘ + arrastrar un borde: recorta y cierra el hueco · ⌥⌘ + arrastrar un clip: lo desliza entre sus vecinos" onClick={() => ajustar({ herramienta: 'seleccion' })}>
@@ -583,6 +587,7 @@ export function Linea() {
           <button className="boton-texto" title="Capa de ajuste en el cabezal: sus efectos se aplican a todo lo que tiene debajo" onClick={nuevaCapaAjuste}>
             + Capa de ajuste
           </button>
+          <BotonSecuencia />
           {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
         </div>
         <div className="grupo">
@@ -885,13 +890,15 @@ const ClipVista = memo(function ClipVista(props: {
     return <div className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${props.apagado ? ' apagado' : ''}`} style={{ left: c.start * zoom, width: ancho }} data-clip={c.id} onPointerDown={(e) => props.alPulsar(e, c, pista)} onContextMenu={(e) => props.alMenu(e, c, pista)} />;
   return (
     <div
-      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
+      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${m?.secuencia ? ' clip-secuencia' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
       data-clip={c.id}
       onPointerDown={(e) => props.alPulsar(e, c, pista)}
       onContextMenu={(e) => props.alMenu(e, c, pista)}
       title={
-        m?.compuesto
+        m?.secuencia
+          ? `Secuencia «${m.nombre}»\nDoble clic para abrirla y editarla: lo que cambies se ve aquí`
+          : m?.compuesto
           ? `${m.nombre}\nDoble clic para separarlo y editar sus clips (⌘Z lo vuelve a unir)`
           : m
             ? `${m.nombre}\n${timecode(c.in)} → ${timecode(finFuente(c))}`
@@ -906,6 +913,8 @@ const ClipVista = memo(function ClipVista(props: {
               if (c.grafico?.tipo === 'diseno') return void abrirLamina(c.id);
               requestAnimationFrame(() => (document.querySelector('textarea.texto-clip, .editor-bloque .texto-linea') as HTMLInputElement | null)?.focus());
             }
+          : m?.secuencia
+            ? () => abrirDentro(c.id)
           : m?.compuesto
             ? () => {
                 seleccionar(c.id);

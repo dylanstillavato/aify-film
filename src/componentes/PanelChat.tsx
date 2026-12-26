@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { aplicarOperaciones, diferencia, leerRespuesta, promptChat } from '../../shared/chat-edicion.mjs';
 import { palabrasMontaje } from '../acciones';
-import { ajustar, almacen, cambiar, crearAlmacen, deshacer, reloj, useEstado } from '../estado';
+import { abrirSecuencia, ajustar, almacen, anclarSecuencia, cambiar, crearAlmacen, deshacer, laUnica, reloj, useEstado } from '../estado';
 import type { Proyecto } from '../tipos';
 import './chat.css';
 
@@ -21,6 +21,7 @@ type Mensaje =
       cambio: string;
       estado: 'propuesta' | 'aplicado' | 'descartado' | 'error' | 'nada';
       error?: string;
+      secuencia?: string; // en la que se pidió: se aplica en esa, aunque se haya abierto otra
       resultado?: Proyecto; // el proyecto justo después de aplicarlo (para el botón Deshacer)
     };
 
@@ -40,7 +41,9 @@ function editarMensaje(id: number, cambios: Partial<Extract<Mensaje, { quien: 'c
 }
 
 /** Aplica las operaciones sobre el proyecto de ahora, en un solo paso de deshacer. */
-function aplicar(id: number, ops: any[]) {
+function aplicar(id: number, ops: any[], secuencia = laUnica.id) {
+  if (secuencia && !almacen.get().proyecto.secuencias?.some((s) => s.id === secuencia)) return editarMensaje(id, { estado: 'error', error: 'Eso era para una secuencia que ya no está.' });
+  if (secuencia) abrirSecuencia(secuencia);
   let res: ReturnType<typeof aplicarOperaciones> | null = null;
   cambiar((p) => {
     res = aplicarOperaciones(p, ops, contexto());
@@ -64,15 +67,17 @@ async function enviar(peticion: string) {
   const { proyecto, seleccion } = almacen.get();
   const ctx = contexto();
   const id = siguienteId++;
+  const volver = anclarSecuencia();
   try {
     const crudo = await window.film2.chatEdicion(promptChat(proyecto, texto, { seleccion, t: reloj.get().t, palabras: ctx.palabras, historial }));
     const { respuesta, operaciones } = leerRespuesta(crudo);
-    const base: Extract<Mensaje, { quien: 'claude' }> = { id, quien: 'claude', texto: respuesta, ops: operaciones, hechos: [], cambio: '', estado: 'nada' };
+    const base: Extract<Mensaje, { quien: 'claude' }> = { id, quien: 'claude', secuencia: proyecto.secuencia, texto: respuesta, ops: operaciones, hechos: [], cambio: '', estado: 'nada' };
     if (!operaciones.length) {
       chat.set((x) => ({ ...x, mensajes: [...x.mensajes, { ...base, texto: respuesta || 'No he encontrado nada que cambiar.' }] }));
       return;
     }
     // Vista previa sobre el montaje de ahora (puede haber cambiado mientras Claude pensaba).
+    volver();
     const ahora = almacen.get().proyecto;
     const prev = aplicarOperaciones(ahora, operaciones, contexto());
     if (prev.error) {
@@ -80,7 +85,7 @@ async function enviar(peticion: string) {
       return;
     }
     chat.set((x) => ({ ...x, mensajes: [...x.mensajes, { ...base, hechos: prev.hechos, cambio: diferencia(ahora, prev.proyecto).texto, estado: 'propuesta' }] }));
-    if (chat.get().directo) aplicar(id, operaciones);
+    if (chat.get().directo) aplicar(id, operaciones, proyecto.secuencia);
   } catch (e) {
     const msg = limpiarError(e);
     chat.set((x) => ({ ...x, mensajes: [...x.mensajes, { id, quien: 'claude', texto: '', ops: [], hechos: [], cambio: '', estado: 'error', error: msg === 'cancelado' ? 'Cancelado.' : msg }] }));
@@ -144,7 +149,7 @@ export function PanelChat() {
                 <>
                   {m.cambio && <p className="tenue mini">{m.cambio}</p>}
                   <div className="fila-botones">
-                    <button className="boton" onClick={() => aplicar(m.id, m.ops)}>
+                    <button className="boton" onClick={() => aplicar(m.id, m.ops, m.secuencia)}>
                       Aplicar
                     </button>
                     <button className="boton-sec" onClick={() => editarMensaje(m.id, { estado: 'descartado' })}>

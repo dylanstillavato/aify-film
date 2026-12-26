@@ -7,6 +7,7 @@ import { aFotograma, duracionProyecto } from '../../shared/modelo.mjs';
 import { marcarRango } from '../../shared/exportacion.mjs';
 import { alLlegarCubo, cubo, esCubo, hayLutVivo, LienzoLut } from '../lutVivo';
 import { formatoMarcha, marcha } from '../marcha';
+import { pidiendo } from '../secuencias';
 import { pulsarCorte, vistaCorte, type LadoCorte } from '../montaje';
 import type { Clip, Marcador, Pista, Proyecto } from '../tipos';
 import type { VentanaLinea } from '../../shared/ventana-linea.mjs';
@@ -143,6 +144,9 @@ export function RangoRegla({ zoom }: { zoom: number }) {
   };
   return (
     <div className="rango-regla" style={{ left: a * zoom, width: Math.max(2, (b - a) * zoom) }} title="Tramo marcado (I y O). Se exporta con «Solo el tramo marcado». ⌥X lo quita">
+      <button className="rango-secuencia" title="Secuencia nueva con el tramo marcado: lo que hay dentro, con todas sus pistas, en el formato que elijas" onPointerDown={(e) => e.stopPropagation()} onClick={() => pidiendo.set({ origen: 'tramo' })}>
+        Sacar
+      </button>
       <div className="rango-borde rango-a" onPointerDown={(e) => arrastrar(e, 'a')} />
       <div className="rango-borde rango-b" onPointerDown={(e) => arrastrar(e, 'b')} />
     </div>

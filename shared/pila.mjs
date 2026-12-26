@@ -266,7 +266,7 @@ const tapados = new WeakMap(); // clip → { clave, r }
  * Entonces la pila no tiene que arrastrar el alfa: va el doble de deprisa y los bordes salen limpios.
  */
 export function tapaLienzo(p, c, m) {
-  const entero = m?.tipo === 'video' ? m.compuesto || SIN_ALFA.has(m.codec) : m?.incluido ? !translucido(m) && !esAjuste(m) : /\.jpe?g$/i.test(m?.ruta || '');
+  const entero = m?.tipo === 'video' ? m.compuesto || m.secuencia || SIN_ALFA.has(m.codec) : m?.incluido ? !translucido(m) && !esAjuste(m) : /\.jpe?g$/i.test(m?.ruta || '');
   if (!entero || c.ventana || c.fondo || hayFusion(c) || hayMascaraClip(c) || !m.ancho) return false;
   const clave = `${p.formato}|${m.ancho}x${m.alto}|${p.fps}`;
   const ya = tapados.get(c);
