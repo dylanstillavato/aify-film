@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { duracionProyecto, fin } from '../shared/modelo.mjs';
 import { cfgVentana } from '../shared/ventana.mjs';
+import { mediosDeGrafico } from '../shared/lamina.mjs';
 import { exportarAudio, exportarTrozo, unirTrozos } from './exportar.mjs';
 
 const SEGUNDOS = 5;
@@ -99,7 +100,7 @@ export function huella(pv, v, { rapido, firma, banderas }) {
   const ids = new Set();
   for (const c of pv.clips) {
     if (c.medio) ids.add(c.medio);
-    for (const id of String(c.grafico?.datos?.medios || '').split(',').filter(Boolean)) ids.add(id);
+    for (const id of mediosDeGrafico(c.grafico)) ids.add(id);
   }
   const medios = [...ids].sort().map((id) => {
     const m = pv.medios[id];
