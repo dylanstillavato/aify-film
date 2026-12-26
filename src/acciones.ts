@@ -1482,7 +1482,8 @@ export function bordesSubtitulo(id: string, start: number, end: number) {
     // Tiempos de palabra relativos al principio: se conservan en tiempo absoluto.
     const retiempo = (x: Clip, nuevoStart: number, nuevaDur: number): Clip => {
       // Subtítulos de detrás de la cabeza: sus palabras (en grafico.datos) también se quedan donde se dicen.
-      if (x.grafico) return { ...x, start: nuevoStart, dur: nuevaDur, grafico: moverTiemposGrafico(x.grafico, x.start - nuevoStart, nuevaDur) };
+      // (y los keyframes de un diseño, que cuentan desde su `in`)
+      if (x.grafico) return { ...x, start: nuevoStart, in: fuenteEn(x, nuevoStart - x.start), dur: nuevaDur, grafico: moverTiemposGrafico(x.grafico, x.start - nuevoStart, nuevaDur) };
       const ws = tiemposDePalabras(x) as { s: number }[];
       return { ...x, start: nuevoStart, dur: nuevaDur, tiempos: ws.map((w) => Math.max(0, Math.min(nuevaDur - 0.05, x.start + w.s - nuevoStart))) };
     };

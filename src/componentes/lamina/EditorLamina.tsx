@@ -5,11 +5,14 @@ import * as L from '../../../shared/lamina.mjs';
 import { useEstado, useMedios } from '../../estado';
 import * as A from '../../lamina';
 import type { HerramientaL } from '../../lamina';
-import type { Lamina, Nodo } from '../../tipos';
+import type { Lamina, Nodo, PropNodo } from '../../tipos';
 import { CapasLamina } from './CapasLamina';
 import { ElementosLamina } from './ElementosLamina';
 import { Ic } from './IconosLamina';
-import { duracionL, LienzoLamina, ponerEspacio, relojL, teclaPluma } from './LienzoLamina';
+import { borrarElegidas, copiarElegidas, curvaElegidas, duplicarElegidas, empujarElegidas, grabar, hayCopia, irAL, irAVecina, pegarCopia, vivas } from '../../clavesLamina';
+import { clavesL, duracionL, fpsL, iniL, relojL, tiempo } from '../../lineaLamina';
+import { LienzoLamina, ponerEspacio, teclaPluma } from './LienzoLamina';
+import { LineaLamina } from './LineaLamina';
 import { aTrazadoSel, PropiedadesLamina } from './PropiedadesLamina';
 import './lamina.css';
 
@@ -56,9 +59,17 @@ function Pantalla() {
       if (e.code === 'Space') ponerEspacio(false);
       if (!enCampo(e)) e.stopImmediatePropagation();
     };
+    // El teclado es de la línea de tiempo si es lo último que se ha pulsado.
+    const foco = (e: PointerEvent) => {
+      const si = !!(e.target as HTMLElement).closest?.('.lt.abierta');
+      if (si !== tiempo.get().foco) tiempo.set((t) => ({ ...t, foco: si }));
+      if (si) (document.activeElement as HTMLElement | null)?.blur?.();
+    };
+    window.addEventListener('pointerdown', foco, true);
     window.addEventListener('keydown', pulsa, true);
     window.addEventListener('keyup', suelta, true);
     return () => {
+      window.removeEventListener('pointerdown', foco, true);
       window.removeEventListener('keydown', pulsa, true);
       window.removeEventListener('keyup', suelta, true);
     };
@@ -93,6 +104,7 @@ function Pantalla() {
       <aside className="lm-der">
         <PropiedadesLamina />
       </aside>
+      <LineaLamina />
     </div>
   );
 }
@@ -115,7 +127,7 @@ function Barra() {
         </button>
       </span>
       <span className="lm-hueco" />
-      <button className={`lm-boton${e.reproduce ? ' activo' : ''}`} title="Ver la animación en bucle (⌥Espacio)" onClick={reproducir}>
+      <button className={`lm-boton${e.reproduce ? ' activo' : ''}`} title="Ver la animación en bucle (⌥Espacio)" onClick={A.reproducirL}>
         <Ic n={e.reproduce ? 'parar' : 'play'} t={13} /> {e.reproduce ? <Segundo /> : 'Reproducir'}
       </button>
       <span className="lm-zoom">
@@ -139,11 +151,6 @@ function Segundo() {
   const t = useSyncExternalStore(relojL.suscribir, relojL.get);
   return <span className="lm-mono">{t.toFixed(2).replace('.', ',')} / {duracionL().toFixed(2).replace('.', ',')} s</span>;
 }
-export function reproducir() {
-  if (A.ed.get().escribe) A.finEscribir();
-  A.ed.set((e) => ({ ...e, reproduce: !e.reproduce, puntos: null, degradado: null }));
-}
-
 function Herramientas({ imagen, setImagen }: { imagen: boolean; setImagen: (si: boolean) => void }) {
   const h = useSyncExternalStore(A.ed.suscribir, () => A.ed.get().herramienta);
   return (
@@ -228,9 +235,74 @@ function tecla(e: KeyboardEvent, alPonerImagen: () => void) {
   }
   // Con el selector de color abierto, Esc es suyo.
   if (e.key === 'Escape' && document.querySelector('.selector-color')) return;
-  const hecho = atajo(e, alPonerImagen);
+  const hecho = teclaTiempo(e) || atajo(e, alPonerImagen);
   e.stopImmediatePropagation();
   if (hecho) e.preventDefault();
+}
+
+const SOLO: Record<string, PropNodo[]> = { KeyP: ['mx', 'my'], KeyS: ['escala', 'escalaX', 'escalaY'], KeyR: ['giro'], KeyT: ['opacidad'] };
+/** Las teclas de los keyframes. Casi todas, solo con la línea de tiempo pulsada: en el lienzo siguen siendo las de siempre. */
+function teclaTiempo(e: KeyboardEvent): boolean {
+  const cmd = e.metaKey || e.ctrlKey;
+  const { code: c, shiftKey: may, altKey: alt, key } = e;
+  const t = tiempo.get();
+  if (!cmd && !alt && !may && c === 'KeyG') return grabar(), true;
+  if (!cmd && !alt && !may && c === 'KeyY') return tiempo.set((x) => ({ ...x, ancla: !x.ancla })), true;
+  if (key === 'Escape' && t.ancla) return tiempo.set((x) => ({ ...x, ancla: false })), true;
+  const elegidas = vivas().length > 0;
+  if (key === 'F9') return elegidas && curvaElegidas(may && cmd ? 'suaveSalir' : may ? 'suaveEntrar' : 'suave'), true;
+  if (!t.foco || !t.abierta) return false;
+  if (c === 'Space') return A.reproducirL(), true;
+  if (cmd) {
+    if (alt || may) return false;
+    if (c === 'KeyC' && elegidas) return copiarElegidas(), true;
+    if (c === 'KeyX' && elegidas) return copiarElegidas(), borrarElegidas(), true;
+    if (c === 'KeyV' && hayCopia()) return pegarCopia(), true;
+    if (c === 'KeyD' && elegidas) return duplicarElegidas(), true;
+    if (c === 'KeyA') return elegirTodas(), true;
+    return false;
+  }
+  if (key.startsWith('Arrow')) {
+    if (key === 'ArrowUp' || key === 'ArrowDown') return false;
+    const d = (key === 'ArrowLeft' ? -1 : 1) * (may ? 10 : 1);
+    // Con ⌥, los keyframes elegidos; sola, el cabezal.
+    if (alt) empujarElegidas(d);
+    else irAL(relojL.get() + d / fpsL());
+    return true;
+  }
+  if (alt) return false;
+  if (SOLO[c] && !may) {
+    const igual = t.solo?.[0] === SOLO[c][0];
+    tiempo.set((x) => ({ ...x, solo: igual ? null : SOLO[c], plegados: [] }));
+    return true;
+  }
+  if (c === 'KeyU') {
+    // Todas las que tienen keyframes; otra vez, solo los elementos.
+    const { l } = A.ed.get();
+    const con = [...L.indice(l).values()].map((x) => x.n).filter((n) => L.propsConClavesNodo(n).length).map((n) => n.id as string);
+    tiempo.set((x) => ({ ...x, solo: null, plegados: x.solo || con.some((id) => x.plegados.includes(id)) ? [] : con }));
+    return true;
+  }
+  if (c === 'KeyJ' || c === 'KeyK') return irAVecina(c === 'KeyJ' ? -1 : 1), true;
+  if (key === 'Home' || key === 'End') return irAL(key === 'Home' ? 0 : duracionL()), true;
+  if ((key === 'Backspace' || key === 'Delete') && elegidas) return borrarElegidas(), true;
+  if (key === 'Escape') {
+    if (elegidas) clavesL.set([]);
+    else if (t.solo) tiempo.set((x) => ({ ...x, solo: null }));
+    else {
+      tiempo.set((x) => ({ ...x, foco: false }));
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+/** ⌘A en la línea de tiempo: los keyframes de lo elegido (o todos). */
+function elegirTodas() {
+  const { l, sel } = A.ed.get();
+  const nodos = [...L.indice(l).values()].map((x) => x.n as Nodo).filter((n) => !sel.length || sel.includes(n.id));
+  const [a, b] = [iniL() - 1e-3, iniL() + duracionL() + 1e-3];
+  clavesL.set(nodos.flatMap((n) => (L.propsConClavesNodo(n) as PropNodo[]).flatMap((prop) => L.clavesDe(n, prop).filter((k: { t: number }) => k.t >= a && k.t <= b).map((k: { t: number }) => ({ id: n.id, prop, t: k.t })))));
 }
 
 function atajo(e: KeyboardEvent, alPonerImagen: () => void): boolean {
@@ -239,7 +311,7 @@ function atajo(e: KeyboardEvent, alPonerImagen: () => void): boolean {
   const x = A.ed.get();
   const k = key.toLowerCase();
   if (c === 'Space') {
-    if (alt) reproducir();
+    if (alt) A.reproducirL();
     else ponerEspacio(true);
     return true;
   }
@@ -283,7 +355,7 @@ function atajo(e: KeyboardEvent, alPonerImagen: () => void): boolean {
   if (may && c === 'KeyL') return elegirHerramienta('flecha'), true;
   if (k === 'escape') {
     if (teclaPluma('fin')) return true;
-    if (x.reproduce) reproducir();
+    if (x.reproduce) A.reproducirL();
     else if (x.degradado || x.puntos) A.ed.set((q) => ({ ...q, puntos: null, degradado: null }));
     else if (x.herramienta !== 'mover') elegirHerramienta('mover');
     else if (x.sel.length) A.elegir([]);

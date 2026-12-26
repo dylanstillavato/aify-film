@@ -7,6 +7,7 @@ import type { Nodo, Parada, Pintura } from '../../tipos';
 import { SelectorColor } from '../SelectorColor';
 import { CampoNum } from './CampoNum';
 import { Ic } from './IconosLamina';
+import { RomboCampo } from './RomboCampo';
 
 const TIPOS: [Pintura['tipo'], string][] = [['solido', 'Color'], ['lineal', 'Lineal'], ['radial', 'Radial'], ['angular', 'Angular'], ['imagen', 'Imagen']];
 
@@ -69,6 +70,7 @@ export function Pinturas({ nodos, lista, titulo, nuevo, cambiar, children }: { n
                   <span>{TIPOS.find((x) => x[0] === p.tipo)![1]}</span>
                 </button>
               )}
+              {i === L.indiceSolido(ps) && <RomboCampo props={[lista === 'rellenos' ? 'relleno' : 'borde']} />}
               <Pct v={p.op ?? 1} poner={(fn) => una(i, (q) => ({ ...q, op: fn(q.op ?? 1) }), `${lista}op${i}`)} />
               <button className="lm-mini puesto" title="Tipo y ajustes" onClick={() => setAbierta(abierta === i ? null : i)}>
                 <Ic n={abierta === i ? 'abajo' : 'derecha'} t={12} />

@@ -7,13 +7,12 @@ import { createContext, memo, useContext, useId, useLayoutEffect, useMemo, useSy
 import {
   aD,
   cajaImagen,
-  cajaPintada,
   cajaVisible,
   conBorde,
+  conClavesDentro,
   conPuntas,
   cortar,
   cssFusionNodo,
-  estadoNodo,
   figura,
   fondoCss,
   fuentesDeLamina,
@@ -25,14 +24,12 @@ import {
   margenEfectos,
   matrizNodo,
   mediosDeLamina,
-  PARADO,
   paradasDe,
-  pasosDe,
-  por,
   red,
   rgba,
   tramoQuieto,
 } from '../../../shared/lamina.mjs';
+import { cajaPintadaEn, instanteDe, poseDe } from '../../../shared/pose-lamina.mjs';
 import { medios } from '../../estado';
 import { useFuentes } from '../../fuentes';
 import type { Grafico, Lamina as Documento, Nodo, Pintura } from '../../tipos';
@@ -45,10 +42,12 @@ interface Marco {
   dur: number;
   W: number;
   H: number;
+  /** `in` del clip: los keyframes cuentan desde ahí. */
+  ini: number;
   /** Texto que se está escribiendo en el lienzo: aquí no se pinta (lo pinta la caja de escribir). */
   sin: string | null;
 }
-const Ctx = createContext<Marco>({ uid: '', dur: 0, W: 1080, H: 1920, sin: null });
+const Ctx = createContext<Marco>({ uid: '', dur: 0, W: 1080, H: 1920, ini: 0, sin: null });
 
 const urlDe = (id: string): string => (medios.get()[id]?.urlProxy as string) || (window as any).__urlsMedios?.[id] || '';
 /** URL local de una imagen del proyecto (en la captura de la exportación las pone el proceso principal). */
@@ -226,9 +225,8 @@ function Texto({ n }: { n: Nodo }) {
 }
 
 /** Los efectos de un nodo en un solo filtro: sombras detrás, sombras interiores delante y el desenfoque al final. */
-function Filtro({ n, id }: { n: Nodo; id: string }) {
+function Filtro({ n, id, k }: { n: Nodo; id: string; k: { x: number; y: number; w: number; h: number } }) {
   const es = (n.efectos || []).filter((e) => !e.oculto && (e.tipo !== 'desenfoque' || e.radio > 0));
-  const k = cajaPintada(n);
   const m = margenEfectos(n) + 4;
   const sombras = es.filter((e) => e.tipo === 'sombra');
   const dentro = es.filter((e) => e.tipo === 'interior');
@@ -267,37 +265,41 @@ function Filtro({ n, id }: { n: Nodo; id: string }) {
   );
 }
 
-/** Segundo para un nodo: null cuando él y todo lo suyo están quietos (así React no lo vuelve a pintar). */
-function segundo(n: Nodo, hereda: Hereda, t: number | null, dur: number) {
+/**
+ * Segundo para un nodo: null cuando él y todo lo suyo están quietos (así React no lo vuelve a pintar). Con keyframes, en
+ * cada rato quieto es siempre el mismo segundo: el nodo no está en el sitio del diseño, pero tampoco cambia.
+ */
+function segundo(n: Nodo, hereda: Hereda, t: number | null, dur: number, ini: number) {
   if (t === null) return null;
+  if (conClavesDentro(n)) return instanteDe(n, hereda, t, dur, ini);
   const q = tramoQuieto(n, hereda, dur);
   return !q || (t >= q[0] && t <= q[1]) ? null : t;
 }
 function Hijos({ n, t, hereda }: { n: Nodo; t: number | null; hereda: Hereda }) {
-  const { dur } = useContext(Ctx);
+  const { dur, ini } = useContext(Ctx);
   const total = n.hijos!.length;
   const lo = useMemo(() => n.hijos!.map((_, i) => herencia(n, hereda, i, total)), [n.escalona, n.anima, total, hereda]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {n.hijos!.map((c, i) => (
-        <NodoVista key={c.id} n={c} t={segundo(c, lo[i], t, dur)} hereda={lo[i]} />
+        <NodoVista key={c.id} n={c} t={segundo(c, lo[i], t, dur, ini)} hereda={lo[i]} />
       ))}
     </>
   );
 }
 
-const NodoVista = memo(function NodoVista({ n, t, hereda }: { n: Nodo; t: number | null; hereda: Hereda }) {
-  const { uid, dur, W, H, sin } = useContext(Ctx);
-  if (n.oculto || (n.id === sin && n.tipo === 'texto')) return null;
-  const e = t === null ? PARADO : estadoNodo(pasosDe(n, hereda), t, dur, W, H);
+const QUIETO = { op: 1, blur: 0, u0: 0, u1: 1 };
+const NodoVista = memo(function NodoVista({ n: n0, t, hereda }: { n: Nodo; t: number | null; hereda: Hereda }) {
+  const { uid, dur, W, H, ini, sin } = useContext(Ctx);
+  if (n0.oculto || (n0.id === sin && n0.tipo === 'texto')) return null;
+  // Su entrada, su salida y sus keyframes en este segundo (null: está como en el diseño).
+  const p = poseDe(n0, hereda, t, dur, W, H, ini);
+  const e = p ?? QUIETO;
+  const n = (p?.n ?? n0) as Nodo;
   const op = (n.opacidad ?? 1) * e.op;
   if (op <= 0) return null;
   const id = `${uid}${n.id}`;
-  let M = matrizNodo(n);
-  if (e !== PARADO) {
-    const [cx, cy] = [n.ancho / 2, n.alto / 2];
-    M = por([1, 0, 0, 1, e.dx, e.dy], por(M, [e.s, 0, 0, e.s, cx - e.s * cx, cy - e.s * cy]));
-  }
+  const M = p?.M ?? matrizNodo(n);
   const conFiltro = !!n.efectos?.some((x) => !x.oculto);
   const filtro = [conFiltro ? `url(#${id}f)` : '', e.blur > 0.05 ? `blur(${red(e.blur)}px)` : ''].filter(Boolean).join(' ');
   const estilo: React.CSSProperties = { mixBlendMode: n.fusion ? (cssFusionNodo(n.fusion) as React.CSSProperties['mixBlendMode']) : undefined, filter: filtro || undefined };
@@ -328,22 +330,22 @@ const NodoVista = memo(function NodoVista({ n, t, hereda }: { n: Nodo; t: number
   }
   return (
     <g transform={matriz(M)} opacity={op < 1 ? red(op, 4) : undefined} style={estilo}>
-      {conFiltro && <Filtro n={n} id={`${id}f`} />}
+      {conFiltro && <Filtro n={n} id={`${id}f`} k={cajaPintadaEn(n, hereda, t, dur, W, H, ini)} />}
       {cuerpo}
     </g>
   );
 });
 
-/** El diseño a su tamaño (px del lienzo). `t` = segundo del clip, o null: todo en su sitio, sin animación. */
-export const Lamina = memo(function Lamina({ l, t = null, dur = 4, sin = null }: { l: Documento; t?: number | null; dur?: number; sin?: string | null }) {
+/** El diseño a su tamaño (px del lienzo). `t` = segundo del clip (que empieza en su `in`, `ini`), o null: todo en su sitio, sin animación. */
+export const Lamina = memo(function Lamina({ l, t = null, dur = 4, ini = 0, sin = null }: { l: Documento; t?: number | null; dur?: number; ini?: number; sin?: string | null }) {
   const uid = `l${useId().replace(/\W/g, '')}`;
   useFuentes(fuentesDeLamina(l));
-  const ctx = useMemo(() => ({ uid, dur, W: l.ancho, H: l.alto, sin }), [uid, dur, l.ancho, l.alto, sin]);
+  const ctx = useMemo(() => ({ uid, dur, W: l.ancho, H: l.alto, ini, sin }), [uid, dur, l.ancho, l.alto, ini, sin]);
   return (
     <Ctx.Provider value={ctx}>
       <svg xmlns="http://www.w3.org/2000/svg" width={l.ancho} height={l.alto} viewBox={`0 0 ${l.ancho} ${l.alto}`} style={{ position: 'absolute', left: 0, top: 0, display: 'block', overflow: 'visible', isolation: 'isolate' }}>
         {l.nodos.map((n) => (
-          <NodoVista key={n.id} n={n} t={segundo(n, null, t, dur)} hereda={null} />
+          <NodoVista key={n.id} n={n} t={segundo(n, null, t, dur, ini)} hereda={null} />
         ))}
       </svg>
     </Ctx.Provider>
@@ -352,7 +354,7 @@ export const Lamina = memo(function Lamina({ l, t = null, dur = 4, sin = null }:
 
 const pedidas = new Set<string>();
 /** Un clip de tipo «diseno» en el visor o en la captura: centrado y a la escala del lienzo. */
-export function DisenoEnPantalla({ g, local, dur, ancho, W, fijo }: { g: Grafico; local: number; dur: number; ancho: number; W?: number; fijo: boolean }) {
+export function DisenoEnPantalla({ g, local, dur, ini = 0, ancho, W, fijo }: { g: Grafico; local: number; dur: number; ini?: number; ancho: number; W?: number; fijo: boolean }) {
   const l = laminaDe(g) as Documento;
   const k = ancho / (W ?? l.ancho);
   const caja = cajaVisible(l);
@@ -370,7 +372,7 @@ export function DisenoEnPantalla({ g, local, dur, ancho, W, fijo }: { g: Grafico
   }, [l, fijo]);
   return (
     <div style={{ position: 'absolute', left: `calc(50% - ${(l.ancho * k) / 2}px)`, top: `calc(50% - ${(l.alto * k) / 2}px)`, width: l.ancho, height: l.alto, transformOrigin: '0 0', transform: k === 1 ? undefined : `scale(${k})` }}>
-      <Lamina l={l} t={local} dur={dur} />
+      <Lamina l={l} t={local} dur={dur} ini={ini} />
       {caja && <div data-caja="" style={{ position: 'absolute', left: caja.x, top: caja.y, width: caja.w, height: caja.h }} />}
     </div>
   );

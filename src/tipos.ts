@@ -601,6 +601,13 @@ export interface AutoLayout {
   ancho: 'fijo' | 'contenido';
   alto: 'fijo' | 'contenido';
 }
+/** Lo que se anima de un elemento de un diseño: desplazamientos sobre el diseño, y el valor de lo demás (shared/claves-lamina.mjs). */
+export type PropNodo = 'mx' | 'my' | 'escala' | 'escalaX' | 'escalaY' | 'giro' | 'opacidad' | 'ancho' | 'alto' | 'radio' | 'relleno' | 'borde' | 'grosor' | 'u0' | 'u1';
+export interface ClaveNodo {
+  t: number; // segundo del contenido del clip (el clip empieza en su `in`), como en los keyframes de los clips
+  v: number | number[] | string;
+  curva?: Curva;
+}
 export interface Nodo {
   id: string;
   tipo: TipoNodo;
@@ -633,6 +640,8 @@ export interface Nodo {
   fijaRazon?: boolean; // al cambiar un lado, el otro lo sigue
   suelto?: boolean; // en un marco con auto layout: no cuenta para la colocación
   anima?: { entra?: PasoNodo; sale?: PasoNodo };
+  claves?: Partial<Record<PropNodo, ClaveNodo[]>>; // keyframes (shared/claves-lamina.mjs)
+  ancla?: [number, number]; // punto alrededor del que crece y gira con los keyframes, en partes de la caja (sin poner, el centro)
   // marco y grupo
   hijos?: Nodo[];
   recorta?: boolean;
