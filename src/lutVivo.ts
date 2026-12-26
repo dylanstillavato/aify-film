@@ -96,6 +96,8 @@ export class LienzoLut {
   private texVid: WebGLTexture | null = null;
   private texLut: WebGLTexture | null = null;
   private lutDe: Cubo | null = null;
+  /** Lo último pintado y desde cuándo es lo mismo: parado, el mismo fotograma no se vuelve a subir a la gráfica. */
+  private ultimo = { que: '', desde: 0 };
   private u: Record<string, WebGLUniformLocation | null> = {};
 
   constructor() {
@@ -147,6 +149,13 @@ export class LienzoLut {
     const w = fuente instanceof HTMLVideoElement ? fuente.videoWidth : fuente.naturalWidth;
     const h = fuente instanceof HTMLVideoElement ? fuente.videoHeight : fuente.naturalHeight;
     if (!w || !h) return false;
+    if (!(fuente instanceof HTMLVideoElement) || (fuente.paused && !fuente.seeking)) {
+      const que = `${fuente.src}|${w}x${h}|${fuente instanceof HTMLVideoElement ? fuente.currentTime : ''}`;
+      const ahora = performance.now();
+      if (que !== this.ultimo.que || this.lutDe !== c) this.ultimo = { que, desde: ahora };
+      // Medio segundo de margen: tras una búsqueda, el fotograma bueno puede llegar un poco después que su tiempo.
+      else if (ahora - this.ultimo.desde > 500) return true;
+    } else this.ultimo.que = '';
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;

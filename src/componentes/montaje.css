@@ -196,3 +196,28 @@
   width: 90%;
   height: 40%;
 }
+
+/* Tramo marcado con I y O */
+.rango-regla {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(139, 124, 255, 0.22);
+  pointer-events: none;
+}
+.rango-borde {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+.rango-a {
+  left: 0;
+  border-left: 2px solid var(--acento, #8b7cff);
+}
+.rango-b {
+  right: 0;
+  border-right: 2px solid var(--acento, #8b7cff);
+}

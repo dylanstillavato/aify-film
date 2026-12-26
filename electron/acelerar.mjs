@@ -133,7 +133,7 @@ export function nombresFiltros(cadena) {
 }
 
 /** El look solo cambia el color de cada píxel (sin viñetas, grano, desenfoques ni ramas). */
-export const esPuntual = (look) => !look || (!/[;[\]]/.test(look.replace(/'[^']*'/g, '')) && nombresFiltros(look).every((x) => PUNTUALES.has(x)));
+export const esPuntual = (look) => !look || (!/[;[\]]/.test(look.replace(/\\[\s\S]/g, '').replace(/'[^']*'/g, '')) && nombresFiltros(look).every((x) => PUNTUALES.has(x)));
 
 /**
  * Qué se lee del bruto y desde qué fotograma del clip sale la cadena, para los fotogramas

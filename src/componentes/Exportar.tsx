@@ -1,8 +1,17 @@
 import { Programar } from './Programar';
 import { useEffect, useState } from 'react';
 import { duracionProyecto, FORMATOS } from '../../shared/modelo.mjs';
-import { ajustar, almacen, useEstado } from '../estado';
-import type { Destino } from '../tipos';
+import { rangoDe, segundosRestantes, textoRestante } from '../../shared/exportacion.mjs';
+import { ajustar, almacen, reloj, useEstado } from '../estado';
+import type { Destino, OpcionesExportar } from '../tipos';
+
+type Que = NonNullable<OpcionesExportar['que']>;
+const QUE: [Que, string, string][] = [
+  ['video', 'Vídeo (MP4)', 'mp4'],
+  ['audio', 'Solo el sonido (WAV)', 'wav'],
+  ['foto', 'El fotograma del cabezal (PNG)', 'png'],
+  ['srt', 'Los subtítulos (SRT)', 'srt'],
+];
 
 const hoy = () => {
   const d = new Date();
@@ -24,6 +33,12 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   const [fecha, setFecha] = useState(hoy());
   const [limpia, setLimpia] = useState(true);
   const [rapido, setRapido] = useState(proyecto.formato === '16:9');
+  const [que, setQue] = useState<Que>('video');
+  const rango = rangoDe(proyecto);
+  const [tramo, setTramo] = useState(!!rango);
+  const [nombre, setNombre] = useState('');
+  const [sustituir, setSustituir] = useState(false);
+  const [desde, setDesde] = useState(0); // cuándo empezó, para decir cuánto falta
   const [pct, setPct] = useState<number | null>(null);
   const [paso, setPaso] = useState('');
   const [programar, setProgramar] = useState<string | null>(null);
@@ -31,6 +46,18 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const f = FORMATOS[proyecto.formato];
   const total = duracionProyecto(proyecto);
+  const ext = QUE.find((x) => x[0] === que)![2];
+  const base = `${fecha}_${slug(pieza)}`;
+  // Si ya hay uno con ese nombre, se dice antes de empezar.
+  useEffect(() => {
+    if (!destino) return;
+    let vivo = true;
+    window.film.nombreExportacion(destino.carpeta, fecha, slug(pieza), ext).then((n) => vivo && setNombre(n), () => vivo && setNombre(''));
+    return () => {
+      vivo = false;
+    };
+  }, [destino, base, ext, resultado]);
+  const repetido = !!nombre && nombre !== `${base}.${ext}`;
 
   useEffect(() => {
     window.film.destinos().then((d) => {
@@ -49,9 +76,11 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
     setError(null);
     setResultado(null);
     setPct(0);
+    setPaso('');
+    setDesde(Date.now());
     ajustar({ exportando: true });
     try {
-      const r = await window.film.exportar(almacen.get().proyecto, { carpeta: destino.carpeta, pieza: slug(pieza), fecha, limpia, rapido, linea: destino.linea });
+      const r = await window.film.exportar(almacen.get().proyecto, { carpeta: destino.carpeta, pieza: slug(pieza), fecha, limpia, rapido, linea: destino.linea, que, tramo: tramo && !!rango, t: reloj.get().t, sustituir: sustituir && repetido });
       setResultado(r);
       // Recordar el destino para la próxima vez (sin paso de deshacer).
       ajustar({ proyecto: { ...almacen.get().proyecto, cliente: destino.linea } });
@@ -62,6 +91,8 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
       ajustar({ exportando: false });
     }
   };
+
+  const falta = pct === null ? '' : textoRestante(segundosRestantes(pct, (Date.now() - desde) / 1000));
 
   const otra = async () => {
     const c = await window.film.elegirCarpeta();
@@ -77,8 +108,19 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
       <div className="modal">
         <h3>Exportar</h3>
         <div className="dato tenue">
-          {f.nombre} · {f.w}×{f.h} · {proyecto.fps} fps · {total.toFixed(1)} s · H.264 16 Mbps bt709 · AAC 48 kHz
+          {f.nombre} · {f.w}×{f.h} · {proyecto.fps} fps · {(tramo && rango ? rango.b - rango.a : total).toFixed(1).replace('.', ',')} s
+          {que === 'video' ? ' · H.264 16 Mbps bt709 · AAC 48 kHz' : que === 'audio' ? ' · WAV 24 bits 48 kHz' : ''}
         </div>
+        <label className="campo campo-texto">
+          <span>Sacar</span>
+          <select value={que} onChange={(e) => setQue(e.target.value as Que)}>
+            {QUE.map(([id, n]) => (
+              <option key={id} value={id}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="campo campo-texto">
           <span>Pieza</span>
           <input value={pieza} onChange={(e) => setPieza(e.target.value)} />
@@ -104,7 +146,21 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
             <option value="__otra">Otra carpeta…</option>
           </select>
         </label>
-        <div className="dato tenue ruta">{destino ? `${destino.carpeta}/${fecha}_${slug(pieza)}.mp4` : ''}</div>
+        <div className="dato tenue ruta">{destino ? `${destino.carpeta}/${sustituir && repetido ? `${base}.${ext}` : nombre || `${base}.${ext}`}` : ''}</div>
+        {repetido && (
+          <label className="casilla">
+            <input type="checkbox" checked={sustituir} onChange={(e) => setSustituir(e.target.checked)} />
+            Ya hay un «{base}.{ext}»: sustituirlo (si no, se guarda al lado con un número)
+          </label>
+        )}
+        {rango && que !== 'foto' && (
+          <label className="casilla">
+            <input type="checkbox" checked={tramo} onChange={(e) => setTramo(e.target.checked)} />
+            Solo el tramo marcado con I y O ({(rango.b - rango.a).toFixed(1).replace('.', ',')} s)
+          </label>
+        )}
+        {que === 'video' && (
+          <>
         <label className="casilla">
           <input type="checkbox" checked={limpia} onChange={(e) => setLimpia(e.target.checked)} />
           Copia limpia (con color, sin textos, música ni efectos): a la Biblioteca si la hay, si no junto al final
@@ -113,13 +169,15 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
           <input type="checkbox" checked={rapido} onChange={(e) => setRapido(e.target.checked)} />
           Rápido con el codificador del Mac (para largos de YouTube; los reels mejor sin marcar)
         </label>
+          </>
+        )}
         {pct !== null && (
           <div className="progreso">
             <div style={{ width: `${pct * 100}%` }} />
             <span>{Math.round(pct * 100)}%</span>
           </div>
         )}
-        {pct !== null && paso && <p className="ayuda">{paso}</p>}
+        {pct !== null && <p className="ayuda">{[paso, falta && `faltan ${falta}`].filter(Boolean).join(' · ')}</p>}
         {error && <pre className="error">{error}</pre>}
         {resultado && (
           <div className="hecho">
@@ -128,9 +186,11 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
             <button className="boton-sec" onClick={() => window.film.mostrarEnFinder(resultado.salida)}>
               Mostrar en Finder
             </button>
-            <button className="boton" onClick={() => setProgramar(resultado.salida)}>
-              Programar en Aify
-            </button>
+            {resultado.salida.endsWith('.mp4') && (
+              <button className="boton" onClick={() => setProgramar(resultado.salida)}>
+                Programar en Aify
+              </button>
+            )}
           </div>
         )}
         <div className="modal-botones">

@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('film', {
   destinos: () => ipcRenderer.invoke('exportar:destinos'),
   elegirCarpeta: () => ipcRenderer.invoke('exportar:elegirCarpeta'),
   exportar: (proyecto, op) => ipcRenderer.invoke('exportar:empezar', proyecto, op),
+  nombreExportacion: (carpeta, fecha, pieza, ext) => ipcRenderer.invoke('exportar:nombre', carpeta, fecha, pieza, ext),
   cancelarExportacion: () => ipcRenderer.invoke('exportar:cancelar'),
   mostrarEnFinder: (ruta) => ipcRenderer.invoke('finder:mostrar', ruta),
   alProgresoMedio: escuchar('medio:progreso'),
@@ -112,4 +113,16 @@ contextBridge.exposeInMainWorld('filmAlmacen', {
   elegirCarpeta: () => ipcRenderer.invoke('almacen:carpeta'),
   limpiar: (tipo, rutas, destino) => ipcRenderer.invoke('almacen:limpiar', tipo, rutas, destino),
   alEspacio: escuchar('almacen:espacio'),
+});
+
+// Editor de diseño: elementos guardados, la foto del visor de fondo, imágenes y archivos de letra.
+contextBridge.exposeInMainWorld('filmDiseno', {
+  abierto: (si) => ipcRenderer.send('diseno:abierto', si),
+  fotoVentana: (r) => ipcRenderer.invoke('diseno:foto', r),
+  elegirImagenes: () => ipcRenderer.invoke('diseno:imagenes'),
+  elegirFuente: () => ipcRenderer.invoke('fuentes:elegir'),
+  elementos: () => ipcRenderer.invoke('elementos:listar'),
+  guardarElemento: (e) => ipcRenderer.invoke('elementos:guardar', e),
+  renombrarElemento: (id, nombre) => ipcRenderer.invoke('elementos:renombrar', id, nombre),
+  borrarElemento: (id) => ipcRenderer.invoke('elementos:borrar', id),
 });

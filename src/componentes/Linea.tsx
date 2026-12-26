@@ -4,6 +4,7 @@ import { nuevaCapaAjuste } from '../pila';
 import './pila-efectos.css';
 import { soltarIncluido } from './Incluidos';
 import { TIPOS_GRAFICO } from './Graficos';
+import { abrirLamina } from '../lamina';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
@@ -24,10 +25,12 @@ import { medioCompatible } from '../../shared/reemplazar.mjs';
 import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
 import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
-import { CortesPista, MarcadoresRegla } from './Montaje';
+import { CortesPista, MarcadoresRegla, RangoRegla } from './Montaje';
+import { deslizadorZoom, limitarZoom, porPista, tramoVisible, zoomDeslizador, trozoDeClip, ventanaDe, type VentanaLinea } from '../../shared/ventana-linea.mjs';
 
 const CAB = 156;
 const ALTO = { video: 68, audio: 52, texto: 46 } as const;
+const ALTO_COMPACTA = { video: 26, audio: 26, texto: 26 } as const;
 const REGLA = 28;
 const BORDE = 7;
 
@@ -93,6 +96,8 @@ export function Linea() {
   const seleccion = useEstado((e) => e.seleccion);
   const herramienta = useEstado((e) => e.herramienta);
   const iman = useEstado((e) => e.iman);
+  const compactas = useEstado((e) => e.compactas);
+  const altos = compactas ? ALTO_COMPACTA : ALTO;
   const med = useMedios();
   const scroll = useRef<HTMLDivElement>(null);
   const contenido = useRef<HTMLDivElement>(null);
@@ -119,6 +124,10 @@ export function Linea() {
   const anchoCont = Math.max((total + 30) * zoom, 2000);
   const sel = useMemo(() => new Set(seleccion), [seleccion]);
   const clipsVista = useMemo(() => (arr ? aplicar(proyecto, arr) : proyecto.clips), [proyecto, arr]);
+  const clipsDe = useMemo(() => porPista(clipsVista), [clipsVista]);
+  // Solo se dibujan los clips cercanos a lo que se ve: con el vlog de Gonzalo (1.486 clips) la ventana
+  // tenía 13.000 elementos y mover el cabezal costaba más que pintar el vídeo.
+  const vista = useVentanaLinea(scroll, zoom);
 
   const tiempoDe = useCallback(
     (clientX: number) => {
@@ -330,6 +339,12 @@ export function Linea() {
     setArr({ tipo, principal: c.id, ids, x0: e.clientX, dx: 0, dp: 0, movido: false });
   };
 
+  // Los mismos manejadores en todos los pintados: si cambiaran, cada clip se redibujaría aunque fuera igual.
+  const manejar = useRef({ alPulsarClip, abrirMenu });
+  manejar.current = { alPulsarClip, abrirMenu };
+  const alPulsar = useCallback((e: React.PointerEvent, c: Clip, pista: Pista) => manejar.current.alPulsarClip(e, c, pista), []);
+  const alMenu = useCallback((e: React.MouseEvent, c: Clip, pista: Pista) => manejar.current.abrirMenu(e, c, pista), []);
+
   // ── Regla / cabezal ─────────────────────────────────────────────
   const alPulsarRegla = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -351,7 +366,7 @@ export function Linea() {
       const r = el.getBoundingClientRect();
       const xEnVista = e.clientX - r.left - CAB;
       const t = (el.scrollLeft + xEnVista) / z0;
-      const z1 = Math.max(2, Math.min(800, z0 * Math.exp(-e.deltaY * 0.01)));
+      const z1 = limitarZoom(z0 * Math.exp(-e.deltaY * 0.01));
       ajustar({ zoom: z1 });
       requestAnimationFrame(() => (el.scrollLeft = t * z1 - xEnVista));
     };
@@ -571,19 +586,30 @@ export function Linea() {
           {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
         </div>
         <div className="grupo">
+          <button
+            className={`boton-texto${compactas ? ' activo' : ''}`}
+            title="Pistas bajas, solo con el nombre de cada clip: caben el triple. Otra vez, como siempre"
+            onClick={() => {
+              localStorage.setItem('film.pistas.compactas', compactas ? '0' : '1');
+              ajustar({ compactas: !compactas });
+            }}
+          >
+            Compactas
+          </button>
           <span className="tenue">Zoom</span>
-          <input type="range" min={0} max={100} value={Math.round((Math.log(zoom / 2) / Math.log(400)) * 100)} onChange={(e) => ajustar({ zoom: 2 * Math.pow(400, Number(e.target.value) / 100) })} />
+          <input type="range" min={0} max={100} value={Math.round(deslizadorZoom(zoom))} title="También + y − , o ⌘ + rueda" onChange={(e) => ajustar({ zoom: zoomDeslizador(Number(e.target.value)) })} />
           <button title="Ver todo (⇧Z)" onClick={() => ajustarZoomATodo(scroll.current!.clientWidth - CAB)}>
             Ajustar
           </button>
         </div>
       </div>
-      <div className={`linea-scroll herr-${herramienta}`} ref={scroll}>
+      <div className={`linea-scroll herr-${herramienta}${compactas ? ' compactas' : ''}`} ref={scroll}>
         <div className="linea-contenido" ref={contenido} style={{ width: CAB + anchoCont }}>
           <div className="fila fila-regla" style={{ height: REGLA }}>
             <div className="cab esquina" />
             <Regla zoom={zoom} fps={proyecto.fps} ancho={anchoCont} scroll={scroll} onPointerDown={alPulsarRegla}>
               <LineaTrozos zoom={zoom} />
+              <RangoRegla zoom={zoom} />
               <MarcadoresRegla zoom={zoom} />
             </Regla>
           </div>
@@ -592,7 +618,7 @@ export function Linea() {
             <div
               className={`fila fila-${pista.tipo}${ordena?.id === pista.id ? ' moviendo' : ''}${ordena?.hueco === i ? ' hueco-arriba' : ''}${ordena && ordena.hueco === proyecto.pistas.length && i === proyecto.pistas.length - 1 ? ' hueco-abajo' : ''}`}
               data-fila={pista.id}
-              style={{ height: ALTO[pista.tipo] }}
+              style={{ height: altos[pista.tipo] }}
             >
               <CabeceraPista pista={pista} nombre={nombrePista(proyecto, pista)} arrastrar={(e) => arrastrarPista(e, pista)} />
               <div
@@ -603,8 +629,7 @@ export function Linea() {
                 onDragLeave={() => setFantasma(null)}
                 onDrop={(e) => soltarEnCarril(e, pista)}
               >
-                {clipsVista
-                  .filter((c) => c.pista === pista.id)
+                {tramoVisible(clipsDe.get(pista.id), vista)
                   .map((c) => (
                     <ClipVista
                       key={c.id}
@@ -612,15 +637,17 @@ export function Linea() {
                       medio={proyecto.medios[c.medio]}
                       estado={med[c.medio]}
                       zoom={zoom}
-                      alto={ALTO[pista.tipo]}
+                      alto={altos[pista.tipo]}
                       seleccionado={sel.has(c.id)}
-                      tipo={pista.tipo}
+                      pista={pista}
+                      desde={trozoDeClip(c, vista, zoom)[0]}
+                      hasta={trozoDeClip(c, vista, zoom)[1]}
                       apagado={pista.tipo === 'audio' ? !!pista.muda : !!pista.oculta}
-                      onPointerDown={(e) => alPulsarClip(e, c, pista)}
-                      onContextMenu={(e) => abrirMenu(e, c, pista)}
+                      alPulsar={alPulsar}
+                      alMenu={alMenu}
                     />
                   ))}
-                <CortesPista pista={pista} zoom={zoom} />
+                <CortesPista pista={pista} zoom={zoom} vista={vista} />
                 {fantasma && fantasma.pista === pista.id && (
                   <div className={`fantasma${fantasma.reemplaza ? ' reemplazo' : ''}`} style={{ left: fantasma.t * zoom, width: fantasma.dur * zoom }} title={fantasma.reemplaza ? 'Suelta para reemplazar este clip' : undefined} />
                 )}
@@ -840,21 +867,29 @@ const ClipVista = memo(function ClipVista(props: {
   zoom: number;
   alto: number;
   seleccionado: boolean;
-  tipo: 'video' | 'audio' | 'texto';
+  pista: Pista;
   apagado: boolean;
-  onPointerDown: (e: React.PointerEvent) => void;
-  onContextMenu: (e: React.MouseEvent) => void;
+  /** Trozo del clip que hay que dibujar (px desde su principio): la onda y las miniaturas de fuera no se ven. */
+  desde: number;
+  hasta: number;
+  alPulsar: (e: React.PointerEvent, c: Clip, pista: Pista) => void;
+  alMenu: (e: React.MouseEvent, c: Clip, pista: Pista) => void;
 }) {
-  const { clip: c, medio: m, estado: st, zoom, alto, tipo } = props;
+  const { clip: c, medio: m, estado: st, zoom, alto, pista, desde, hasta } = props;
+  const tipo = pista.tipo;
   const ancho = Math.max(2, c.dur * zoom);
   const cargando = st && st.proxyPct !== undefined && st.proxyPct < 1 && !st.error;
+  const dibujo = alto > 40; // en las pistas compactas no caben ni la onda ni las miniaturas
+  // Alejado del todo hay más de mil clips de unos píxeles: solo su color.
+  if (ancho < 7 && !props.seleccionado)
+    return <div className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${props.apagado ? ' apagado' : ''}`} style={{ left: c.start * zoom, width: ancho }} data-clip={c.id} onPointerDown={(e) => props.alPulsar(e, c, pista)} onContextMenu={(e) => props.alMenu(e, c, pista)} />;
   return (
     <div
       className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
       data-clip={c.id}
-      onPointerDown={props.onPointerDown}
-      onContextMenu={props.onContextMenu}
+      onPointerDown={(e) => props.alPulsar(e, c, pista)}
+      onContextMenu={(e) => props.alMenu(e, c, pista)}
       title={
         m?.compuesto
           ? `${m.nombre}\nDoble clic para separarlo y editar sus clips (⌘Z lo vuelve a unir)`
@@ -868,6 +903,7 @@ const ClipVista = memo(function ClipVista(props: {
         tipo === 'texto'
           ? () => {
               seleccionar(c.id);
+              if (c.grafico?.tipo === 'diseno') return void abrirLamina(c.id);
               requestAnimationFrame(() => (document.querySelector('textarea.texto-clip, .editor-bloque .texto-linea') as HTMLInputElement | null)?.focus());
             }
           : m?.compuesto
@@ -878,9 +914,9 @@ const ClipVista = memo(function ClipVista(props: {
             : undefined
       }
     >
-      {tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} ancho={ancho} />}
-      {tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} ancho={ancho} />}
-      {tipo === 'audio' && <Fundidos c={c} zoom={zoom} alto={alto} ancho={ancho} />}
+      {dibujo && tipo === 'video' && st?.tira && <Tira tira={st.tira} c={c} zoom={zoom} alto={alto - 18} desde={desde} hasta={hasta} />}
+      {dibujo && tipo === 'audio' && st?.picos && <Onda picos={st.picos} c={c} zoom={zoom} alto={alto - 16} desde={desde} hasta={hasta} />}
+      {dibujo && tipo === 'audio' && <Fundidos c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       {tipo !== 'texto' && velocidadVariable(c) && <LineaVelocidad c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       <div className="clip-nombre">
         {c.rot ? <span className="giro" title={`Girado ${c.rot}°`}>↻{c.rot}°</span> : null}
@@ -898,7 +934,7 @@ const ClipVista = memo(function ClipVista(props: {
           <span className="marca-rampa" title={`Velocidad: ${c.velocidad.forma !== 'constante' ? RAMPAS[c.velocidad.forma]?.nombre : ''}`}> · rampa</span>
         ) : null}
       </div>
-      {c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
+      {dibujo && c.claves?.volumen && tipo === 'audio' && <LineaVolumen c={c} zoom={zoom} alto={alto} ancho={ancho} />}
       {c.claves && <RombosClip c={c} zoom={zoom} seleccionado={props.seleccionado} />}
       {(c.grafico?.tipo === 'cabeza' || c.grafico?.tipo === 'terminal') && props.seleccionado && <PalabrasEnClip c={c} zoom={zoom} />}
       {tipo === 'video' && c.transicion?.entra && <MarcaFundido c={c} lado="entra" />}
@@ -978,11 +1014,10 @@ function Fundidos({ c, zoom, alto, ancho }: { c: Clip; zoom: number; alto: numbe
   );
 }
 
-function Tira({ tira, c, zoom, alto, ancho }: { tira: NonNullable<EstadoMedio['tira']>; c: Clip; zoom: number; alto: number; ancho: number }) {
+function Tira({ tira, c, zoom, alto, desde, hasta }: { tira: NonNullable<EstadoMedio['tira']>; c: Clip; zoom: number; alto: number; desde: number; hasta: number }) {
   const anchoT = (tira.ancho * alto) / tira.alto;
-  const n = Math.min(80, Math.ceil(ancho / anchoT));
   const fotos: React.ReactElement[] = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = Math.floor(desde / anchoT); i < Math.ceil(hasta / anchoT); i++) {
     const t = fuenteEn(c, (i * anchoT) / zoom);
     const idx = Math.min(tira.n - 1, Math.floor(t / tira.intervalo));
     fotos.push(
@@ -1003,9 +1038,10 @@ function Tira({ tira, c, zoom, alto, ancho }: { tira: NonNullable<EstadoMedio['t
   return <div className="tira">{fotos}</div>;
 }
 
-function Onda({ picos, c, zoom, alto, ancho }: { picos: number[]; c: Clip; zoom: number; alto: number; ancho: number }) {
+function Onda({ picos, c, zoom, alto, desde, hasta }: { picos: number[]; c: Clip; zoom: number; alto: number; desde: number; hasta: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const w = Math.min(Math.ceil(ancho), 12000);
+  const x0 = Math.floor(desde);
+  const w = Math.max(1, Math.ceil(hasta) - x0);
   useLayoutEffect(() => {
     const cv = ref.current;
     if (!cv) return;
@@ -1018,17 +1054,34 @@ function Onda({ picos, c, zoom, alto, ancho }: { picos: number[]; c: Clip; zoom:
     g.fillStyle = 'rgba(190, 255, 210, 0.75)';
     const mitad = alto / 2;
     const vol = Math.min(2, c.volumen ?? 1);
-    const porPx = c.dur / w;
     for (let x = 0; x < w; x++) {
-      const a = Math.floor(fuenteEn(c, x * porPx) * 100);
-      const b = Math.max(a + 1, Math.floor(fuenteEn(c, (x + 1) * porPx) * 100));
+      const a = Math.floor(fuenteEn(c, Math.min(c.dur, (x0 + x) / zoom)) * 100);
+      const b = Math.max(a + 1, Math.floor(fuenteEn(c, Math.min(c.dur, (x0 + x + 1) / zoom)) * 100));
       let max = 0;
       for (let i = a; i < b && i < picos.length; i++) if (picos[i] > max) max = picos[i];
       const hgt = Math.min(mitad, (max / 255) * mitad * vol);
       g.fillRect(x, mitad - hgt, 1, hgt * 2 || 0.5);
     }
-  }, [picos, c.in, c.dur, c.volumen, c.velocidad, c.claves?.velocidad, w, alto]);
-  return <canvas ref={ref} className="onda" style={{ width: w * (ancho / w), height: alto }} />;
+  }, [picos, c.in, c.dur, c.volumen, c.velocidad, c.claves?.velocidad, zoom, x0, w, alto]);
+  return <canvas ref={ref} className="onda" style={{ left: x0, width: w, height: alto }} />;
+}
+
+/** Los segundos de la línea de tiempo que se dibujan (lo que se ve y una pantalla a cada lado); cambia de vez en cuando, no a cada píxel. */
+function useVentanaLinea(scroll: React.RefObject<HTMLDivElement | null>, zoom: number) {
+  const [vista, setVista] = useState<VentanaLinea>({ a: 0, b: 60, zoom });
+  useLayoutEffect(() => {
+    const el = scroll.current!;
+    const mirar = () => setVista((v) => ventanaDe(v, el.scrollLeft / zoom, Math.max(1, el.clientWidth - CAB) / zoom, zoom));
+    mirar();
+    el.addEventListener('scroll', mirar, { passive: true });
+    const ro = new ResizeObserver(mirar);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('scroll', mirar);
+      ro.disconnect();
+    };
+  }, [scroll, zoom]);
+  return vista;
 }
 
 /** «0:05», «1:30», «1:02:00»; con fotogramas («0:05+12») solo cuando el paso es menor de un segundo. */
@@ -1096,6 +1149,7 @@ function Regla({ zoom, fps, ancho, scroll, onPointerDown, children }: { zoom: nu
 function Cabezal({ zoom, scroll }: { zoom: number; scroll: React.RefObject<HTMLDivElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    let antes = reloj.get().t; // (al cambiar el zoom no se mueve: eso lo lleva la rueda)
     const pintar = () => {
       const { t, reproduciendo } = reloj.get();
       const x = t * zoom;
@@ -1104,12 +1158,25 @@ function Cabezal({ zoom, scroll }: { zoom: number; scroll: React.RefObject<HTMLD
       if (el && reproduciendo) {
         const vis = el.clientWidth - CAB;
         if (x < el.scrollLeft || x > el.scrollLeft + vis - 40) el.scrollLeft = x - 40;
+      } else if (el && t !== antes) {
+        // Parado: si has saltado a un sitio que no se ve (teclas, marcadores, un clic en el texto…), se va allí.
+        const vis = el.clientWidth - CAB;
+        if (x < el.scrollLeft || x > el.scrollLeft + vis) el.scrollLeft = Math.max(0, x - vis / 3);
       }
+      antes = t;
+      tapar();
+    };
+    // Con la línea de tiempo desplazada, el cabezal no se pinta encima de los nombres de las pistas.
+    const tapar = () => {
+      if (ref.current && scroll.current) ref.current.style.visibility = reloj.get().t * zoom < scroll.current.scrollLeft - 0.5 ? 'hidden' : '';
     };
     pintar();
     const quitar = reloj.suscribir(pintar);
+    const el = scroll.current;
+    el?.addEventListener('scroll', tapar, { passive: true });
     return () => {
       quitar();
+      el?.removeEventListener('scroll', tapar);
     };
   }, [zoom, scroll]);
   return (

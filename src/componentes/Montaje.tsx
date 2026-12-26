@@ -1,24 +1,28 @@
 // Piezas de la interfaz para montar (src/montaje.ts): el tirador de cada corte, los dos fotogramas
 // mientras se arrastra, los marcadores de la regla y la marcha de J y L.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { cortesDe, nombrarMarcador } from '../../shared/montaje.mjs';
-import { cambiar, irA, medios, reproducir, useEstado } from '../estado';
+import { cambiar, cambiarSinPaso, irA, marcarPaso, medios, reproducir, useEstado } from '../estado';
+import { aFotograma, duracionProyecto } from '../../shared/modelo.mjs';
+import { marcarRango } from '../../shared/exportacion.mjs';
 import { alLlegarCubo, cubo, esCubo, hayLutVivo, LienzoLut } from '../lutVivo';
 import { formatoMarcha, marcha } from '../marcha';
 import { pulsarCorte, vistaCorte, type LadoCorte } from '../montaje';
 import type { Clip, Marcador, Pista, Proyecto } from '../tipos';
+import type { VentanaLinea } from '../../shared/ventana-linea.mjs';
 import './montaje.css';
 
 /** Tirador de cada corte entre dos clips pegados: encima de los dos bordes, para moverlos a la vez. */
-export function CortesPista({ pista, zoom }: { pista: Pista; zoom: number }) {
+export function CortesPista({ pista, zoom, vista }: { pista: Pista; zoom: number; vista: VentanaLinea }) {
   const proyecto = useEstado((e) => e.proyecto);
+  const cortes = useMemo(() => cortesDe(proyecto as Proyecto, pista.id) as { a: Clip; b: Clip; t: number }[], [proyecto.clips, proyecto.medios, pista.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const seleccion = useEstado((e) => e.herramienta === 'seleccion');
   if (!seleccion || pista.bloqueada || pista.tipo === 'texto') return null;
   return (
     <>
-      {(cortesDe(proyecto as Proyecto, pista.id) as { a: Clip; b: Clip; t: number }[])
+      {cortes
         // En clips muy estrechos el tirador se los comería enteros.
-        .filter(({ a, b }) => Math.min(a.dur, b.dur) * zoom > 16)
+        .filter(({ a, b, t }) => t >= vista.a && t <= vista.b && Math.min(a.dur, b.dur) * zoom > 16)
         .map(({ a, b, t }) => (
           <div
             key={b.id}
@@ -113,6 +117,38 @@ export function MarchaVisor() {
 }
 
 /** Marcadores en la regla: clic, ir a él; doble clic, ponerle nombre; clic derecho, quitarlo. */
+/** Tramo marcado con I y O sobre la regla: lo que saldrá con «Solo el tramo marcado». Sus bordes se arrastran. */
+export function RangoRegla({ zoom }: { zoom: number }) {
+  const p = useEstado((e) => e.proyecto);
+  const total = useMemo(() => duracionProyecto(p), [p.clips]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!p.rango) return null;
+  const a = p.rango.a ?? 0;
+  const b = p.rango.b ?? Math.max(total, a);
+  const arrastrar = (e: React.PointerEvent, lado: 'a' | 'b') => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    const x0 = e.clientX;
+    const de = lado === 'a' ? a : b;
+    let paso = false;
+    const mover = (ev: PointerEvent) => {
+      if (!paso && Math.abs(ev.clientX - x0) < 2) return;
+      if (!paso) marcarPaso();
+      paso = true;
+      const f = 1 / p.fps;
+      const t = aFotograma(de + (ev.clientX - x0) / zoom, p.fps);
+      cambiarSinPaso((q) => marcarRango(q, lado, lado === 'a' ? Math.max(0, Math.min(b - f, t)) : Math.max(a + f, t)) as Proyecto);
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', () => window.removeEventListener('pointermove', mover), { once: true });
+  };
+  return (
+    <div className="rango-regla" style={{ left: a * zoom, width: Math.max(2, (b - a) * zoom) }} title="Tramo marcado (I y O). Se exporta con «Solo el tramo marcado». ⌥X lo quita">
+      <div className="rango-borde rango-a" onPointerDown={(e) => arrastrar(e, 'a')} />
+      <div className="rango-borde rango-b" onPointerDown={(e) => arrastrar(e, 'b')} />
+    </div>
+  );
+}
+
 export function MarcadoresRegla({ zoom }: { zoom: number }) {
   const ks = useEstado((e) => e.proyecto.marcadores);
   const [editando, setEditando] = useState<string | null>(null);

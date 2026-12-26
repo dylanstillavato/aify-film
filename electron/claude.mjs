@@ -2,7 +2,7 @@
 // Sin claves de API: si no has iniciado sesión, `claude auth login` en la Terminal.
 //
 // - proponer(): una sola respuesta en JSON, sin herramientas ni MCP (rápido y sin permisos).
-// - conAify(): con las herramientas del MCP de Aify y curl para subir el vídeo.
+// - conAify(): solo con las herramientas del MCP de Aify que toquen en ese paso (electron/aify.mjs).
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -78,18 +78,25 @@ export async function proponer(prompt, { alHijo } = {}) {
   return extraerJson(await correr(args, prompt, { alHijo }));
 }
 
+// Lo que nunca necesita para programar. Va aparte de --allowedTools porque tus ajustes de Claude Code pueden tener
+// permitida la Terminal, y un título con trampa no tiene que poder usarla.
+const SIN_ESTAS = ['Bash', 'BashOutput', 'KillShell', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'Skill'];
+
+/** Argumentos de una tarea con el MCP de Aify: solo `herramientas` (sus nombres sin «mcp__aify__»). */
+export const argsAify = (herramientas) => [
+  '-p', '--model', MODELO_AIFY, '--max-turns', '30', '--no-session-persistence',
+  '--allowedTools', herramientas.map((h) => `mcp__aify__${h}`).join(','),
+  '--disallowedTools', SIN_ESTAS.join(','),
+  '--permission-mode', 'dontAsk',
+  '--output-format', 'json',
+];
+
 /**
- * Tarea con el MCP de Aify (subir y programar). Usa tu configuración de Claude Code
- * (donde está el conector de Aify). Solo puede usar las herramientas de Aify y curl.
+ * Tarea con el MCP de Aify (listar, pedir dónde subir, programar). Usa tu configuración de Claude Code
+ * (donde está el conector de Aify).
  */
-export async function conAify(prompt, { alHijo } = {}) {
-  const args = [
-    '-p', '--model', MODELO_AIFY, '--max-turns', '30', '--no-session-persistence',
-    '--allowedTools', 'mcp__aify__listar_clientes,mcp__aify__ver_cliente,mcp__aify__crear_post,mcp__aify__pedir_subida,mcp__aify__programar_publicacion,mcp__aify__programar_tiktok,mcp__aify__ver_creador_tiktok,mcp__aify__ver_calendario,Bash(curl:*)',
-    '--permission-mode', 'dontAsk',
-    '--output-format', 'json',
-  ];
-  return extraerJson(await correr(args, prompt, { tiempo: 15 * 60_000, alHijo }));
+export async function conAify(prompt, herramientas, { alHijo } = {}) {
+  return extraerJson(await correr(argsAify(herramientas), prompt, { tiempo: 15 * 60_000, alHijo }));
 }
 
 /**

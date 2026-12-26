@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
+import { archivoLocal } from './rutas.mjs';
+import { claveSana } from '../shared/sanear.mjs';
 
 // AIFY_FILM_CACHE: otra carpeta de caché (pruebas, para no tocar la de la app abierta).
 export const CACHE = process.env.AIFY_FILM_CACHE || path.join(os.homedir(), 'Library/Caches/aify-film');
@@ -27,6 +29,7 @@ function ejecutar(bin, args) {
       if (err) rej(new Error(`${bin}: ${String(stderr).slice(-800) || err.message}`));
       else res(stdout);
     });
+    vigilar(h);
     bajarPrioridad(h);
   });
 }
@@ -74,6 +77,7 @@ export function priorizar(claveMedio) {
 
 /** Analiza un archivo y devuelve el medio (sin id). */
 export async function analizar(ruta) {
+  archivoLocal(ruta);
   const ext = path.extname(ruta).toLowerCase();
   const out = JSON.parse(await ejecutar(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ruta]));
   const v = out.streams.find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
@@ -106,9 +110,14 @@ export async function analizar(ruta) {
   };
 }
 
-// Codificaciones en marcha (proxies): al cerrar @Film se paran y se borran sus temporales, para
+// Codificaciones en marcha (proxies, miniaturas, ondas): al cerrar @Film se paran y se borran sus temporales, para
 // no dejar ffmpeg huérfanos escribiendo .tmp.mp4 que nadie va a renombrar.
 const enMarcha = new Map(); // proceso -> temporal que escribe
+function vigilar(p, tmp = null) {
+  enMarcha.set(p, tmp);
+  p.on('exit', () => enMarcha.delete(p));
+  p.on('error', () => enMarcha.delete(p));
+}
 export function pararCodificaciones() {
   for (const [p, tmp] of enMarcha) {
     try {
@@ -122,8 +131,7 @@ export function pararCodificaciones() {
 function ffmpegConProgreso(args, duracion, onProgreso) {
   return new Promise((res, rej) => {
     const p = spawn(FFMPEG, ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', ...args]);
-    enMarcha.set(p, String(args[args.length - 1] || '').includes('.tmp') ? args[args.length - 1] : null);
-    p.on('exit', () => enMarcha.delete(p));
+    vigilar(p, String(args[args.length - 1] || '').includes('.tmp') ? args[args.length - 1] : null);
     bajarPrioridad(p);
     let err = '';
     p.stdout.on('data', (b) => {
@@ -145,7 +153,7 @@ let pintarUnidos = null;
 export const alPintarCompuesto = (fn) => (pintarUnidos = fn);
 
 export async function proxy(medio, onProgreso) {
-  const salida = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
+  const salida = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
   if (medio.compuesto) {
     if (fs.existsSync(salida)) return salida;
     if (!pintarUnidos) throw new Error('No se puede preparar el clip unido.');
@@ -176,7 +184,7 @@ async function hacerProxy(medio, salida, onProgreso) {
   const tmp = `${salida}.${process.pid}-${Date.now()}.tmp.mp4`;
   const escala = medio.ancho >= medio.alto ? 'scale=-2:720' : 'scale=720:-2';
   const g = String(Math.max(1, Math.round(medio.fps / 2)));
-  const comun = ['-i', medio.ruta, '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${escala},format=yuv420p`, '-g', g];
+  const comun = ['-i', archivoLocal(medio.ruta), '-map', '0:v:0', '-map', '0:a:0?', '-vf', `${escala},format=yuv420p`, '-g', g];
   const audio = ['-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', tmp];
   const porSoftware = () => ffmpegConProgreso([...comun, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-threads', '2', ...audio], medio.duracion, onProgreso);
   let hardware = true;
@@ -198,14 +206,15 @@ async function hacerProxy(medio, salida, onProgreso) {
 
 /** Picos de audio: 100 valores por segundo (0-255) en un JSON de la caché. */
 export async function onda(medio) {
-  const salida = path.join(CACHE, 'ondas', `${medio.clave}.json`);
+  const salida = path.join(CACHE, 'ondas', `${claveSana(medio.clave)}.json`);
   if (fs.existsSync(salida)) return JSON.parse(fs.readFileSync(salida, 'utf8'));
   return enCola(0, medio.clave, () => hacerOnda(medio, salida));
 }
 async function hacerOnda(medio, salida) {
   const crudo = await new Promise((res, rej) => {
     // -vn: no descodificar la imagen, solo el sonido.
-    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-vn', '-i', medio.ruta, '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-vn', '-i', archivoLocal(medio.ruta), '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1']);
+    vigilar(p);
     bajarPrioridad(p);
     const trozos = [];
     p.stdout.on('data', (b) => trozos.push(b));
@@ -233,7 +242,7 @@ async function hacerOnda(medio, salida) {
  * Devuelve { ruta, n, intervalo, ancho, alto } para pintarla como fondo de los clips.
  */
 export async function tira(medio) {
-  const ruta = path.join(CACHE, 'tiras', `${medio.clave}.jpg`);
+  const ruta = path.join(CACHE, 'tiras', `${claveSana(medio.clave)}.jpg`);
   const meta = `${ruta}.json`;
   // Las dos cosas: si se ha limpiado la imagen y quedaba su ficha (o al revés), se rehace.
   if (fs.existsSync(meta) && fs.existsSync(ruta)) return JSON.parse(fs.readFileSync(meta, 'utf8'));
@@ -244,13 +253,16 @@ async function hacerTira(medio, ruta, meta) {
   const altoT = Math.max(2, Math.round((anchoT * medio.alto) / medio.ancho / 2) * 2);
   let info;
   if (medio.tipo === 'imagen') {
-    await ejecutar(FFMPEG, ['-hide_banner', '-y', '-i', medio.ruta, '-frames:v', '1', '-vf', `scale=${anchoT}:${altoT}`, ruta]);
+    await ejecutar(FFMPEG, ['-hide_banner', '-y', '-i', archivoLocal(medio.ruta), '-frames:v', '1', '-vf', `scale=${anchoT}:${altoT}`, ruta]);
     info = { ruta, n: 1, intervalo: 1e9, ancho: anchoT, alto: altoT };
   } else {
     const nT = Math.max(1, Math.min(120, Math.ceil(medio.duracion)));
+    // De la copia ligera si ya está: sacar las miniaturas de un 4K largo tenía al Mac ocupado minutos.
+    const ligero = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
+    const fuente = !medio.compuesto && fs.existsSync(ligero) && (await proxyValido(ligero)) ? ligero : archivoLocal(medio.ruta);
     const intervalo = medio.duracion / nT;
     await ejecutar(FFMPEG, [
-      '-hide_banner', '-y', '-skip_frame', 'nokey', '-i', medio.ruta,
+      '-hide_banner', '-y', '-skip_frame', 'nokey', '-i', fuente,
       '-vf', `fps=1/${intervalo.toFixed(4)},scale=${anchoT}:${altoT},tile=${nT}x1`,
       '-frames:v', '1', '-q:v', '5', ruta,
     ]);
@@ -266,7 +278,7 @@ async function hacerTira(medio, ruta, meta) {
  */
 export async function proxyConLook(medio, cadenaLook, onProgreso) {
   const h = crypto.createHash('sha1').update(cadenaLook).digest('hex').slice(0, 10);
-  const salida = path.join(CACHE, 'proxies', `${medio.clave}-${h}.mp4`);
+  const salida = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}-${h}.mp4`);
   if (fs.existsSync(salida)) return salida;
   const base = await proxy(medio); // fuera de la cola del color: si no, se esperarían mutuamente
   return enCola(2, medio.clave, () => hacerProxyLook(medio, base, salida, cadenaLook, onProgreso));
@@ -299,12 +311,12 @@ fs.mkdirSync(path.join(CACHE, 'caras'), { recursive: true });
  * el tamaño mediano de la mayor (fracción del fotograma). En caché por medio y tramo.
  */
 export async function carasEnTramo(medio, desde, dur) {
-  const k = `${medio.clave}-${desde.toFixed(2)}-${dur.toFixed(2)}`;
+  const k = `${claveSana(medio.clave)}-${desde.toFixed(2)}-${dur.toFixed(2)}`;
   const f = path.join(CACHE, 'caras', `${k}.json`);
   if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
   if (!fs.existsSync(CARAS) || medio.tipo !== 'video') return null;
   return enCola(0, medio.clave, async () => {
-    const fuente = fs.existsSync(path.join(CACHE, 'proxies', `${medio.clave}.mp4`)) ? path.join(CACHE, 'proxies', `${medio.clave}.mp4`) : medio.ruta;
+    const fuente = fs.existsSync(path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`)) ? path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`) : archivoLocal(medio.ruta);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'caras-'));
     try {
       const imgs = [];
@@ -333,13 +345,13 @@ export async function carasEnTramo(medio, desde, dur) {
  */
 export async function trayectoriaCara(medio, desde, dur, fps = 8) {
   const paso = Math.max(1 / fps, dur / 480);
-  const k = `tray2-${medio.clave}-${desde.toFixed(2)}-${dur.toFixed(2)}-${paso.toFixed(3)}`;
+  const k = `tray2-${claveSana(medio.clave)}-${desde.toFixed(2)}-${dur.toFixed(2)}-${paso.toFixed(3)}`;
   const f = path.join(CACHE, 'caras', `${k}.json`);
   if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
   if (!fs.existsSync(CARAS) || medio.tipo !== 'video') return null;
   return enCola(0, medio.clave, async () => {
-    const px = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
-    const fuente = fs.existsSync(px) ? px : medio.ruta;
+    const px = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
+    const fuente = fs.existsSync(px) ? px : archivoLocal(medio.ruta);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'caras-'));
     try {
       // Un solo ffmpeg: un fotograma cada `paso` segundos desde `desde` (el primero, justo en `desde`).
@@ -371,7 +383,7 @@ const enCursoPersona = new Map();
 /** { ruta, w, h, fps, n } de la silueta del medio con ese giro, o null si no se puede. */
 export function siluetaPersona(medio, rot = 0) {
   const r = (((rot % 360) + 360) % 360);
-  const base = path.join(CACHE, 'personas', `${medio.clave}-r${r}`);
+  const base = path.join(CACHE, 'personas', `${claveSana(medio.clave)}-r${r}`);
   if (fs.existsSync(`${base}.json`) && fs.existsSync(`${base}.raw`)) return Promise.resolve({ ruta: `${base}.raw`, ...JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) });
   if (!fs.existsSync(PERSONA) || medio.tipo !== 'video') return Promise.resolve(null);
   if (enCursoPersona.has(base)) return enCursoPersona.get(base);
@@ -394,11 +406,11 @@ export function siluetaPersona(medio, rot = 0) {
 /** Tira de 3 fotogramas (principio, mitad y final) del medio, girada como se ve, para que Claude la mire. */
 export async function tiraBroll(medio, rot = 0) {
   const r = ((rot % 360) + 360) % 360;
-  const f = path.join(CACHE, 'tiras-broll', `${medio.clave}-r${r}-v2.jpg`);
+  const f = path.join(CACHE, 'tiras-broll', `${claveSana(medio.clave)}-r${r}-v2.jpg`);
   if (fs.existsSync(f)) return f;
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  const prox = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
-  const fuente = medio.tipo === 'imagen' ? medio.ruta : fs.existsSync(prox) ? prox : medio.ruta;
+  const prox = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
+  const fuente = medio.tipo === 'imagen' ? archivoLocal(medio.ruta) : fs.existsSync(prox) ? prox : archivoLocal(medio.ruta);
   const giro = r === 90 ? ',transpose=1' : r === 180 ? ',transpose=1,transpose=1' : r === 270 ? ',transpose=2' : '';
   const d = medio.duracion || 1;
   const puntos = medio.tipo === 'imagen' || d < 2 ? [d / 2] : [0.1, 0.37, 0.63, 0.9].map((x) => x * d);
@@ -409,12 +421,12 @@ export async function tiraBroll(medio, rot = 0) {
 }
 
 export async function fotograma(medio, t) {
-  const f = path.join(CACHE, 'fotogramas', `${medio.clave}-${t.toFixed(2)}.jpg`);
+  const f = path.join(CACHE, 'fotogramas', `${claveSana(medio.clave)}-${t.toFixed(2)}.jpg`);
   if (fs.existsSync(f)) return f;
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  const prox = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
-  const fuente = fs.existsSync(prox) ? prox : medio.ruta;
-  if (medio.tipo === 'imagen') return medio.ruta;
+  const prox = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
+  const fuente = fs.existsSync(prox) ? prox : archivoLocal(medio.ruta);
+  if (medio.tipo === 'imagen') return archivoLocal(medio.ruta);
   await ejecutar(FFMPEG, ['-hide_banner', '-y', '-ss', t.toFixed(3), '-i', fuente, '-frames:v', '1', '-vf', 'scale=-2:720', '-q:v', '3', f]);
   return fs.existsSync(f) ? f : null;
 }
@@ -424,7 +436,7 @@ export async function fotogramaConLook(medio, t, look, filtro) {
   const base = await fotograma(medio, t);
   if (!base || !filtro) return base;
   const h = crypto.createHash('sha1').update(String(look)).digest('hex').slice(0, 10);
-  const f = path.join(CACHE, 'fotogramas', `${medio.clave}-${t.toFixed(2)}-look-${h}.jpg`);
+  const f = path.join(CACHE, 'fotogramas', `${claveSana(medio.clave)}-${t.toFixed(2)}-look-${h}.jpg`);
   if (fs.existsSync(f)) return f;
   await ejecutar(FFMPEG, ['-hide_banner', '-y', '-i', base, '-vf', `scale=-2:360,${filtro}`, '-frames:v', '1', '-q:v', '4', f]);
   return fs.existsSync(f) ? f : null;

@@ -2087,3 +2087,24 @@ html.captura #raiz {
   max-width: 360px;
   cursor: pointer;
 }
+
+/* ── Pistas compactas: una línea por pista, con el nombre y los botones a la derecha ── */
+.compactas .cab:not(.esquina, .cab-nueva, .cab-clave) {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 6px 0 8px;
+}
+.compactas .cab-nombre {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compactas .cab-botones button {
+  padding: 0 3px;
+}
+.compactas .clip-nombre {
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+}

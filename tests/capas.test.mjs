@@ -1,3 +1,9 @@
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import ffmpeg from 'ffmpeg-static';
+import { colorAss } from '../electron/subtitulos.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { banderasCapas, camaraDePista, escenaDeTanda, fotosDeTanda, ordenDeAntes, pideSilueta, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
@@ -69,19 +75,40 @@ test('exportación: el orden del grafo es el de las pistas', () => {
   const grafo = (pistas) => {
     const p = proy(pistas, clips);
     const g = construirGrafo(p, { extras: extras(p) });
-    return { grafo: g.grafo, tx: g.entradas.findIndex((e) => e.includes('/textos.mov')) };
+    // La capa fotografiada pasa a los colores del vídeo (bt709) y con ese nombre se superpone.
+    const i = g.entradas.findIndex((e) => e.includes('/textos.mov'));
+    return { grafo: g.grafo, tx: new RegExp(`\\[${i}:v\\]scale=out_color_matrix=bt709[^\\[]*\\[(tc\\d+)\\]`).exec(g.grafo)[1] };
   };
   const arriba = grafo([T('t1'), V('v2'), V('v1')]);
   const medias = grafo([V('v2'), T('t1'), V('v1')]);
   const tiras = (g) => [...g.matchAll(/concat=n=\d+:v=1:a=0,settb=1\/30,setpts=N\[(t\d+)\]/g)].map((m) => m[1]);
   const [, a2] = tiras(arriba.grafo);
   const [m1, m2] = tiras(medias.grafo);
-  assert.ok(arriba.grafo.indexOf(`[${a2}]overlay`) < arriba.grafo.indexOf(`[${arriba.tx}:v]overlay`));
-  assert.ok(medias.grafo.includes(`[${m1}][${medias.tx}:v]overlay`));
-  assert.ok(medias.grafo.indexOf(`[${m2}]overlay`) > medias.grafo.indexOf(`[${medias.tx}:v]overlay`));
+  assert.ok(arriba.grafo.indexOf(`[${a2}]overlay`) < arriba.grafo.indexOf(`[${arriba.tx}]overlay`));
+  assert.ok(medias.grafo.includes(`[${m1}][${medias.tx}]overlay`));
+  assert.ok(medias.grafo.indexOf(`[${m2}]overlay`) > medias.grafo.indexOf(`[${medias.tx}]overlay`));
   // La copia limpia, solo los vídeos.
   const p = proy([V('v2'), T('t1'), V('v1')], clips);
-  assert.ok(!construirGrafo(p, { extras: extras(p), limpia: true }).grafo.includes(':v]overlay'));
+  assert.ok(!construirGrafo(p, { extras: extras(p), limpia: true }).grafo.includes('[tc'));
+});
+
+test('una capa de textos o gráficos conserva su color en el vídeo y no toca lo de debajo', () => {
+  const p = proy([T('t1'), V('v1')], [video('v1', 0, 4), texto('t1', 0, 4)]);
+  const g = construirGrafo(p, { extras: { pila: pilaDeCapas(p), tandas: [{ fotografiada: true, textosMov: '/textos.mov' }] } }).grafo;
+  const i = /\[(\d+):v\](scale=out_color_matrix=bt709[^\[]*)\[tc\d+\]/.exec(g);
+  const overlay = /\[tc\d+\](overlay=[^\[]*)\[/.exec(g)[1];
+  // Fondo gris de vídeo; encima, la mitad izquierda con un color de marca y la derecha transparente.
+  const [w, h] = [32, 16];
+  const capa = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) capa.set([0xff, 0x55, 0x33, 255], (y * w + x) * 4);
+  const r = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=black:s=${w}x${h}:d=0.04:r=25,format=yuv420p,geq=lum=90:cb=140:cr=120`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${w}x${h}`, '-i', '-',
+    '-filter_complex', `[1:v]${i[2]}[c];[0:v][c]${overlay},format=yuv420p[v]`, '-map', '[v]', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'], { input: capa });
+  assert.equal(r.status, 0, String(r.stderr));
+  const [Y, U, V_] = [(x) => r.stdout[8 * w + x], (x) => r.stdout[w * h + 4 * (w / 2) + x / 2], (x) => r.stdout[w * h * 1.25 + 4 * (w / 2) + x / 2]];
+  assert.deepEqual([Y(28), U(28), V_(28)], [90, 140, 120]);
+  const [y, u, v] = [(Y(6) - 16) / 219, (U(6) - 128) / 224, (V_(6) - 128) / 224];
+  const rgb = [y + 1.5748 * v, y - 0.18732 * u - 0.46812 * v, y + 1.8556 * u].map((x) => Math.min(255, 255 * x));
+  [0xff, 0x55, 0x33].forEach((q, k) => assert.ok(Math.abs(q - rgb[k]) <= 2, `${q} y ${rgb[k]}`));
 });
 
 test('cambiar el orden rehace los trozos en los que se nota; renombrar o añadir una pista vacía, no', () => {
@@ -157,4 +184,23 @@ test('los proyectos de antes: una pista de títulos con gráficos se parte (el t
   assert.ok(altura('tit') < altura('s1'));
   assert.ok(altura('s2') < altura('gra'));
   assert.ok(esTitulo({ ...p, pistas }, clips.find((c) => c.id === 'tit')));
+});
+
+test('los subtítulos quemados salen con su color (blanco y negro, exactos)', () => {
+  assert.equal(colorAss('#FFFFFF'), '&H00FFFFFF');
+  assert.equal(colorAss('#000000', 0.5), '&H80000000');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ass-color-'));
+  try {
+    for (const hex of ['#E11D2A', '#FF7A1A', '#1E78FF', '#00C853']) {
+      const ass = path.join(dir, 'c.ass');
+      fs.writeFileSync(ass, `[Script Info]\nScriptType: v4.00+\nPlayResX: 64\nPlayResY: 64\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: x,Arial,20,${colorAss(hex)},&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:09.00,x,,0,0,0,,{\\an7\\pos(0,0)\\p1}m 0 0 l 64 0 64 64 0 64{\\p0}\n`);
+      const r = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=64x64:r=25:d=0.04,format=yuv420p', '-vf', `ass=filename=${ass}`, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']);
+      assert.equal(r.status, 0, String(r.stderr));
+      const [y, u, v] = [(r.stdout[64 * 32 + 32] - 16) / 219, (r.stdout[4096 + 32 * 16 + 16] - 128) / 224, (r.stdout[5120 + 32 * 16 + 16] - 128) / 224];
+      const sale = [y + 1.5748 * v, y - 0.18732 * u - 0.46812 * v, y + 1.8556 * u].map((x) => Math.min(255, Math.max(0, 255 * x)));
+      [1, 3, 5].forEach((i, k) => assert.ok(Math.abs(parseInt(hex.slice(i, i + 2), 16) - sale[k]) <= 3, `${hex}: ${sale.map(Math.round)}`));
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

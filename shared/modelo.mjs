@@ -2,7 +2,9 @@
 // Todo en segundos. Un clip ocupa [start, start + dur) en la línea de tiempo y lee
 // [in, finFuente(c)) de su medio (= [in, in + dur) a velocidad normal).
 
+import { sanearProyecto } from './sanear.mjs';
 import { sinBorde } from './bordes.mjs';
+import { normalizarLamina } from './lamina.mjs';
 import { audioAbajo, sinNombreDeAntes } from './pistas.mjs';
 import { ordenDeAntes } from './capas.mjs';
 import { baseFx, deProp, ponerBaseFx, propsFx } from './pila.mjs';
@@ -63,7 +65,8 @@ export function estilosPorDefecto() {
 }
 
 /** Pone al día un proyecto guardado con una versión anterior (sin pistas de texto, etc.). */
-export function normalizarProyecto(p) {
+export function normalizarProyecto(p0) {
+  const p = sanearProyecto(p0); // puede venir de otra persona o estar dañado
   const base = proyectoVacio(p.nombre);
   const out = { ...base, ...p, estilos: { ...base.estilos, ...(p.estilos || {}) } };
   // Antes de que el orden de las pistas fuera el de la pantalla (versión 3), los textos iban siempre
@@ -80,7 +83,7 @@ export function normalizarProyecto(p) {
   // Antes de los keyframes de textos (versión 1), la escala fija de un bloque o de un gráfico no
   // hacía nada: se quita, para que esos proyectos se vean igual.
   const vieja = (p.version ?? 1) < 2;
-  const alAbrir = (clips, pistas) => clips.map((c) => normalizarVelocidad(vieja ? sinEscalaMuerta(c, pistas, out.estilos) : c));
+  const alAbrir = (clips, pistas) => clips.map((c) => normalizarVelocidad(disenoSano(vieja ? sinEscalaMuerta(c, pistas, out.estilos) : c)));
   const deAntes = out.pistas; // las versiones sin pistas propias usaban estas
   const montaje = ({ pistas, clips }) => {
     const q = alDia({ estilos: out.estilos, medios: out.medios, pistas, clips: alAbrir(clips, pistas) });
@@ -92,6 +95,8 @@ export function normalizarProyecto(p) {
   out.version = 3;
   return out;
 }
+/** Un diseño (grafico.lamina) se limpia al abrir: puede venir de un archivo de fuera. */
+const disenoSano = (c) => (c?.grafico?.tipo === 'diseno' ? { ...c, grafico: { ...c.grafico, datos: c.grafico.datos || {}, lamina: normalizarLamina(c.grafico.lamina) } } : c);
 function sinEscalaMuerta(c, pistas, estilos) {
   if ((c.escala ?? 1) === 1 || c.claves?.escala?.length) return c;
   const pista = pistas.find((t) => t.id === c.pista);
@@ -1333,10 +1338,10 @@ export function filtrosColor(k) {
   const n = (v) => v.toFixed(5);
   const [r, g, b] = x.m;
   const mezcla = `colorchannelmixer=rr=${n(r[0])}:rg=${n(r[1])}:rb=${n(r[2])}:gr=${n(g[0])}:gg=${n(g[1])}:gb=${n(g[2])}:br=${n(b[0])}:bg=${n(b[1])}:bb=${n(b[2])}`;
-  // En la escala del formato (maxval = 255 en 8 bits, 1023 en 10): con los brutos de 10 bits,
-  // clip(…,0,255) dejaba todo lo que pasaba del 25 % en gris oscuro.
-  const o = (i) => `'clip(val+${x.o[i].toFixed(6)}*maxval,minval,maxval)'`;
-  return Math.abs(x.o[0]) > 1e-4 ? [mezcla, `lutrgb=r=${o(0)}:g=${o(1)}:b=${o(2)}`] : [mezcla];
+  if (Math.abs(x.o[0]) <= 1e-4) return [mezcla];
+  // El desplazamiento va en la misma cuenta que la mezcla (con el canal alfa, que vale 1), como feColorMatrix: en
+  // un filtro aparte, lo que pasaba de blanco se recortaba antes de restar y un blanco quemado salía gris.
+  return ['format=gbrap|gbrap10le|gbrap12le|gbrap16le', `${mezcla}:ra=${n(x.o[0])}:ga=${n(x.o[1])}:ba=${n(x.o[2])}`];
 }
 
 // ── Los textos siguen a su vídeo ────────────────────────

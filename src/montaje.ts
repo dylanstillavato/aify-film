@@ -2,6 +2,7 @@
 // clip entre sus vecinos, el tramo del monitor de origen y las teclas. Las cuentas están en
 // shared/montaje.mjs. Cada gesto es un solo paso de deshacer.
 import { aFotograma, enlazados, fin, fuenteEn, nuevaPista, timecode } from '../shared/modelo.mjs';
+import { marcarRango } from '../shared/exportacion.mjs';
 import { alternarMarcador, corteDe, deslizarEntre, marcadorDesde, marcar, moverCorte, ponerTramo, recortarHastaCabezal, recortarRipple, tramoDe } from '../shared/montaje.mjs';
 import { colocar, pedirProxiesDeColor, seleccionar } from './acciones';
 import { almacen, avisar, cambiar, cambiarSinPaso, crearAlmacen, irA, marcarPaso, quitarPaso, reloj, reproducir, vistaMedio } from './estado';
@@ -332,6 +333,11 @@ function teclaMonitor(e: KeyboardEvent, k: string, mon: Monitor): boolean {
 
 /** Teclas de montaje (sin ⌘, ⌥ ni ⌃); false = no es suya y sigue como siempre. */
 export function teclaMontaje(e: KeyboardEvent): boolean {
+  // ⌥X: fuera el tramo marcado (como Premiere).
+  if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyX') {
+    cambiar((p) => (p.rango ? (marcarRango(marcarRango(p, 'a', null), 'b', null) as Proyecto) : p));
+    return true;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
   const k = e.key.toLowerCase();
   const mon = vistaMedio.get() ? monitor.actual : null;
@@ -340,6 +346,19 @@ export function teclaMontaje(e: KeyboardEvent): boolean {
     return true;
   }
   if (mon && foco.get() === 'origen' && teclaMonitor(e, k, mon)) return true;
+  // I y O: entrada y salida del tramo que se exporta. ⇧I y ⇧O: ir a ellas.
+  if (k === 'i' || k === 'o') {
+    const lado = k === 'i' ? 'a' : 'b';
+    const p = almacen.get().proyecto;
+    if (e.shiftKey) {
+      const t = p.rango?.[lado];
+      if (t !== undefined) irA(t);
+    } else if (!e.repeat) {
+      const t = aFotograma(reloj.get().t, p.fps);
+      cambiar((x) => marcarRango(x, lado, t) as Proyecto);
+    }
+    return true;
+  }
   if (k === 'm') {
     if (e.shiftKey) irAMarcador(1);
     else if (!e.repeat) marcadorEnCabezal();

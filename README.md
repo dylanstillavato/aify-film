@@ -15,6 +15,9 @@ mientras cortas. La IA es tu Claude: la cuenta que ya tienes en Claude Code, sin
 - **Montar como en Premiere**: arrastrar un corte (cambia la salida de uno y la entrada del otro),
   ⌘ + arrastrar un borde (recorta y cierra el hueco), ⌥⌘ + arrastrar un clip (se desliza entre sus
   vecinos), Q y W, J/K/L, marcadores (M) y monitor de origen con I, O, insertar (,) y sobrescribir (.).
+- **Diseño desde cero** (pestaña Gráficos → «Diseño nuevo»): un editor de formas, texto, imágenes y pluma
+  encima del fotograma, con marcos, auto layout, capas, guías y animación por elemento. Se guarda en el
+  proyecto y sale igual al exportar. Lo que quieras repetir, a «Mis elementos» (copias sueltas, no enlazadas).
 - **Vídeo y audio enlazados**: un bruto con sonido en V1 arrastra su voz a A1; Alt para tocar solo uno.
 - **Vista previa fluida con 4K LOG**: proxies 720p automáticos (codificador del Mac),
   dos reproductores por pista para que los jump cuts del mismo bruto no se noten.

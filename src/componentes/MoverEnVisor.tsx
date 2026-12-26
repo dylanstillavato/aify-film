@@ -9,6 +9,7 @@ import { encuadreEn, fin, FORMATOS, fuenteEn, medioFotograma, ponerClave } from 
 import { matrizEscena } from '../../shared/animar-texto.mjs';
 import { ajustar, almacen, palabrasSel, cambiarSinPaso, marcarPaso, reloj } from '../estado';
 import type { Clip } from '../tipos';
+import { abrirLamina } from '../lamina';
 
 /** Cuánto agranda la escena que sigue un texto (1 = nada): un arrastre de N px en pantalla son N / k suyos. */
 const escalaEscena = (c: Clip, t: number) => {
@@ -68,7 +69,7 @@ function textoEn(x: number, y: number) {
   for (const el of els) {
     const r = document.createRange();
     r.selectNodeContents(el);
-    const b = r.getBoundingClientRect();
+    const b = (el.querySelector('[data-caja]') ?? r).getBoundingClientRect();
     const m = 8;
     if (b.width && x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m && !tapado(el.dataset.clip!, x, y)) return el.dataset.clip!;
   }
@@ -122,6 +123,7 @@ export function MoverEnVisor() {
         const id = textoEn(ev.clientX, ev.clientY);
         if (!id) return;
         ajustar({ seleccion: [id] });
+        if (almacen.get().proyecto.clips.find((c) => c.id === id)?.grafico?.tipo === 'diseno') return void abrirLamina(id);
         setTimeout(() => {
           const ta = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('textarea.texto-clip, .editor-bloque .texto-linea');
           ta?.focus();

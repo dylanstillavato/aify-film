@@ -2,7 +2,7 @@ import { PanelGraficos } from './componentes/PanelGraficos';
 import { useEffect, useRef, useState } from 'react';
 import { FORMATOS } from '../shared/modelo.mjs';
 import { soltarClaves, teclaClaves } from './claves';
-import { deseleccionar, pegarIzquierda, ponerDetrasSeleccion, abrir, ajustarZoomATodo, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion, congelarAqui } from './acciones';
+import { deseleccionar, pegarIzquierda, ponerDetrasSeleccion, abrir, ajustarZoomATodo, zoomLinea, irAInicio, priorizarCabezal, seleccionarTodo, rotarSeleccion, copiarAjustes, pegarAjustes, copiarClips, cortarClips, pegarClips, borrarSeleccion, cargarProyecto, cortarEnCabezal, guardar, importar, nuevoProyecto, pasoFotograma, saltarEdicion, anadirSubtitulo, unirSeleccion, congelarAqui } from './acciones';
 import { avisar, ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { deslizarSeleccion } from './reemplazo';
 import { teclaMontaje } from './montaje';
@@ -23,6 +23,8 @@ import { Visor } from './componentes/Visor';
 import { usePausaTrozos } from './componentes/Trozos';
 import type { Formato } from './tipos';
 import { EditaConIA } from './componentes/EditaConIA';
+import { EditorLamina } from './componentes/lamina/EditorLamina';
+import { abierta as disenoAbierto, menuEnLamina } from './lamina';
 import { Almacenamiento, AvisoEspacio } from './componentes/Almacenamiento';
 
 export function App() {
@@ -94,6 +96,7 @@ export function App() {
   useEffect(
     () =>
       window.film.alMenu((id) => {
+        if (menuEnLamina(id)) return;
         if (id === 'cerrar') irAInicio();
         else if (id === 'nuevo') nuevoProyecto();
         else if (id === 'abrir') abrir();
@@ -133,6 +136,7 @@ export function App() {
       const el = e.target as HTMLElement;
       if (el.closest('input, select, textarea') && !(el as HTMLInputElement).type?.match(/range|checkbox/)) return;
       if (almacen.get().exportando || almacen.get().pantalla !== 'editor') return;
+      if (disenoAbierto.get()) return; // el editor de diseño tiene su propio teclado
       const cmd = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
       const fps = almacen.get().proyecto.fps;
@@ -172,6 +176,8 @@ export function App() {
       else if (k === 'arrowup') saltarEdicion(-1);
       else if (k === 'arrowdown') saltarEdicion(1);
       else if (k === 'home') irA(0);
+      else if (k === '+' || k === '=') zoomLinea(1.5);
+      else if (k === '-') zoomLinea(1 / 1.5);
       else if (k === 'z' && e.shiftKey) ajustarZoomATodo((document.querySelector('.linea-scroll') as HTMLElement).clientWidth - 156);
       else if (k === 'escape') {
         soltarClaves();
@@ -286,6 +292,7 @@ export function App() {
       {ordenar !== false && <Ordenar origen={ordenar} cerrar={() => setOrdenar(false)} />}
       {avisoUsb}
       {espacio}
+      <EditorLamina />
       <AvisoClips />
     </div>
   );

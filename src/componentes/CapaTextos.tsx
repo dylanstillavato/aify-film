@@ -3,7 +3,7 @@ import { GraficoEnPantalla } from './Graficos';
 import { efectoPersona } from './Efectos';
 import { esRotuloDocumental } from './Documental';
 import { emojiNegativo } from './Objetos';
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { fin, FORMATOS, POP, tiemposDePalabras } from '../../shared/modelo.mjs';
 import { reloj, useEstado } from '../estado';
 import type { Clip, EstiloTexto } from '../tipos';
@@ -17,42 +17,8 @@ import { cuantas, instantes, obturadorDe, QUIETO_PX, recorridoPx } from '../../s
 import { hayPila } from '../../shared/pila.mjs';
 import { actualizarFiltro, pilaVista } from '../pilaVisor';
 import { esperarTambien } from './CapaPersona';
-
-const cargadas = new Set<string>();
-/** Fuentes pedidas que aún no han llegado. */
-const cargando = new Set<Promise<unknown>>();
-/** Espera a todas las letras (true si faltaba alguna: hay que volver a pintar): la captura para exportar no puede fotografiar antes (saldría la de repuesto, y las palabras medidas con ella). */
-export async function esperarFuentes() {
-  const faltaban = cargando.size > 0 || document.fonts.status === 'loading';
-  while (cargando.size) await Promise.all(cargando);
-  await document.fonts.ready;
-  return faltaban;
-}
-
-/** Carga con FontFace las fuentes de archivo de la plantilla (las del sistema ya están). */
-function useFuentes(estilos: EstiloTexto[]) {
-  const [, repintar] = useState(0);
-  useEffect(() => {
-    for (const e of estilos) {
-      const f = e.archivoFuente;
-      if (!f || cargadas.has(f) || f.endsWith('.ttc') || (f.startsWith('/System/') && !f.endsWith('/SFNS.ttf'))) continue;
-      cargadas.add(f);
-      const pedida = window.film2
-        .urlFuente(f)
-        .then((url) => (url ? new FontFace(e.fuente, `url("${url}")`).load() : null))
-        .then(
-          (ff) => {
-            if (!ff) return;
-            (document.fonts as any).add(ff);
-            repintar((x) => x + 1);
-          },
-          () => {},
-        )
-        .finally(() => cargando.delete(pedida));
-      cargando.add(pedida);
-    }
-  }, [estilos.map((e) => e.archivoFuente).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
-}
+import { porPista } from '../../shared/ventana-linea.mjs';
+import { useFuentes } from '../fuentes';
 
 const rgba = (hex: string, a: number) => {
   const h = hex.replace('#', '');
@@ -143,7 +109,9 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
   // Con tiempo fijo (miniaturas, exportación) no sigue al reloj: no se repinta al reproducir.
   const t = useSyncExternalStore(tFijo === undefined ? reloj.suscribir : sinReloj, () => tFijo ?? reloj.get().t);
   const est = proyecto.estilos;
-  useFuentes([est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[]);
+  // (una vez por cambio del proyecto y no 60 por segundo: recorrer 1.500 clips en cada fotograma se notaba)
+  const estilos = useMemo(() => [est.subtitulo, est.titulo, ...new Set(proyecto.clips.map((c) => c.estilo).filter(Boolean))] as EstiloTexto[], [proyecto.clips, est.subtitulo, est.titulo]);
+  useFuentes(estilos);
   const escala = ancho / 1080;
   const { w: W, h: H } = FORMATOS[proyecto.formato];
   const alto = (ancho * H) / W;
@@ -166,11 +134,11 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
       // Efectos con la persona (muro, órbita): cada uno decide qué parte va detrás y cuál delante.
       if (forzado) {
         if (capa !== ladoForzado || (efectoPersona(c.grafico) && parte === 'negativo')) return null;
-        if (efectoPersona(c.grafico)) return <GraficoEnPantalla c={c} local={local} ancho={ancho} fijo={tFijo !== undefined} />;
-      } else if (efectoPersona(c.grafico)) return parte === 'negativo' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} capa={capa} fijo={tFijo !== undefined} />;
+        if (efectoPersona(c.grafico)) return <GraficoEnPantalla c={c} local={local} ancho={ancho} W={W} fijo={tFijo !== undefined} />;
+      } else if (efectoPersona(c.grafico)) return parte === 'negativo' ? null : <GraficoEnPantalla c={c} local={local} ancho={ancho} W={W} capa={capa} fijo={tFijo !== undefined} />;
       if ((!forzado && capa === 'detras') || ((parte === 'negativo') !== neg && parte !== undefined)) return null;
       const color = parte === 'negativo' ? (typeof tinte === 'string' ? tinte : tinte ? c.grafico.acento || '#1E78FF' : '#FFFFFF') : undefined;
-      return <GraficoEnPantalla c={c} local={local} ancho={ancho} tinte={color} fijo={tFijo !== undefined} />;
+      return <GraficoEnPantalla c={c} local={local} ancho={ancho} W={W} tinte={color} fijo={tFijo !== undefined} />;
     }
     if (!titulo && e.bloques) {
       if (c.diseno) return <Bloque c={forzado ? (conLadoForzado(c) as Clip) : c} e={e} local={local} ancho={ancho} alto={alto} parte={parte} tinte={tinte} capa={capa} />;
@@ -213,7 +181,7 @@ export function CapaTextos({ ancho, pistas: cuales, cromos, sinTitulos, parte, t
           negativo y de la de delante de la persona). */}
       {parte !== 'negativo' && capa !== 'delante' && <CromosVentana p={proyecto} t={t} ancho={ancho} solo={cromos} />}
       {pistas.map((p) => {
-        const c = proyecto.clips.find((x) => x.pista === p.id && t >= x.start && t < fin(x) && (x.texto || x.grafico));
+        const c = porPista(proyecto.clips).get(p.id)?.find((x) => t >= x.start && t < fin(x) && (x.texto || x.grafico));
         if (!c) return null;
         // Sitio, escala, giro, opacidad (con sus keyframes en este instante), transformación libre
         // sobre el recuadro guardado del texto y zoom de la escena: la misma cuenta en el visor y en la

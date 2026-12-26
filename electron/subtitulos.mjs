@@ -6,11 +6,21 @@
 import { tiemposDePalabras } from '../shared/modelo.mjs';
 import { INTERLINEA } from './fuentes.mjs';
 
+// El filtro que quema los subtítulos pasa sus colores al vídeo con la matriz de definición estándar (bt601) y el
+// vídeo es bt709: se le da el color que, así, acaba siendo el pedido (el rojo #E11D2A salía #F23128). Los muy
+// puros (lima, magenta) no caben del todo y se quedan un poco cortos.
+const DE_709_A_601 = [
+  [0.9136, 0.07848, 0.00792],
+  [-0.10504, 1.17217, -0.06713],
+  [0.00958, 0.03222, 0.9582],
+];
 /** #RRGGBB + opacidad (0-1) → &HAABBGGRR de ASS (AA = transparencia). */
 export function colorAss(hex = '#FFFFFF', opacidad = 1) {
   const h = hex.replace('#', '').padEnd(6, 'F');
-  const a = Math.round((1 - opacidad) * 255).toString(16).padStart(2, '0');
-  return `&H${a}${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`.toUpperCase();
+  const rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
+  const dos = (x) => Math.min(255, Math.max(0, Math.round(x))).toString(16).padStart(2, '0');
+  const [r, g, b] = DE_709_A_601.map((m) => dos(m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2]));
+  return `&H${dos((1 - opacidad) * 255)}${b}${g}${r}`.toUpperCase();
 }
 
 function tiempo(t) {
@@ -21,7 +31,7 @@ function tiempo(t) {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
 }
 
-const escapar = (t) => t.replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\n/g, '\\N');
+const escapar = (t) => t.replace(/\\/g, '\\\\').replace(/\{/g, '(').replace(/\}/g, ')').replace(/\r\n?|\n|\u2028|\u2029/g, '\\N');
 
 /** Texto con *destacadas* → ASS con color (y un poco más grande) en esas palabras. */
 export function textoAss(texto, estilo) {

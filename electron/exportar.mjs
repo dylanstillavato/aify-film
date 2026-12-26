@@ -15,6 +15,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { argsGrafo, FFMPEG } from './binarios.mjs';
 import { prepararFuentes } from './fuentes.mjs';
+import { comprobarGrafo, comprobarLook, valorGrafo } from './grafos.mjs';
+import { archivoLocal } from './rutas.mjs';
+import { esLook, sanearMedio } from '../shared/sanear.mjs';
 import { construirAss } from './subtitulos.mjs';
 import { filtrosCamara } from '../shared/efectos.mjs';
 import { FOTOGRAMAS_SILUETA, blendSilueta, claveMascaraSilueta, comandosPasoBajo, estiloSilueta, expresionCurva, expresionesSilueta, filtrosMascaraSilueta, filtrosTrato, frecuenciaInicial, hayAudioFx, Q_PASO_BAJO, siluetaFotograma } from '../shared/documental.mjs';
@@ -498,13 +501,20 @@ export function geqZona(W, H, r, R) {
   return `255*clip(0.5-${d},0,1)`;
 }
 
+// Capas RGB sobre el vídeo (YUV bt709) y vuelta, siempre con su matriz: la que pone ffmpeg por su cuenta es la de
+// definición estándar y cambia los colores.
+const A_VIDEO = aVideo('yuva444p');
+const A_VIDEO_OPACO = aVideo('yuv444p');
+const DE_VIDEO = aRgb(false, 8);
+
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
 export function leerLook(ruta) {
   if (!ruta) return null;
-  if (ruta.endsWith('.cube')) return `lut3d=file='${ruta.replace(/'/g, "'\\''")}'`;
-  const txt = fs.readFileSync(ruta, 'utf8').trim();
+  if (!esLook(ruta)) throw new Error('Un look es un archivo .cube o .ffgraph de este Mac.');
+  if (/\.cube$/i.test(ruta)) return `lut3d=file=${valorGrafo(ruta)}`;
+  const txt = fs.readFileSync(archivoLocal(ruta), 'utf8').trim();
   const m = txt.match(/^\[in\]([\s\S]*)\[out\]$/);
-  return (m ? m[1] : txt).trim();
+  return comprobarLook((m ? m[1] : txt).trim());
 }
 
 /**
@@ -796,7 +806,7 @@ export function construirGrafo(proyecto, op = {}) {
     const j = prisa && !corte && !conAlfa && color.length && esPuntual(look) ? dondeReduce(geo, medio(c).ancho * medio(c).alto) : -1;
     if (j < 0) return [...color, ...aColoresDeVideo(m), ...negro, ...filtrosGiro(c), ...(corte ? [corte] : []), ...geo];
     // Un .cube da igual a cuántos bits; un .ffgraph puede llevar números a la escala del bruto.
-    const formato = !c.look || c.look.endsWith('.cube') ? 'gbrp10le' : prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
+    const formato = !c.look || /\.cube$/i.test(c.look) ? 'gbrp10le' : prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
     // (exact: en 4:2:0, crop redondea a pares y la imagen se corría una fracción de píxel)
     const antes = geo.slice(0, j + 1).map((x) => (x.startsWith('crop=') ? `${x}:exact=1` : x));
     return [...filtrosGiro(c), ...antes, `format=${formato}`, ...color, ...negro, ...geo.slice(j + 1)];
@@ -1382,9 +1392,10 @@ export function construirGrafo(proyecto, op = {}) {
           .join('+');
         const zonas = extras.flash.clips.map(({ start: s, dur: d }) => `between(t,${n(s)},${n(s + d)})`).join('+');
         const [a, b, et] = [`fa${k++}`, `fb${k++}`, `fl${k++}`];
-        filtros.push(`[${vfinal}]format=gbrp[${a}]`);
-        filtros.push(`[${masc}]format=gbrp[${b}]`);
-        filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}'[${et}]`);
+        // Las dos con el mismo reloj: si no, blend lee mal la hora (T) y el fogonazo no salía en el vídeo.
+        filtros.push(`[${vfinal}]${DE_VIDEO},settb=1/${fps},setpts=N[${a}]`);
+        filtros.push(`[${masc}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
+        filtros.push(`[${a}][${b}]blend=all_expr='A+(255-A)*B/255*min(1,${curva})':enable='${zonas}',${A_VIDEO_OPACO}[${et}]`);
         vfinal = et;
       }
     }
@@ -1440,11 +1451,11 @@ export function construirGrafo(proyecto, op = {}) {
           const [a, b, et] = [`sa${k++}`, `sb${k++}`, `sl${k++}`];
           // Las dos entradas numeradas igual (un fotograma de cada una por fotograma del trozo): si no,
           // blend empareja mal la silueta (a 15 fps, interpolada) y N se adelanta.
-          filtros.push(`[${vfinal}]format=gbrp,settb=1/${fps},setpts=N[${a}]`);
+          filtros.push(`[${vfinal}]${DE_VIDEO},settb=1/${fps},setpts=N[${a}]`);
           filtros.push(`[${m}]format=gbrp,settb=1/${fps},setpts=N[${b}]`);
           const S = `${ex.S}*B/255`;
           const expr = ex.porPlano ? [0, 1, 2].map((i) => `c${i}_expr='${blendSilueta(ex, S, i)}'`).join(':') : `all_expr='${blendSilueta(ex, S)}'`;
-          filtros.push(`[${a}][${b}]blend=${expr}:enable='${zonas}'[${et}]`);
+          filtros.push(`[${a}][${b}]blend=${expr}:enable='${zonas}',${A_VIDEO_OPACO}[${et}]`);
           vfinal = et;
           if (original) {
             // La persona (sin retocar) encima de la silueta en los fotogramas en que hay silueta.
@@ -1453,10 +1464,10 @@ export function construirGrafo(proyecto, op = {}) {
               .filter(Boolean)
               .join('+');
             const [o1, o2, pa, et2] = [`so${k++}`, `so${k++}`, `sp${k++}`, `sd${k++}`];
-            filtros.push(`[${original}]format=gbrap,settb=1/${fps},setpts=N[${o1}]`);
+            filtros.push(`[${original}]format=yuva444p,settb=1/${fps},setpts=N[${o1}]`);
             filtros.push(`[${mascaras.shift()}]format=gray,lut=y='if(lte(val\\,16)\\,0\\,val)',settb=1/${fps},setpts=N[${o2}]`);
             filtros.push(`[${o1}][${o2}]alphamerge[${pa}]`);
-            filtros.push(`[${vfinal}][${pa}]overlay=0:0:format=auto:enable='${conSil || 0}'[${et2}]`);
+            filtros.push(`[${vfinal}][${pa}]overlay=0:0:format=yuv444:enable='${conSil || 0}'[${et2}]`);
             vfinal = et2;
           }
         }
@@ -1476,13 +1487,18 @@ export function construirGrafo(proyecto, op = {}) {
       }
       fuentePersona = b;
     }
+    // Las capas fotografiadas son RGB: a los colores del vídeo (bt709) antes de ponerlas. Si se deja a ffmpeg, lo
+    // junta todo en un RGB hecho con la matriz de definición estándar: un rojo #FF5533 salía #FF612E y el vídeo de
+    // debajo, un poco más oscuro.
     const ponerTextos = (mov) => {
       if (!mov) return;
       const i = entradas.length;
       entradas.push(['-i', mov]);
-      if (modos) return void (vfinal = poner(vfinal, `${i}:v`, modos));
+      const capa = `tc${k++}`;
+      filtros.push(`[${i}:v]${A_VIDEO}[${capa}]`);
+      if (modos) return void (vfinal = poner(vfinal, capa, modos));
       const et = `tx${k++}`;
-      filtros.push(`[${vfinal}][${i}:v]overlay=0:0:format=auto:eof_action=pass[${et}]`);
+      filtros.push(`[${vfinal}][${capa}]overlay=0:0:format=yuv444:eof_action=pass[${et}]`);
       vfinal = et;
     };
     // Negativo teñido (igual que la vista previa): dentro de las letras, el vídeo invertido en
@@ -1494,13 +1510,13 @@ export function construirGrafo(proyecto, op = {}) {
       entradas.push(['-i', mov]);
       const [b1, b2, inv, nm1, nm2, tc, ta, col, cola, et] = ['nb1', 'nb2', 'ninv', 'nm1', 'nm2', 'ntc', 'nta', 'ncol', 'ncola', 'nfin'].map((x) => `${x}${k++}`);
       filtros.push(`[${vfinal}]split[${b1}][${b2}]`);
-      filtros.push(`[${b2}]format=gbrp,negate,format=gray,gblur=sigma=1.2,format=gbrp[${inv}]`);
+      filtros.push(`[${b2}]${DE_VIDEO},negate,format=gray,gblur=sigma=1.2,format=gbrp[${inv}]`);
       filtros.push(`[${i}:v]format=rgba,split[${nm1}][${nm2}]`);
       filtros.push(`[${nm1}]format=gbrp[${tc}]`);
       filtros.push(`[${nm2}]alphaextract[${ta}]`);
       filtros.push(`[${inv}][${tc}]blend=all_expr='A*B/255+0.55*(255-(255-A*B/255)*(255-B)/255-A*B/255)':shortest=0[${col}]`);
-      filtros.push(`[${col}][${ta}]alphamerge[${cola}]`);
-      filtros.push(`[${b1}][${cola}]overlay=0:0:format=auto:eof_action=pass[${et}]`);
+      filtros.push(`[${col}][${ta}]alphamerge,${A_VIDEO}[${cola}]`);
+      filtros.push(`[${b1}][${cola}]overlay=0:0:format=yuv444:eof_action=pass[${et}]`);
       vfinal = et;
     };
     ponerTextos(extras?.textosMov);
@@ -1797,7 +1813,7 @@ const CODIF_AUDIO = ['-c:a', 'aac', '-b:a', '256k', '-ar', '48000'];
 /** Argumentos de ffmpeg para una salida (`limpia` = copia de Biblioteca). */
 export function argsFfmpeg(proyecto, { salida, scriptGrafo, rapido = false, limpia = false, extras = null, prisa = null }) {
   const g = construirGrafo(proyecto, { limpia, dirTmp: path.dirname(scriptGrafo), extras, prisa });
-  fs.writeFileSync(scriptGrafo, g.grafo);
+  fs.writeFileSync(scriptGrafo, comprobarGrafo(g.grafo));
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
   for (const e of prisa ? conChip(g.entradas, prisa.fichas) : g.entradas) args.push(...e);
   args.push(...argsGrafo(scriptGrafo), '-map', '[vout]', '-map', '[aout]');
@@ -1888,7 +1904,7 @@ export function exportar(proyecto, { salida, salidaLimpia, onProgreso, rapido = 
  * después de reducir). Si algo falla o no salen todos los fotogramas, se repite por el camino de
  * siempre sin que haya que hacer nada. AIFY_FILM_DESPACIO=1 va directo al de siempre.
  */
-export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpia = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
+export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpia = false, foto = false, extras = null, dirTmp, onProgreso, prioridadBaja = false }) {
   const script = path.join(dirTmp, `grafo-${ventana.fa}.txt`);
   const total = ventana.b - ventana.a;
   const N = ventana.fb - ventana.fa;
@@ -1896,14 +1912,20 @@ export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpi
   let cancelado = false;
   const pasadaTrozo = async (prisa) => {
     const g = construirGrafo(proyecto, { dirTmp, extras, ventana, soloVideo: true, limpia, prisa });
-    fs.writeFileSync(script, g.grafo);
+    fs.writeFileSync(script, comprobarGrafo(g.grafo));
     const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
     const entradas = prisa ? conChip(g.entradas, prisa.fichas) : g.entradas;
     // (para probar la vuelta atrás: AIFY_FILM_ROMPER=1 estropea solo el camino rápido)
     if (prisa && process.env.AIFY_FILM_ROMPER === '1') args.push('-hwaccel_de_mentira', '1');
     for (const e of entradas) args.push(...e);
-    args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido));
-    args.push('-frames:v', String(N), '-video_track_timescale', String(proyecto.fps * 1000), salida);
+    if (foto) {
+      // Un fotograma en PNG, sin pasar por el códec: para miniaturas y capturas.
+      fs.writeFileSync(script, `${g.grafo};\n[vout]scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=accurate_rnd+full_chroma_int,format=rgb24[vfoto]`);
+      args.push(...argsGrafo(script), '-map', '[vfoto]', '-an', '-frames:v', '1', '-update', '1', salida);
+    } else {
+      args.push(...argsGrafo(script), '-map', '[vout]', '-an', ...CODIF_VIDEO(proyecto.fps, rapido));
+      args.push('-frames:v', String(N), '-video_track_timescale', String(proyecto.fps * 1000), salida);
+    }
     const r = await pasada(args, total, onProgreso, (h) => {
       hijo = h;
       if (cancelado) h.kill('SIGTERM');
@@ -1939,14 +1961,16 @@ export function exportarTrozo(proyecto, { ventana, salida, rapido = false, limpi
 }
 
 /** Mezcla de audio del montaje entero (AAC) en `salida`. */
-export function exportarAudio(proyecto, { salida, dirTmp, limpia = false, onProgreso, alHijo }) {
+export function exportarAudio(proyecto, { salida, dirTmp, limpia = false, rango = null, wav = false, onProgreso, alHijo }) {
   const g = construirGrafo(proyecto, { dirTmp, soloAudio: true, limpia });
   const script = path.join(dirTmp, 'grafo-audio.txt');
-  fs.writeFileSync(script, g.grafo);
+  fs.writeFileSync(script, comprobarGrafo(g.grafo));
   const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
   for (const e of g.entradas) args.push(...e);
-  args.push(...argsGrafo(script), '-map', '[aout]', '-vn', ...CODIF_AUDIO, '-t', n(g.total), salida);
-  return pasada(args, g.total, onProgreso, alHijo || (() => {}));
+  // Un tramo: se mezcla entero (la sonoridad y la música que baja con la voz son las del vídeo) y se guarda solo eso.
+  const [desde, dura] = rango ? [rango.a, rango.b - rango.a] : [0, g.total];
+  args.push(...argsGrafo(script), '-map', '[aout]', '-vn', ...(wav ? ['-c:a', 'pcm_s24le', '-ar', '48000'] : CODIF_AUDIO), ...(desde ? ['-ss', n(desde)] : []), '-t', n(dura), salida);
+  return pasada(args, dura, onProgreso, alHijo || (() => {}));
 }
 
 /** Pega los trozos (sin recodificar) con el audio y deja el final listo para Instagram. */
@@ -1964,14 +1988,15 @@ export function unirTrozos(trozos, audio, { salida, total, dirTmp, alHijo }) {
 // de dentro va a calidad completa en el propio grafo (construirGrafo → montarCompuesto).
 
 /** Pinta el compuesto `medio` a `salida` (mp4 del tamaño de un proxy). Devuelve la ruta. */
-export async function pintarCompuesto(medio, salida, onProgreso) {
+export async function pintarCompuesto(recibido, salida, onProgreso) {
+  const medio = sanearMedio(recibido);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-film-unidos-'));
   try {
     const pv = proyectoCompuesto(medio);
     const g = construirGrafo(pv, { dirTmp: tmp });
     const escala = medio.ancho >= medio.alto ? 'scale=-2:720' : 'scale=720:-2';
     const script = path.join(tmp, 'grafo.txt');
-    fs.writeFileSync(script, `${g.grafo};\n[vout]${escala}:flags=bicubic,format=yuv420p[vproxy]`);
+    fs.writeFileSync(script, `${comprobarGrafo(g.grafo)};\n[vout]${escala}:flags=bicubic,format=yuv420p[vproxy]`);
     const args = ['-hide_banner', '-y', '-nostdin', '-progress', 'pipe:1', '-stats_period', '0.5'];
     for (const e of g.entradas) args.push(...e);
     const parcial = path.join(tmp, 'unidos.mp4');

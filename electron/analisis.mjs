@@ -8,6 +8,8 @@
 // - preferencias: lo que se aprende de tus elecciones, en un JSON junto a la caché.
 
 import { spawn } from 'node:child_process';
+import { archivoLocal } from './rutas.mjs';
+import { claveSana } from '../shared/sanear.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,15 +58,15 @@ export async function metricasArchivo(ruta, fps = 2, op = {}) {
 export async function analizarBruto(medio, op = {}) {
   if (!medio || medio.tipo !== 'video') return null;
   fs.mkdirSync(DIR, { recursive: true });
-  const f = path.join(DIR, `${medio.clave}-v${VERSION}.json`);
+  const f = path.join(DIR, `${claveSana(medio.clave)}-v${VERSION}.json`);
   if (fs.existsSync(f)) {
     try {
       return JSON.parse(fs.readFileSync(f, 'utf8'));
     } catch {}
   }
   // El proxy de 720p decodifica mucho más rápido que un 4K LOG y para esto da lo mismo.
-  const prox = path.join(CACHE, 'proxies', `${medio.clave}.mp4`);
-  const fuente = fs.existsSync(prox) ? prox : medio.ruta;
+  const prox = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
+  const fuente = fs.existsSync(prox) ? prox : archivoLocal(medio.ruta);
   const fps = medio.duracion > 600 ? 1 : 2;
   const r = { clave: medio.clave, duracion: medio.duracion, ...(await metricasArchivo(fuente, fps, op)) };
   fs.writeFileSync(f, JSON.stringify(r));

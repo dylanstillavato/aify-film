@@ -3,7 +3,8 @@
 // lo que se ve en la vista previa (desenfoques, degradados, brillo).
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { CapaTextos, esperarFuentes } from './componentes/CapaTextos';
+import { CapaTextos } from './componentes/CapaTextos';
+import { esperarFuentes } from './fuentes';
 import { esperarSiluetas, haySiluetasPendientes } from './componentes/CapaPersona';
 import type { Proyecto } from './tipos';
 
@@ -88,13 +89,14 @@ export function SoloTextos() {
         // principal podía fotografiar un pintado con la marca buena y sin el logo aún dibujado.
         if (otraVez) flushSync(() => setEstado({ p: proyecto!, t, k, foto, provisional: true, otra: Math.random() }));
         // Vídeos e imágenes de los efectos: al fotograma exacto antes de fotografiar.
-        const esperas = [...document.querySelectorAll<HTMLVideoElement | HTMLImageElement>('[data-efecto]')].map(
+        const esperas = [...document.querySelectorAll<HTMLVideoElement | HTMLImageElement | SVGImageElement>('[data-efecto]')].map(
           (el) =>
             new Promise<void>((ok) => {
               const fin = setTimeout(ok, 3000);
               const listo = () => (clearTimeout(fin), ok());
               // Cargada no basta: hasta que no está descodificada, el primer fotograma sale sin ella.
-              if (el instanceof HTMLImageElement) return void el.decode().then(listo, listo);
+              // (las de los diseños son <image> de un SVG)
+              if (el instanceof HTMLImageElement || el instanceof SVGImageElement) return void (el as HTMLImageElement).decode().then(listo, listo);
               const ir = () => {
                 const obj = Number(el.dataset.t || 0) % (el.duration || 1e9);
                 if (Math.abs(el.currentTime - obj) < 0.01 && el.readyState >= 2) return listo();
