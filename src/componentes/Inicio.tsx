@@ -108,7 +108,7 @@ export function Inicio({ ordenar }: { ordenar: () => void }) {
               <button key={x.ruta} className="tarjeta-proyecto" onClick={() => abrirItem(x.ruta)} title={x.ruta}>
                 <div className="tarjeta-mini">
                   {minis[x.ruta] ? <img src={minis[x.ruta]} alt="" /> : <span className="tenue mini">{x.brutos ? '' : 'Vacío'}</span>}
-                  <span className="etiqueta-formato">{x.formato}</span>
+                  <span className="etiqueta-formato">{x.secuencias ? `${x.secuencias} secuencias` : x.formato}</span>
                   {x.duracion > 0 && <span className="etiqueta-dur">{duracion(x.duracion)}</span>}
                 </div>
                 <div className="tarjeta-texto">

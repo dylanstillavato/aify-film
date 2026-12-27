@@ -17,7 +17,14 @@ export interface Medio {
   /** Color, degradado o textura hecho por código, sin archivo (shared/incluidos.mjs). */
   incluido?: Incluido;
   /** Clip unido: su «bruto» es este pequeño montaje (shared/compuestos.mjs), sin archivo propio. */
-  compuesto?: { version: 1; formato: Formato; fps: number; origen: number; pistas: Pista[]; clips: Clip[]; medios: Record<string, Medio> };
+  compuesto?: { version: 1; formato: Formato; fps: number; origen: number; pistas: Pista[]; clips: Clip[]; medios: Record<string, Medio>; secuencia?: boolean };
+  /** Otra secuencia del proyecto, puesta como un clip (shared/secuencias.mjs). Duración, tamaño y clave, al día al abrir la que la lleva. */
+  secuencia?: string;
+}
+/** Una secuencia del proyecto. La abierta solo lleva id y nombre: su montaje está en el propio proyecto. */
+export interface Secuencia extends Partial<Pick<Proyecto, 'formato' | 'fps' | 'pistas' | 'clips' | 'marcadores' | 'rango' | 'ducking' | 'sonoridad' | 'limitador'>> {
+  id: string;
+  nombre: string;
 }
 
 export interface Pista {
@@ -30,6 +37,10 @@ export interface Pista {
   oculta?: boolean;
   muda?: boolean;
   bloqueada?: boolean;
+  // Mezclador (shared/mezcla.mjs), solo en las de audio y solo si no están en su sitio:
+  volumen?: number; // ganancia, como la del clip: 1 = 0 dB, 0 = −∞
+  pan?: number; // −100 (izquierda) a 100 (derecha)
+  solo?: boolean;
 }
 
 export interface Clip {
@@ -369,6 +380,7 @@ export interface Palabra {
 export interface Proyecto {
   sfx?: Record<string, { on: boolean; sonidos: string[]; ajuste: number; cada?: number }>; // SFX del vídeo por momento
   sonoridad?: boolean; // false = la mezcla tal cual (sin llevarla a −14 LUFS)
+  master?: number; // ganancia de toda la mezcla (1 = 0 dB), antes de los −14 LUFS y del limitador
   limitador?: number; // techo de picos de la mezcla (0-1, p. ej. 0,891); sin él, nada
   version: number;
   nombre: string;
@@ -386,6 +398,8 @@ export interface Proyecto {
   clips: Clip[];
   rango?: { a?: number; b?: number }; // tramo marcado con I y O, para exportar solo eso (shared/exportacion.mjs)
   marcadores?: Marcador[]; // marcas en la regla (M), en orden; no salen en el vídeo
+  secuencias?: Secuencia[]; // en el orden de las pestañas; sin poner, una sola (shared/secuencias.mjs)
+  secuencia?: string; // la abierta
 }
 /** Qué se exporta y cómo. */
 export interface OpcionesExportar {
@@ -416,6 +430,7 @@ export interface EstadoMedio {
   lookUrl?: Record<string, string>;
   lookPct?: Record<string, number>;
   urlVoz?: string;
+  mono?: boolean; // archivo de sonido de un solo canal (se oye el original, sin pasar por ffmpeg)
 }
 
 export interface Destino {
@@ -485,7 +500,7 @@ declare global {
       alProgresoSeguir(fn: (d: { hecho: number; total: number }) => void): () => void;
       alProgresoCaras(fn: (d: { hecho: number; total: number }) => void): () => void;
       frasesGuardadas(rutas: string[]): Promise<(string | null)[]>;
-      proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number }[]>;
+      proyectos(): Promise<{ ruta: string; nombre: string; formato: Formato; cliente: string | null; plantilla: string | null; modificado: number; duracion: number; brutos: number; secuencias?: number }[]>;
       alMini(fn: (d: { ruta: string; url: string }) => void): () => void;
       hayAutoguardado(): Promise<{ nombre: string; ruta: string | null; guardado: boolean } | null>;
       abrirEnFinder(ruta: string): Promise<string>;
@@ -497,7 +512,7 @@ declare global {
       rutaDeArchivo(f: File): string;
       guardar(json: string, ruta?: string | null): Promise<string | null>;
       abrir(): Promise<{ ruta: string; json: string } | null>;
-      autoguardar(json: string): Promise<boolean>;
+      autoguardar(d: { proyecto: string; ruta: string | null; guardado: boolean; secuencias: string[] | null; nuevas: Record<string, string> }): Promise<true | { faltan: string[] }>;
       recuperar(): Promise<string | null>;
       destinos(): Promise<Destino[]>;
       elegirCarpeta(): Promise<string | null>;
@@ -601,6 +616,13 @@ export interface AutoLayout {
   ancho: 'fijo' | 'contenido';
   alto: 'fijo' | 'contenido';
 }
+/** Lo que se anima de un elemento de un diseño: desplazamientos sobre el diseño, y el valor de lo demás (shared/claves-lamina.mjs). */
+export type PropNodo = 'mx' | 'my' | 'escala' | 'escalaX' | 'escalaY' | 'giro' | 'opacidad' | 'ancho' | 'alto' | 'radio' | 'relleno' | 'borde' | 'grosor' | 'u0' | 'u1';
+export interface ClaveNodo {
+  t: number; // segundo del contenido del clip (el clip empieza en su `in`), como en los keyframes de los clips
+  v: number | number[] | string;
+  curva?: Curva;
+}
 export interface Nodo {
   id: string;
   tipo: TipoNodo;
@@ -633,6 +655,8 @@ export interface Nodo {
   fijaRazon?: boolean; // al cambiar un lado, el otro lo sigue
   suelto?: boolean; // en un marco con auto layout: no cuenta para la colocación
   anima?: { entra?: PasoNodo; sale?: PasoNodo };
+  claves?: Partial<Record<PropNodo, ClaveNodo[]>>; // keyframes (shared/claves-lamina.mjs)
+  ancla?: [number, number]; // punto alrededor del que crece y gira con los keyframes, en partes de la caja (sin poner, el centro)
   // marco y grupo
   hijos?: Nodo[];
   recorta?: boolean;

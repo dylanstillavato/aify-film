@@ -6,6 +6,8 @@ import { deseleccionar, pegarIzquierda, ponerDetrasSeleccion, abrir, ajustarZoom
 import { avisar, ajustar, almacen, avisoClips, cambiar, deshacer, irA, rehacer, reloj, reproducir, useEstado } from './estado';
 import { deslizarSeleccion } from './reemplazo';
 import { teclaMontaje } from './montaje';
+import { autoguardar } from './autoguardado';
+import { pidiendo } from './secuencias';
 import { Biblioteca } from './componentes/Biblioteca';
 import { Exportar } from './componentes/Exportar';
 import { Icono } from './componentes/Iconos';
@@ -15,6 +17,7 @@ import { PanelChat } from './componentes/PanelChat';
 import { PanelPlantilla } from './componentes/PanelPlantilla';
 import { PanelSonidos } from './componentes/PanelSonidos';
 import { PanelColor } from './componentes/PanelColor';
+import { Medidores } from './componentes/Medidores';
 import { PanelTexto } from './componentes/PanelTexto';
 import { Linea } from './componentes/Linea';
 import { Ordenar } from './componentes/Ordenar';
@@ -84,7 +87,7 @@ export function App() {
     const id = setTimeout(() => {
       const e = almacen.get();
       if (e.pantalla !== 'editor') return; // en el inicio no se pisa el autoguardado
-      window.film.autoguardar(JSON.stringify({ proyecto: e.proyecto, ruta: e.ruta, guardado: e.guardado }));
+      void autoguardar(e);
     }, 1500);
     return () => clearTimeout(id);
   }, [proyecto, guardado, ruta]);
@@ -105,6 +108,7 @@ export function App() {
         else if (id === 'importar') window.film.elegirMedios().then(importar);
         else if (id === 'exportar') exportarRef.current(true);
         else if (id === 'almacenamiento') setAlmacenamiento(true);
+        else if (id === 'secuencia') almacen.get().pantalla === 'editor' && pidiendo.set({});
         else if (id === 'seleccionarTodo') {
           // En un campo de texto, su texto; en el editor, todos los clips.
           const el = document.activeElement as HTMLElement | null;
@@ -271,7 +275,7 @@ export function App() {
       <main className="centro">
         <div className="columna">
           <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos'], ['graficos', 'Gráficos'], ['color', 'Color']]} />
-          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : izquierda === 'color' ? <PanelColor /> : <PanelSonidos />}</div>}
+          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : izquierda === 'color' ? <><Medidores /><PanelColor /></> : <PanelSonidos />}</div>}
         </div>
         <Visor />
         <div className="columna">

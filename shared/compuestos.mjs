@@ -11,7 +11,8 @@
 // exportación lo monta dentro de su grafo sin mirar el resto del proyecto.
 
 import { unirBordes } from './bordes.mjs';
-import { FORMATOS, enlazados, fin, finFuente, nuevoId, normalizarVelocidad, proyectoVacio } from './modelo.mjs';
+import { GANANCIA_MAX, volumenPista } from './mezcla.mjs';
+import { FORMATOS, clipsDeOtras, enlazados, fin, finFuente, nuevoId, normalizarVelocidad, proyectoVacio } from './modelo.mjs';
 
 const tipoPista = (p, c) => p.pistas.find((t) => t.id === c.pista)?.tipo;
 
@@ -75,6 +76,8 @@ export function unirClips(p, ids, { fps = p.fps } = {}) {
   const video = sel.filter((c) => tipoPista(p, c) === 'video');
   const pistasVideo = new Set(video.map((c) => c.pista));
   if (pistasVideo.size > 1) return { error: 'Elige clips de una sola pista de vídeo.' };
+  // Un clip unido se lleva una copia de lo de dentro, y una secuencia es siempre la misma en todas partes.
+  const conSecuencia = sel.some((c) => p.medios[c.medio].secuencia);
   // Con su sonido o vídeo enlazado.
   const todos = p.clips.filter((c) => enlazados(p.clips, new Set(sel.map((x) => x.id))).has(c.id));
   const porPista = new Map();
@@ -91,6 +94,7 @@ export function unirClips(p, ids, { fps = p.fps } = {}) {
       aviso: `${n} trozos seguidos del mismo bruto, otra vez en un clip. Se queda con los ajustes del primero (encuadre, color, look y keyframes).`,
     };
   }
+  if (conSecuencia) return { error: 'Una secuencia no se puede unir a otros clips: elígelos y usa «Meter en una secuencia».' };
   if (!video.length || [...porPista.keys()].some((id) => p.pistas.find((t) => t.id === id)?.tipo !== 'video' && p.pistas.find((t) => t.id === id)?.tipo !== 'audio'))
     return { error: 'Para unir sonidos sueltos tienen que ser trozos seguidos del mismo bruto.' };
   if (video.length < 2) return { error: 'Elige al menos dos clips de vídeo de la misma pista.' };
@@ -106,7 +110,16 @@ export function unirClips(p, ids, { fps = p.fps } = {}) {
   const { w: W, h: H } = FORMATOS[p.formato] || FORMATOS['9:16'];
   const usados = new Set(todos.map((c) => c.medio));
   const medios = Object.fromEntries([...usados].map((id) => [id, p.medios[id]]));
-  const pistas = p.pistas.filter((t) => porPista.has(t.id)).map((t) => ({ ...t, oculta: false, muda: false, bloqueada: false }));
+  // El sonido unido va a la primera de sus pistas de audio, que ya le pone su volumen y su panorámica: de las
+  // otras se guarda solo la diferencia de volumen (y su panorámica, si la de esa pista está en el centro).
+  const pistaAudio = p.pistas.find((t) => t.id === todos.find((c) => tipoPista(p, c) === 'audio')?.pista);
+  const mezclaDentro = (t) => {
+    const { volumen: _v, pan, solo: _s, ...resto } = t;
+    if (t.tipo !== 'audio' || t.id === pistaAudio?.id) return resto;
+    const g = volumenPista(pistaAudio) > 0 ? Math.min(GANANCIA_MAX, volumenPista(t) / volumenPista(pistaAudio)) : 1;
+    return { ...resto, ...(g !== 1 ? { volumen: g } : {}), ...(pan && !pistaAudio?.pan ? { pan } : {}) };
+  };
+  const pistas = p.pistas.filter((t) => porPista.has(t.id)).map((t) => ({ ...mezclaDentro(t), oculta: false, muda: false, bloqueada: false }));
   const compuesto = {
     version: 1,
     formato: p.formato,
@@ -169,13 +182,17 @@ export function separarCompuesto(p, id) {
   });
   const clips = [...p.clips.filter((x) => !quitar.has(x.id)), ...vueltos];
   const medios = { ...p.medios };
-  if (!clips.some((x) => x.medio === c.medio)) delete medios[c.medio];
+  if (![...clips, ...clipsDeOtras(p)].some((x) => x.medio === c.medio)) delete medios[c.medio];
   // Los medios de dentro, por si el proyecto ya no los tiene.
   for (const [k, v] of Object.entries(comp.medios || {})) if (!medios[k]) medios[k] = v;
   return { proyecto: { ...p, medios, clips }, ids: vueltos.map((x) => x.id) };
 }
 
-/** El montaje de dentro de un compuesto, listo para la exportación (empieza en 0, sin normalizar el volumen). */
+/**
+ * El montaje de dentro de un compuesto, listo para la exportación (empieza en 0, sin normalizar el volumen).
+ * Una secuencia (shared/secuencias.mjs) lleva además sus textos y la música que baja con su voz; la sonoridad
+ * final y el limitador son del vídeo que se exporta, una sola vez.
+ */
 export function proyectoCompuesto(m) {
   const comp = m.compuesto;
   const base = proyectoVacio('compuesto');
@@ -186,8 +203,10 @@ export function proyectoCompuesto(m) {
     medios: comp.medios,
     pistas: comp.pistas,
     clips: comp.clips.map((c) => ({ ...c, start: c.start - comp.origen })),
-    ducking: false,
+    ducking: comp.secuencia ? comp.ducking !== false : false,
+    ...(comp.secuencia && comp.master !== undefined ? { master: comp.master } : {}), // (el de esa secuencia, no el de la de fuera)
     sonoridad: false,
     sfx: [],
+    ...(comp.secuencia ? { estilos: { ...base.estilos, ...comp.estilos }, ...(comp.modoSubtitulos ? { modoSubtitulos: comp.modoSubtitulos } : {}), ...(comp.look !== undefined ? { look: comp.look } : {}) } : {}),
   };
 }

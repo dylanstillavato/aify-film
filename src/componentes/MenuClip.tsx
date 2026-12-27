@@ -32,6 +32,7 @@ import {
 } from '../acciones';
 import { almacen } from '../estado';
 import { abrirReemplazar } from '../reemplazo';
+import { abrirDentro, anidarSeleccion, pidiendo } from '../secuencias';
 import { ponerFondo, verEntero } from '../incluidos';
 import { conEfectos, copiarPila, fueraEfectos, hayEfectosCopiados, pegarPila } from '../pila';
 
@@ -49,6 +50,7 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
   const n = sel.length;
   const nTexto = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'texto').length;
   const nMedia = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo !== 'texto' && p.medios[c.medio]).length;
+  const suya = sel.find((c) => p.medios[c.medio]?.secuencia);
   const hayUnido = sel.some((c) => p.medios[c.medio]?.compuesto);
   // El sonido enlazado va con su vídeo: se cuentan los vídeos (o, si no hay, los audios).
   const nVideo = sel.filter((c) => p.pistas.find((t) => t.id === c.pista)?.tipo === 'video').length;
@@ -57,7 +59,7 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
 
   useLayoutEffect(() => {
     const r = caja.current!.getBoundingClientRect();
-    setPos({ x: Math.min(x, window.innerWidth - r.width - 8), y: Math.min(y, window.innerHeight - r.height - 8) });
+    setPos({ x: Math.min(x, window.innerWidth - r.width - 8), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) });
   }, [x, y]);
   useEffect(() => {
     const fuera = (ev: Event) => !caja.current?.contains(ev.target as Node) && cerrar();
@@ -93,6 +95,10 @@ export function MenuClip({ x, y, pista, cerrar }: { x: number; y: number; pista:
         ] as Item[])
       : []),
     ...(nTexto < 2 && nMedia >= 2 ? ([{ t: `Unir ${nMedia} clips`, atajo: '⌘J', fn: unirClipsSeleccion }, '-'] as Item[]) : []),
+    ...(suya ? ([{ t: `Abrir «${p.medios[suya.medio].nombre}»`, atajo: 'doble clic', fn: () => abrirDentro(suya.id) }] as Item[]) : []),
+    ...(n ? ([{ t: 'Meter en una secuencia', fn: anidarSeleccion }, { t: 'Secuencia nueva con la selección…', fn: () => pidiendo.set({ origen: 'seleccion' }) }] as Item[]) : []),
+    ...(p.rango ? ([{ t: 'Secuencia nueva con el tramo marcado…', atajo: 'I y O', fn: () => pidiendo.set({ origen: 'tramo' }) }] as Item[]) : []),
+    '-',
     ...(hayUnido ? ([{ t: 'Separar el clip unido', fn: separarSeleccion }, '-'] as Item[]) : []),
     ...(nTexto >= 2 ? ([{ t: `Unir ${nTexto} subtítulos en uno`, atajo: '⌘J', fn: unirSubtitulos }, '-'] as Item[]) : []),
     ...(nTexto === 1 && n === 1

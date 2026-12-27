@@ -259,14 +259,14 @@ export function fusionPista(p, id, t, soloVideos = false) {
 }
 
 // ── Lo que llena el lienzo ────────────────────────────────────────────
-const SIN_ALFA = new Set(['h264', 'hevc', 'av1', 'mjpeg', 'mpeg4', 'mpeg2video', 'dvvideo']);
+export const SIN_ALFA = new Set(['h264', 'hevc', 'av1', 'mjpeg', 'mpeg4', 'mpeg2video', 'dvvideo']);
 const tapados = new WeakMap(); // clip → { clave, r }
 /**
  * ¿La imagen del clip tapa siempre el lienzo entero, sin transparencia? (un vídeo o una foto JPG a pantalla completa).
  * Entonces la pila no tiene que arrastrar el alfa: va el doble de deprisa y los bordes salen limpios.
  */
 export function tapaLienzo(p, c, m) {
-  const entero = m?.tipo === 'video' ? m.compuesto || SIN_ALFA.has(m.codec) : m?.incluido ? !translucido(m) && !esAjuste(m) : /\.jpe?g$/i.test(m?.ruta || '');
+  const entero = m?.tipo === 'video' ? m.compuesto || m.secuencia || SIN_ALFA.has(m.codec) : m?.incluido ? !translucido(m) && !esAjuste(m) : /\.jpe?g$/i.test(m?.ruta || '');
   if (!entero || c.ventana || c.fondo || hayFusion(c) || hayMascaraClip(c) || !m.ancho) return false;
   const clave = `${p.formato}|${m.ancho}x${m.alto}|${p.fps}`;
   const ya = tapados.get(c);

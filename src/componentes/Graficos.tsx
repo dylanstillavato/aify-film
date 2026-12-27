@@ -427,7 +427,7 @@ export function GraficoEnPantalla(props: { c: Clip; local: number; ancho: number
 
 function GraficoSinFundido({ c, local, ancho, W, tinte, capa, fijo = false }: { c: Clip; local: number; ancho: number; W?: number; tinte?: string; capa?: 'detras' | 'delante'; fijo?: boolean }) {
   const g = c.grafico!;
-  if (g.tipo === 'diseno') return <DisenoEnPantalla g={g} local={local} dur={c.dur} ancho={ancho} W={W} fijo={fijo} />;
+  if (g.tipo === 'diseno') return <DisenoEnPantalla g={g} local={local} dur={c.dur} ini={c.in ?? 0} ancho={ancho} W={W} fijo={fijo} />;
   if (esEfecto(g)) return <Efecto c={c} local={local} ancho={ancho} capa={capa} fijo={fijo} />;
   if (g.tipo === 'tarjetaflotante') return <TarjetaFlotante c={c} local={local} ancho={ancho} />;
   if (g.tipo === 'marcador') return <Marcador c={c} local={local} ancho={ancho} />;

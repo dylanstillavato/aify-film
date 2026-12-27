@@ -7,6 +7,7 @@ import { TIPOS_GRAFICO } from './Graficos';
 import { abrirLamina } from '../lamina';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
+import { Mezclador } from './Mezclador';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
 import { deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
@@ -22,10 +23,14 @@ import { FilasClaves, RombosClip } from './ClavesLinea';
 import { separarSeleccion } from '../acciones';
 import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } from '../reemplazo';
 import { medioCompatible } from '../../shared/reemplazar.mjs';
+import { medioDe } from '../../shared/secuencias.mjs';
+import { conMezclaPista, pistasEnSolo } from '../../shared/mezcla.mjs';
 import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
 import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
 import { CortesPista, MarcadoresRegla, RangoRegla } from './Montaje';
+import { abrirDentro } from '../secuencias';
+import { BotonSecuencia, PestanasSecuencias } from './Secuencias';
 import { deslizadorZoom, limitarZoom, porPista, tramoVisible, zoomDeslizador, trozoDeClip, ventanaDe, type VentanaLinea } from '../../shared/ventana-linea.mjs';
 
 const CAB = 156;
@@ -120,6 +125,7 @@ export function Linea() {
   // Recuadro de selección (arrastrar en una zona vacía de la línea de tiempo)
   const [caja, setCaja] = useState<{ x0: number; y0: number; x1: number; y1: number; sumar: boolean; base: string[] } | null>(null);
 
+  const haySolo = pistasEnSolo(proyecto).length > 0;
   const total = duracionProyecto(proyecto);
   const anchoCont = Math.max((total + 30) * zoom, 2000);
   const sel = useMemo(() => new Set(seleccion), [seleccion]);
@@ -212,7 +218,7 @@ export function Linea() {
         return;
       }
       cambiar((p) => {
-        const nuevos = aplicar(p, a).map((c) => (a.ids.has(c.id) ? { ...c, start: aFotograma(c.start, p.fps), in: !c.medio && c.claves ? c.in : Math.max(0, c.in), dur: aFotograma(c.dur, p.fps) } : c));
+        const nuevos = aplicar(p, a).map((c) => (a.ids.has(c.id) ? { ...c, start: aFotograma(c.start, p.fps), in: !c.medio && (c.claves || c.grafico?.lamina) ? c.in : Math.max(0, c.in), dur: aFotograma(c.dur, p.fps) } : c));
         let clips = nuevos;
         for (const c of nuevos.filter((x) => a.ids.has(x.id))) clips = sobrescribir(clips, c.pista, c.start, fin(c), a.ids);
         // Los textos de los vídeos movidos o recortados se quedan encima de su vídeo (los que se
@@ -446,7 +452,7 @@ export function Linea() {
   /** En la fila de abajo («pista nueva»), siempre una pista nueva de su tipo. */
   const colocarEnCapa = (mid: string, pista: Pista | null, t: number) => {
     if (pista) return colocar(mid, pista.id, t, 0, undefined, true);
-    const m = almacen.get().proyecto.medios[mid];
+    const m = medioDe(almacen.get().proyecto, mid) as Medio | undefined;
     if (!m) return;
     anadirPista(m.tipo === 'audio' ? 'audio' : 'video');
     const p = almacen.get().proyecto;
@@ -456,6 +462,7 @@ export function Linea() {
 
   return (
     <div className="linea">
+      <PestanasSecuencias />
       <div className="linea-barra">
         <div className="grupo">
           <button className={herramienta === 'seleccion' ? 'activo' : ''} title="Selección (A). Arrastra justo sobre un corte para moverlo · ⌘ + arrastrar un borde: recorta y cierra el hueco · ⌥⌘ + arrastrar un clip: lo desliza entre sus vecinos" onClick={() => ajustar({ herramienta: 'seleccion' })}>
@@ -583,6 +590,7 @@ export function Linea() {
           <button className="boton-texto" title="Capa de ajuste en el cabezal: sus efectos se aplican a todo lo que tiene debajo" onClick={nuevaCapaAjuste}>
             + Capa de ajuste
           </button>
+          <BotonSecuencia />
           {avisoLinea && <span className="tenue mini">{avisoLinea}</span>}
         </div>
         <div className="grupo">
@@ -603,6 +611,8 @@ export function Linea() {
           </button>
         </div>
       </div>
+      {/* A la derecha, el mezclador (o solo el vúmetro del máster, si está cerrado). */}
+      <div className="linea-y-mezclador">
       <div className={`linea-scroll herr-${herramienta}${compactas ? ' compactas' : ''}`} ref={scroll}>
         <div className="linea-contenido" ref={contenido} style={{ width: CAB + anchoCont }}>
           <div className="fila fila-regla" style={{ height: REGLA }}>
@@ -642,7 +652,7 @@ export function Linea() {
                       pista={pista}
                       desde={trozoDeClip(c, vista, zoom)[0]}
                       hasta={trozoDeClip(c, vista, zoom)[1]}
-                      apagado={pista.tipo === 'audio' ? !!pista.muda : !!pista.oculta}
+                      apagado={pista.tipo === 'audio' ? !!pista.muda || (haySolo && !pista.solo) : !!pista.oculta}
                       alPulsar={alPulsar}
                       alMenu={alMenu}
                     />
@@ -698,6 +708,8 @@ export function Linea() {
           )}
         </div>
       </div>
+      <Mezclador />
+      </div>
       {menu && <MenuClip {...menu} cerrar={cerrarMenu} />}
       <VentanaReemplazar />
       {infoDesliz && (
@@ -751,6 +763,11 @@ function CabeceraPista({ pista, nombre, arrastrar }: { pista: Pista; nombre: str
         ) : (
           <button className={pista.muda ? 'apagado' : ''} title={pista.muda ? 'Activar sonido' : 'Silenciar pista'} onClick={() => cambiarPista({ muda: !pista.muda })}>
             <Icono n={pista.muda ? 'silencio' : 'altavoz'} t={14} />
+          </button>
+        )}
+        {pista.tipo === 'audio' && (
+          <button className={`cab-solo${pista.solo ? ' en' : ''}`} title={pista.solo ? 'Quitar el solo' : 'Solo: suenan nada más las pistas que lo tengan puesto (también en el vídeo que exportes)'} onClick={() => cambiar((p) => conMezclaPista(p, pista.id, { solo: !pista.solo }) as Proyecto)}>
+            S
           </button>
         )}
         <button className={pista.bloqueada ? 'encendido' : ''} title={pista.bloqueada ? 'Desbloquear' : 'Bloquear'} onClick={() => cambiarPista({ bloqueada: !pista.bloqueada })}>
@@ -885,13 +902,15 @@ const ClipVista = memo(function ClipVista(props: {
     return <div className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${props.apagado ? ' apagado' : ''}`} style={{ left: c.start * zoom, width: ancho }} data-clip={c.id} onPointerDown={(e) => props.alPulsar(e, c, pista)} onContextMenu={(e) => props.alMenu(e, c, pista)} />;
   return (
     <div
-      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
+      className={`clip clip-${tipo}${c.grafico ? ' clip-grafico' : ''}${esAjuste(m) ? ' clip-ajuste' : ''}${m?.secuencia ? ' clip-secuencia' : ''}${props.seleccionado ? ' sel' : ''}${props.apagado ? ' apagado' : ''}${c.enlace ? ' enlazado' : ''}`}
       style={{ left: c.start * zoom, width: ancho }}
       data-clip={c.id}
       onPointerDown={(e) => props.alPulsar(e, c, pista)}
       onContextMenu={(e) => props.alMenu(e, c, pista)}
       title={
-        m?.compuesto
+        m?.secuencia
+          ? `Secuencia «${m.nombre}»\nDoble clic para abrirla y editarla: lo que cambies se ve aquí`
+          : m?.compuesto
           ? `${m.nombre}\nDoble clic para separarlo y editar sus clips (⌘Z lo vuelve a unir)`
           : m
             ? `${m.nombre}\n${timecode(c.in)} → ${timecode(finFuente(c))}`
@@ -906,6 +925,8 @@ const ClipVista = memo(function ClipVista(props: {
               if (c.grafico?.tipo === 'diseno') return void abrirLamina(c.id);
               requestAnimationFrame(() => (document.querySelector('textarea.texto-clip, .editor-bloque .texto-linea') as HTMLInputElement | null)?.focus());
             }
+          : m?.secuencia
+            ? () => abrirDentro(c.id)
           : m?.compuesto
             ? () => {
                 seleccionar(c.id);

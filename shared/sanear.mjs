@@ -1,6 +1,7 @@
 // Un proyecto .aifyfilm es un archivo como otro cualquiera: puede venir de otra persona, estar a medias o
 // traer números absurdos. Aquí se deja en lo que @Film sabe tratar antes de que llegue a la interfaz, a
 // ffmpeg o a los nombres de la caché. Un proyecto normal sale igual (los mismos objetos, sin copiarlos).
+import { GANANCIA_MAX } from './mezcla.mjs';
 import { FORMATOS } from './modelo.mjs';
 
 export const LIMITES = {
@@ -11,6 +12,7 @@ export const LIMITES = {
   lado: 65_536, // px de una foto o un vídeo
   ladoIncluido: 8192, // px de lo que se pinta aquí (colores y texturas): se reserva entero en memoria
   unidos: 8, // clips unidos dentro de clips unidos
+  secuencias: 200,
   hondo: 60, // objetos dentro de objetos
   nombre: 500,
 };
@@ -96,6 +98,8 @@ function sanearEstilo(e) {
   });
 }
 
+const sanearEstilos = (es) => (objeto(es) ? con(es, Object.fromEntries(Object.entries(es).map(([k, e]) => [k, sanearEstilo(e)]))) : undefined);
+
 function sanearClaves(ks) {
   if (!objeto(ks)) return undefined;
   const cambios = {};
@@ -129,6 +133,20 @@ function sanearClip(c) {
   return con(c, cambios);
 }
 
+// La misma secuencia puesta en muchos sitios es el mismo objeto: se mira una vez.
+const yaSaneados = new WeakMap();
+/** Una ganancia (0 a +12 dB), o nada si no es un número. */
+const ganancia = (x) => {
+  const g = num(x, undefined);
+  return g === undefined ? undefined : Math.max(0, Math.min(GANANCIA_MAX, g));
+};
+/** Lo que se pone en el mezclador a cada pista (shared/mezcla.mjs). */
+const mezclaSana = (t) => ({
+  ...(suyo(t, 'volumen') ? { volumen: ganancia(t.volumen) } : {}),
+  ...(suyo(t, 'pan') ? { pan: num(t.pan, undefined, 100) } : {}),
+  ...(suyo(t, 'solo') ? { solo: t.solo === true || undefined } : {}),
+});
+
 const TIPOS_MEDIO = ['video', 'audio', 'imagen'];
 /** Un medio cuya ruta y cuya clave se pueden usar. Con otra ruta que no sea un archivo del Mac se queda sin ella (se ve como que falta). */
 export function sanearMedio(m, unido = 0) {
@@ -143,11 +161,18 @@ export function sanearMedio(m, unido = 0) {
   for (const [k, si, max] of [['duracion', 0, 7 * LIMITES.segundos], ['ancho', 0, lado], ['alto', 0, lado], ['fps', 30, 1000]]) if (suyo(m, k)) cambios[k] = Math.max(0, num(m[k], si, max));
   if (suyo(m, 'vozLimpia')) cambios.vozLimpia = esRutaLocal(m.vozLimpia) ? m.vozLimpia : undefined;
   if (suyo(m, 'incluido')) cambios.incluido = objeto(m.incluido) ? m.incluido : undefined;
+  // Otra secuencia del proyecto, puesta como un clip (shared/secuencias.mjs).
+  if (suyo(m, 'secuencia')) cambios.secuencia = m.secuencia ? idSano(m.secuencia) : undefined;
   if (suyo(m, 'compuesto')) {
+    if (yaSaneados.has(m)) return yaSaneados.get(m);
     if (unido >= LIMITES.unidos) throw new Error('El proyecto tiene demasiados clips unidos unos dentro de otros.');
-    cambios.compuesto = objeto(m.compuesto) ? con(sanearMontaje(m.compuesto, unido + 1), { origen: num(m.compuesto.origen, 0, LIMITES.segundos) }) : undefined;
+    cambios.compuesto = objeto(m.compuesto)
+      ? con(sanearMontaje(m.compuesto, unido + 1), { origen: num(m.compuesto.origen, 0, LIMITES.segundos), ...(suyo(m.compuesto, 'estilos') ? { estilos: sanearEstilos(m.compuesto.estilos) } : {}) })
+      : undefined;
   }
-  return con(m, cambios);
+  const out = con(m, cambios);
+  if (m.secuencia && m.compuesto) yaSaneados.set(m, out).set(out, out);
+  return out;
 }
 
 /** Lo que comparten un proyecto, una versión y un clip unido: formato, fps, medios, pistas y clips. */
@@ -169,7 +194,7 @@ function sanearMontaje(p, unido = 0) {
   if (suyo(p, 'pistas')) {
     const pistas = Array.isArray(p.pistas) ? p.pistas : [];
     if (pistas.length > LIMITES.pistas) throw new Error(`El proyecto tiene demasiadas pistas (más de ${LIMITES.pistas}).`);
-    cambios.pistas = lista(pistas, (t) => (objeto(t) && ['video', 'audio', 'texto'].includes(t.tipo) ? con(t, { id: idSano(t.id), ...(suyo(t, 'nombre') ? { nombre: textoLlano(t.nombre) || undefined } : {}) }) : null));
+    cambios.pistas = lista(pistas, (t) => (objeto(t) && ['video', 'audio', 'texto'].includes(t.tipo) ? con(t, { id: idSano(t.id), ...(suyo(t, 'nombre') ? { nombre: textoLlano(t.nombre) || undefined } : {}), ...mezclaSana(t) }) : null));
   }
   if (suyo(p, 'clips')) {
     const clips = Array.isArray(p.clips) ? p.clips : [];
@@ -190,13 +215,39 @@ export function sanearProyecto(p0) {
   const cambios = {};
   if (suyo(p, 'nombre')) cambios.nombre = textoLlano(p.nombre) || undefined;
   for (const k of ['cliente', 'plantilla']) if (suyo(p, k)) cambios[k] = typeof p[k] === 'string' ? textoLlano(p[k]) : p[k] == null ? p[k] : null;
-  if (suyo(p, 'nota')) cambios.nota = typeof p.nota === 'string' ? p.nota.slice(0, 20_000) : undefined;
   if (suyo(p, 'look')) cambios.look = p.look == null || esLook(p.look) ? p.look : null;
+  if (suyo(p, 'master')) cambios.master = ganancia(p.master);
   if (suyo(p, 'version')) cambios.version = num(p.version, 1);
-  if (suyo(p, 'estilos')) {
-    cambios.estilos = objeto(p.estilos) ? con(p.estilos, Object.fromEntries(Object.entries(p.estilos).map(([k, e]) => [k, sanearEstilo(e)]))) : undefined;
-  }
+  if (suyo(p, 'estilos')) cambios.estilos = sanearEstilos(p.estilos);
+  if (suyo(p, 'secuencias')) cambios.secuencias = sanearSecuencias(p.secuencias);
+  if (suyo(p, 'secuencia')) cambios.secuencia = p.secuencia ? idSano(p.secuencia) : undefined;
+  return con(con(sanearMontaje(p), sanearResto(p)), cambios);
+}
+
+/** Lo que además del montaje es de cada secuencia: versiones, marcadores, tramo marcado y nota. */
+function sanearResto(p) {
+  const cambios = {};
+  if (suyo(p, 'nota')) cambios.nota = typeof p.nota === 'string' ? p.nota.slice(0, 20_000) : undefined;
   if (Array.isArray(p.versiones)) cambios.versiones = lista(p.versiones, (v) => (objeto(v) ? con(sanearMontaje(v), suyo(v, 'id') ? { id: idSano(v.id) } : {}) : null));
   if (Array.isArray(p.marcadores)) cambios.marcadores = lista(p.marcadores, (m) => (objeto(m) && Number.isFinite(m.t) ? conId(m) : null));
-  return con(sanearMontaje(p), cambios);
+  return cambios;
+}
+
+/** Las secuencias del proyecto, con ids distintos. La abierta solo lleva id y nombre: su montaje es el del proyecto. */
+function sanearSecuencias(ss) {
+  if (!Array.isArray(ss)) return undefined;
+  if (ss.length > LIMITES.secuencias) throw new Error(`El proyecto tiene demasiadas secuencias (más de ${LIMITES.secuencias}).`);
+  const vistas = new Set();
+  return lista(ss, (s) => {
+    if (!objeto(s)) return null;
+    const id = idSano(s.id);
+    if (!id || vistas.has(id)) return null;
+    vistas.add(id);
+    const cambios = { id, nombre: textoLlano(s.nombre, 120) || 'Secuencia' };
+    if (suyo(s, 'rango')) cambios.rango = objeto(s.rango) ? s.rango : undefined;
+    for (const k of ['ducking', 'sonoridad']) if (suyo(s, k) && typeof s[k] !== 'boolean') cambios[k] = undefined;
+    for (const k of ['limitador', 'duracionObjetivo']) if (suyo(s, k)) cambios[k] = num(s[k], undefined, LIMITES.segundos);
+    if (suyo(s, 'master')) cambios.master = ganancia(s.master);
+    return con(con(sanearMontaje(s), sanearResto(s)), cambios);
+  });
 }

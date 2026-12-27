@@ -1,0 +1,41 @@
+/* Secuencias (Secuencias.tsx) */
+.secuencias { display: flex; align-items: stretch; gap: 2px; height: 30px; flex: none; padding: 0 6px; background: var(--fondo); border-bottom: 1px solid var(--linea); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.secuencias::-webkit-scrollbar { display: none; }
+.secuencia { display: flex; align-items: center; gap: 6px; flex: none; max-width: 240px; margin-top: 4px; padding: 0 5px 0 9px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; color: var(--tenue); font-size: 12px; user-select: none; cursor: default; position: relative; }
+.secuencia:hover { background: var(--panel2); }
+.secuencia.activa { background: var(--panel); border-color: var(--linea); color: var(--texto); }
+.secuencia.moviendo { opacity: 0.5; }
+.secuencia.hueco::before { content: ''; position: absolute; left: -2px; top: 2px; bottom: 2px; width: 2px; background: var(--acento); }
+.sec-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.secuencia input { width: 130px; height: 20px; padding: 0 5px; font: inherit; }
+.sec-formato { flex: none; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.75; }
+.sec-formato.f9x16 { width: 7px; height: 12px; }
+.sec-formato.f16x9 { width: 13px; height: 8px; }
+.sec-formato.f4x3 { width: 12px; height: 9px; }
+.sec-formato.grande { transform: scale(1.9); }
+.sec-cerrar { width: 16px; height: 16px; padding: 0; line-height: 1; background: none; border: 0; border-radius: 4px; color: inherit; opacity: 0; }
+.secuencia:hover .sec-cerrar, .secuencia.activa .sec-cerrar { opacity: 0.65; }
+.sec-cerrar:hover { background: #ffffff1c; opacity: 1 !important; }
+.sec-mas, .sec-cerradas { align-self: center; flex: none; display: flex; align-items: center; height: 20px; padding: 0 6px; background: none; border: 0; border-radius: 5px; color: var(--tenue); font-size: 11.5px; }
+.sec-mas:hover, .sec-cerradas:hover { background: var(--panel2); color: var(--texto); }
+.nueva-secuencia { width: 460px; }
+.sec-origenes { display: flex; flex-direction: column; gap: 2px; }
+.sec-origenes label { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 13px; }
+.sec-origenes label:hover:not(.no) { background: var(--panel2); }
+.sec-origenes label.no { opacity: 0.4; }
+.medios-secuencias { display: flex; flex-direction: column; gap: 2px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--linea); }
+.medio-secuencia.activa { opacity: 0.6; cursor: default; }
+.mini-secuencia { background-color: #1a2333; color: #7fa7e8; }
+.clip.clip-video.clip-secuencia { background-color: #1f3a5c; border-color: #4d86cf; }
+.clip.clip-audio.clip-secuencia { background-color: #1b4350; border-color: #3f93a8; }
+.aviso-secuencia { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 60; max-width: 90%; padding: 6px 12px; background: #14161bd9; border: 1px solid #ffffff24; border-radius: 8px; color: #e6e7ea; font-size: 12px; pointer-events: none; }
+.exportar-secuencias { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow: auto; }
+.exportar-secuencias label { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; }
+.exportar-secuencias label:hover { background: var(--panel2); }
+.exportar-secuencias input:not([type='checkbox']) { width: 210px; height: 24px; font-size: 12px; }
+.rango-secuencia { position: absolute; right: 9px; top: 1px; height: 13px; padding: 0 5px; line-height: 12px; background: #5b4bb8; border: 0; border-radius: 3px; color: #fff; font-size: 9.5px; pointer-events: auto; opacity: 0.85; }
+.rango-secuencia:hover { opacity: 1; background: var(--acento); }
+/* El menú de un clip con todo no cabe en una pantalla baja: se desplaza por dentro. */
+.menu-clip { max-height: calc(100vh - 16px); overflow-y: auto; }
+/* Con muchas en cola, la ventana de exportar no se sale de la pantalla. */
+.modal:has(.exportar-secuencias) { max-height: calc(100vh - 40px); overflow-y: auto; }

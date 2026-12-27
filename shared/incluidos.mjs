@@ -6,7 +6,7 @@
 //
 // `medio.clave` sale de sus ajustes: al cambiarlos cambia la clave y todo lo guardado con la de
 // antes (miniaturas, trozos exportados) deja de valer solo.
-import { FORMATOS } from './modelo.mjs';
+import { clipsDeOtras, FORMATOS } from './modelo.mjs';
 import { mediosDeGrafico } from './lamina.mjs';
 
 const VERSION = 1; // súbela si cambia el dibujo de alguno: rehace lo guardado
@@ -122,7 +122,7 @@ export function editarIncluidos(p, ids, cambios, nuevoId) {
     if (!suyos.has(c.id) || !m?.incluido) return c;
     if (!cambiado.has(c.medio)) {
       const n = medioIncluido({ ...m.incluido, ...cambios }, p.formato, m.nombre);
-      const deOtros = p.clips.some((x) => x.medio === c.medio && !suyos.has(x.id));
+      const deOtros = p.clips.some((x) => x.medio === c.medio && !suyos.has(x.id)) || clipsDeOtras(p).some((x) => x.medio === c.medio);
       const id = deOtros ? nuevoId('m') : c.medio;
       medios[id] = n;
       cambiado.set(c.medio, id);
@@ -148,8 +148,9 @@ export function incluidosAlFormato(p) {
 
 /** Sin los incluidos que ya no usa ningún clip (al poner otro: no se amontonan en el proyecto). */
 export function sinIncluidosSueltos(p) {
-  const usados = new Set(p.clips.map((c) => c.medio));
-  for (const c of p.clips) for (const id of mediosDeGrafico(c.grafico)) usados.add(id);
+  const todos = [...p.clips, ...clipsDeOtras(p)];
+  const usados = new Set(todos.map((c) => c.medio));
+  for (const c of todos) for (const id of mediosDeGrafico(c.grafico)) usados.add(id);
   const fuera = Object.keys(p.medios).filter((id) => p.medios[id].incluido && !usados.has(id));
   if (!fuera.length) return p;
   const medios = { ...p.medios };

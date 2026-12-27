@@ -8,6 +8,7 @@
 // pisa un clip para pasar de ahí.
 //
 // El sonido o el vídeo enlazado va siempre con su clip; las pistas con candado no se tocan.
+import { clipConTiempos } from './claves-lamina.mjs';
 import { aFotograma, enlazados, fin, fuenteEn, localDeFuente, normalizarVelocidad, nuevoId, partir, repararEnlaces, sobrescribir, textosSiguen } from './modelo.mjs';
 import { nombrePista, papelTexto } from './pistas.mjs';
 import { duenoEn, moverFuente } from './reemplazar.mjs';
@@ -175,7 +176,8 @@ function textoPorMapa(x, g, gFin = g) {
     const base = x.in ?? 0;
     y.claves = Object.fromEntries(Object.entries(x.claves).map(([k, ks]) => [k, Array.isArray(ks) ? ks.map((q) => ({ ...q, t: us(base + g(x.start + q.t - base) - ini) })) : ks]));
   }
-  return y;
+  // (los de un diseño van con el dibujo)
+  return clipConTiempos(y, (t) => (x.in ?? 0) + g(x.start + t - (x.in ?? 0)) - ini);
 }
 /** Un subtítulo del que no queda más que un destello: lo que decía ya no está en el montaje. */
 const seHaIdo = (antes, dur) => dur < Math.min(0.2, antes.dur / 2) - EPS;

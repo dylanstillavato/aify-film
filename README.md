@@ -15,10 +15,19 @@ mientras cortas. La IA es tu Claude: la cuenta que ya tienes en Claude Code, sin
 - **Montar como en Premiere**: arrastrar un corte (cambia la salida de uno y la entrada del otro),
   ⌘ + arrastrar un borde (recorta y cierra el hueco), ⌥⌘ + arrastrar un clip (se desliza entre sus
   vecinos), Q y W, J/K/L, marcadores (M) y monitor de origen con I, O, insertar (,) y sobrescribir (.).
+- **Varias secuencias en un proyecto**: el vlog en 16:9 y sus reels en 9:16 con los mismos brutos, cada una en
+  su pestaña. Marca un tramo con I y O y pulsa «Sacar», o duplica en otro formato: los vídeos llenan el lienzo
+  nuevo y los textos quedan en la zona segura. Una secuencia se puede poner dentro de otra (arrástrala desde
+  Medios, o «Meter en una secuencia»): doble clic la abre y lo que cambies dentro se ve fuera. Se exportan en cola.
 - **Diseño desde cero** (pestaña Gráficos → «Diseño nuevo»): un editor de formas, texto, imágenes y pluma
   encima del fotograma, con marcos, auto layout, capas, guías y animación por elemento. Se guarda en el
   proyecto y sale igual al exportar. Lo que quieras repetir, a «Mis elementos» (copias sueltas, no enlazadas).
+  Con su propia línea de tiempo: keyframes de sitio, escala, giro, opacidad, tamaño, color y trazado en cada
+  elemento, «Grabar keyframes» (G), trayectoria en el lienzo y editor de curvas; P, S, R, T, U, J y K como en After.
 - **Vídeo y audio enlazados**: un bruto con sonido en V1 arrastra su voz a A1; Alt para tocar solo uno.
+- **Mezclador** (el vúmetro de la derecha de la línea de tiempo): volumen, panorámica, silencio y solo de cada
+  pista y máster, con vúmetros y LUFS. Lo que se oye es lo que se exporta (el solo también).
+- **Medidores de color** (pestaña Color): histograma, forma de onda, RGB y vectorscopio de lo que se ve en el visor.
 - **Vista previa fluida con 4K LOG**: proxies 720p automáticos (codificador del Mac),
   dos reproductores por pista para que los jump cuts del mismo bruto no se noten.
 - **Formatos** 9:16 (con la zona segura de Instagram), 16:9 y 4:3, con encuadre por clip (zoom y posición).
@@ -48,6 +57,7 @@ npm test        # pruebas del modelo de la línea de tiempo
 
 - `shared/modelo.mjs`: modelo de la línea de tiempo (lo usan la interfaz y el exportador).
 - `electron/`: proceso principal, medios (proxies, ondas, miniaturas), servidor local con Range, exportación a ffmpeg.
+- `shared/secuencias.mjs`: varias secuencias por proyecto y una dentro de otra (`electron/secuencias.mjs`: su vista previa).
 - `src/`: interfaz en React (visor + motor de reproducción, línea de tiempo, biblioteca, inspector).
 
 El primer @Film era un fork de FilmCraft; quedó archivado en

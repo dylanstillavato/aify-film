@@ -19,6 +19,7 @@ import { VistaMedio } from './VistaMedio';
 import { Icono } from './Iconos';
 import { DefsColor } from './PanelColor';
 import { CamaraVisor } from './Camara';
+import { AvisoSecuencia } from './Secuencias';
 import { esAjuste } from '../../shared/pila.mjs';
 import { FiltroPila, fusionVista, opacidadVista } from '../pilaVisor';
 import './visor.css';
@@ -158,6 +159,7 @@ export function Visor() {
         {/* Fuera del lienzo: con la vista «Baja» el lienzo va ampliado y la ampliaría con él. */}
         <VistaMedio />
         <DosFotogramas />
+        <AvisoSecuencia />
         {!proyecto.clips.length && <div className="lienzo-vacio">Importa brutos y arrástralos a la línea de tiempo</div>}
       </div>
       <div className="visor-controles">

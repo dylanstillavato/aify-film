@@ -110,6 +110,12 @@ export async function analizar(ruta) {
   };
 }
 
+/** ¿Un solo canal? La vista previa lo reparte a los dos como ffmpeg al exportar (los vídeos ya van en estéreo en su proxy). */
+export async function esMono(medio) {
+  const out = await ejecutar(FFPROBE, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=channels', '-of', 'csv=p=0', archivoLocal(medio.ruta)]);
+  return Number.parseInt(out, 10) === 1;
+}
+
 // Codificaciones en marcha (proxies, miniaturas, ondas): al cerrar @Film se paran y se borran sus temporales, para
 // no dejar ffmpeg huérfanos escribiendo .tmp.mp4 que nadie va a renombrar.
 const enMarcha = new Map(); // proceso -> temporal que escribe
@@ -151,9 +157,18 @@ function ffmpegConProgreso(args, duracion, onProgreso) {
 // Los clips unidos no tienen archivo: su «proxy» lo pinta la exportación (main.mjs lo enchufa aquí).
 let pintarUnidos = null;
 export const alPintarCompuesto = (fn) => (pintarUnidos = fn);
+// Y la de otra secuencia puesta dentro, electron/secuencias.mjs.
+let pintarSecuencias = null;
+export const alPintarSecuencia = (fn) => (pintarSecuencias = fn);
 
 export async function proxy(medio, onProgreso) {
   const salida = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
+  if (medio.secuencia) {
+    if (fs.existsSync(salida)) return salida;
+    if (!pintarSecuencias) throw new Error('No se puede preparar la secuencia.');
+    // (sin turno en la cola: si necesita la copia ligera de otra que lleva dentro, se esperarían la una a la otra)
+    return pintarSecuencias(medio, salida, onProgreso);
+  }
   if (medio.compuesto) {
     if (fs.existsSync(salida)) return salida;
     if (!pintarUnidos) throw new Error('No se puede preparar el clip unido.');
@@ -259,7 +274,7 @@ async function hacerTira(medio, ruta, meta) {
     const nT = Math.max(1, Math.min(120, Math.ceil(medio.duracion)));
     // De la copia ligera si ya está: sacar las miniaturas de un 4K largo tenía al Mac ocupado minutos.
     const ligero = path.join(CACHE, 'proxies', `${claveSana(medio.clave)}.mp4`);
-    const fuente = !medio.compuesto && fs.existsSync(ligero) && (await proxyValido(ligero)) ? ligero : archivoLocal(medio.ruta);
+    const fuente = !medio.compuesto && !medio.secuencia && fs.existsSync(ligero) && (await proxyValido(ligero)) ? ligero : archivoLocal(medio.ruta);
     const intervalo = medio.duracion / nT;
     await ejecutar(FFMPEG, [
       '-hide_banner', '-y', '-skip_frame', 'nokey', '-i', fuente,

@@ -1,6 +1,7 @@
 // Reemplazar el medio de un clip y deslizar su contenido (slip) desde la interfaz: la lógica pura
 // está en shared/reemplazar.mjs. Cada gesto es un solo paso de deshacer.
 import { aFotograma, enlazados, fin, finFuente, fuenteEn, nuevoId, timecode } from '../shared/modelo.mjs';
+import { conMedioDe, medioDe } from '../shared/secuencias.mjs';
 import { deslizable, deslizar, reemplazar } from '../shared/reemplazar.mjs';
 import { pedirProxiesDeColor } from './acciones';
 import { almacen, avisar, cambiar, cambiarSinPaso, crearAlmacen, irA, marcarPaso, medios, reloj, textos } from './estado';
@@ -40,10 +41,11 @@ function avisoDe(r: ReturnType<typeof reemplazar>, m: Medio) {
 /** Reemplaza los clips `ids` (o los seleccionados) por un medio del proyecto. Un paso de deshacer. */
 export function reemplazarCon(medioId: string, ids: string[] = reemplazando.get() || almacen.get().seleccion) {
   const p0 = proy();
-  const m = p0.medios[medioId];
+  const m = medioDe(p0, medioId) as Medio | undefined;
   if (!m) return;
   let r: ReturnType<typeof reemplazar> | null = null;
   cambiar((p) => {
+    p = conMedioDe(p, medioId) as Proyecto;
     r = reemplazar(p.clips, new Set(ids), medioId, opDe(p));
     return r.clips === p.clips ? p : { ...p, clips: r.clips as Clip[] };
   });

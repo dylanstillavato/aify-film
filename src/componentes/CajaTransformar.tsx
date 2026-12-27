@@ -89,8 +89,7 @@ function elegido(t: number) {
  * Recuadro del contenido de un texto o gráfico en el visor (fracciones del lienzo, sin su x/y):
  * la unión de sus letras y de sus piezas sin hijos (imágenes, emojis, formas), en todas las capas.
  */
-export function medirTexto(id: string): Caja | null {
-  const lienzo = document.querySelector<HTMLElement>('.visor .lienzo');
+export function medirTexto(id: string, lienzo = document.querySelector<HTMLElement>('.visor .lienzo')): Caja | null {
   if (!lienzo) return null;
   const L = lienzo.getBoundingClientRect();
   if (!L.width || !L.height) return null;

@@ -5,14 +5,18 @@
 //
 // Cada nodo tiene su caja (x, y, ancho, alto) en el sistema de su padre, y gira y se voltea alrededor de su
 // centro. No hay escalas en el árbol: cambiar el tamaño de un grupo cambia el de sus hijos. Así todas las
-// matrices son giros y sitios, y pasar un nodo de un padre a otro no lo deforma nunca.
+// matrices son giros y sitios, y pasar un nodo de un padre a otro no lo deforma nunca. Las escalas de los keyframes
+// (nodo.claves, shared/claves-lamina.mjs) van aparte, en la pose de un instante (shared/pose-lamina.mjs): un nodo
+// «posado» lleva `pose.M`, y todo lo de aquí que mira cajas y ratones vale igual para el diseño y para un instante.
 //
 // Los cambios no tocan el documento de antes: devuelven otro que comparte los nodos que no han cambiado (deshacer
 // no cuesta nada y React solo repinta lo que toca).
 import { cfgEntrada, CURVAS, pasoEntrada, QUIETO, TIPOS_ENTRADA } from './entradas.mjs';
+import { clavesSanas, escalarClaves, girarSitio } from './claves-lamina.mjs';
 import { aD, cajaTrazos, cercaDeTramo, dentroDe, direccion, distancia, ID2, inversa, partirTramo, por, punto, puntosEstrella, puntosPoligono, PUNTAS, recta, redondeado, trazoElipse, trazoRect, trazosPluma, vector } from './trazos.mjs';
 
 export * from './trazos.mjs';
+export * from './claves-lamina.mjs';
 
 const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 export const red = (x, d = 3) => {
@@ -63,6 +67,7 @@ export function crearNodo(tipo, cambios = {}) {
 // ── Matrices y cajas ──────────────────────────────────────────────────
 /** De la caja del nodo (0 … ancho, 0 … alto) al sistema de su padre. */
 export function matrizNodo(n) {
+  if (n.pose) return n.pose.M;
   if (!n.giro && !n.espejoX && !n.espejoY) return [1, 0, 0, 1, n.x, n.y];
   const g = ((n.giro || 0) * Math.PI) / 180;
   const [c, s] = [Math.cos(g), Math.sin(g)];
@@ -81,7 +86,12 @@ export function deMatriz(m, ancho, alto, espejoY = false) {
   const [cx, cy] = punto(m, ancho / 2, alto / 2);
   return { x: red(cx - ancho / 2, 4), y: red(cy - alto / 2, 4), giro: giro || undefined, espejoX: ex || undefined, espejoY: ey || undefined };
 }
-export const esquinasNodo = (m, n) => [punto(m, 0, 0), punto(m, n.ancho, 0), punto(m, n.ancho, n.alto), punto(m, 0, n.alto)];
+export function esquinasNodo(m, n) {
+  // La caja de un grupo con hijos que se mueven es, en ese instante, la de sus hijos.
+  const k = n.pose?.caja;
+  if (k) return [punto(m, k.x, k.y), punto(m, k.x + k.w, k.y), punto(m, k.x + k.w, k.y + k.h), punto(m, k.x, k.y + k.h)];
+  return [punto(m, 0, 0), punto(m, n.ancho, 0), punto(m, n.ancho, n.alto), punto(m, 0, n.alto)];
+}
 export function cajaDePuntos(ps) {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of ps) {
@@ -93,7 +103,7 @@ export function cajaDePuntos(ps) {
   return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 /** Lo que ocupa un nodo en el sistema de su padre (la caja recta que rodea a la girada). */
-export const cajaEnPadre = (n) => (n.giro ? cajaDePuntos(esquinasNodo(matrizNodo(n), n)) : { x: n.x, y: n.y, w: n.ancho, h: n.alto });
+export const cajaEnPadre = (n) => (n.giro || n.pose ? cajaDePuntos(esquinasNodo(matrizNodo(n), n)) : { x: n.x, y: n.y, w: n.ancho, h: n.alto });
 
 // ── Buscar ────────────────────────────────────────────────────────────
 const indices = new WeakMap();
@@ -236,7 +246,7 @@ export function llevar(l, ids, padre, i = Infinity) {
   const nuevos = suyos.map((id) => {
     const { n, padre: antes, M } = I.get(id);
     if (antes === padre) return n;
-    return poner(n, { ...deMatriz(por(Pi, M), n.ancho, n.alto, n.espejoY), ...(antes !== padre ? { llenaX: undefined, llenaY: undefined, suelto: undefined, fijaX: undefined, fijaY: undefined } : {}) });
+    return poner(girarSitio(n, por(Pi, I.get(id).P)), { ...deMatriz(por(Pi, M), n.ancho, n.alto, n.espejoY), ...(antes !== padre ? { llenaX: undefined, llenaY: undefined, suelto: undefined, fijaX: undefined, fijaY: undefined } : {}) });
   });
   return insertar(quitar(l, suyos), nuevos, padre, i);
 }
@@ -278,7 +288,7 @@ export function conTamano(n, w, h, ax = 0, ay = 0, op = {}) {
   return { ...q, x: q.x + px - qx, y: q.y + py - qy };
 }
 /** Cuánto crece cada lado de una caja girada cuando su padre se estira kx, ky. */
-function estirones(giro, kx, ky) {
+export function estirones(giro, kx, ky) {
   const g = ((giro || 0) * Math.PI) / 180;
   return [Math.hypot(kx * Math.cos(g), ky * Math.sin(g)), Math.hypot(kx * Math.sin(g), ky * Math.cos(g))];
 }
@@ -287,7 +297,9 @@ function estirado(n, kx, ky) {
   const [cx, cy] = [(n.x + n.ancho / 2) * kx, (n.y + n.alto / 2) * ky];
   const [a, b] = estirones(n.giro, kx, ky);
   const [w, h] = [n.ancho * a, n.alto * b];
-  return { ...redimensionar(n, w, h), x: cx - w / 2, y: cy - h / 2 };
+  // Lo que se mueve va en px del padre, que también se ha estirado.
+  const q = escalarClaves(redimensionar(n, w, h), (p) => ({ mx: kx, my: ky, ancho: a, alto: b })[p]);
+  return { ...q, x: cx - w / 2, y: cy - h / 2 };
 }
 /**
  * El nodo con otro tamaño (x, y sin tocar) y lo que eso les hace a sus hijos: un grupo los estira; un marco los
@@ -322,13 +334,13 @@ function pegado(c, w0, h0, w, h) {
   return { ...redimensionar(c, ancho, alto), x, y };
 }
 /** Todo a la vez × k: tamaño, letra, bordes, radios y efectos (la herramienta Escalar). */
-export function escalado2(n, k) {
-  const q = { ...n, ancho: n.ancho * k, alto: n.alto * k };
+export function escalado2(n, k, dentro = false) {
+  const q = { ...escalarClaves(n, (p) => (['ancho', 'alto', 'radio', 'grosor'].includes(p) || (dentro && (p === 'mx' || p === 'my')) ? k : 1)), ancho: n.ancho * k, alto: n.alto * k };
   for (const c of ['grosor', 'guion', 'hueco', 'tam']) if (Number.isFinite(q[c])) q[c] *= k;
   if (q.radio) q.radio = Array.isArray(q.radio) ? q.radio.map((x) => x * k) : q.radio * k;
   if (q.efectos) q.efectos = q.efectos.map((e) => ({ ...e, radio: e.radio * k, ...(e.x ? { x: e.x * k } : {}), ...(e.y ? { y: e.y * k } : {}), ...(e.crece ? { crece: e.crece * k } : {}) }));
   if (q.auto) q.auto = { ...q.auto, hueco: q.auto.hueco * k, relleno: q.auto.relleno.map((x) => x * k) };
-  if (q.hijos) q.hijos = q.hijos.map((c) => ({ ...escalado2(c, k), x: c.x * k, y: c.y * k }));
+  if (q.hijos) q.hijos = q.hijos.map((c) => ({ ...escalado2(c, k, true), x: c.x * k, y: c.y * k }));
   return q;
 }
 
@@ -453,7 +465,11 @@ export function ajustarGrupo(g) {
   const k = cajaDePuntos(g.hijos.flatMap((c) => esquinasNodo(matrizNodo(c), c)));
   if (Math.abs(k.x) + Math.abs(k.y) + Math.abs(k.w - g.ancho) + Math.abs(k.h - g.alto) < 1e-3) return g;
   const [cx, cy] = punto(matrizNodo(g), k.x + k.w / 2, k.y + k.h / 2);
-  return { ...g, x: cx - k.w / 2, y: cy - k.h / 2, ancho: k.w, alto: k.h, hijos: k.x || k.y ? g.hijos.map((c) => ({ ...c, x: c.x - k.x, y: c.y - k.y })) : g.hijos };
+  // El punto de anclaje sigue en su sitio aunque la caja cambie: si no, tocar un hijo de un grupo que gira o crece
+  // movería a todos los demás.
+  const [ax, ay] = g.ancla ?? [0.5, 0.5];
+  const ancla = (g.ancla || g.claves) && k.w > 0 && k.h > 0 ? { ancla: [red((ax * g.ancho - k.x) / k.w, 7), red((ay * g.alto - k.y) / k.h, 7)] } : {};
+  return { ...g, ...ancla, x: cx - k.w / 2, y: cy - k.h / 2, ancho: k.w, alto: k.h, hijos: k.x || k.y ? g.hijos.map((c) => ({ ...c, x: c.x - k.x, y: c.y - k.y })) : g.hijos };
 }
 /** Mete los nodos en un grupo o en un marco nuevo, en el sitio del que está más arriba. → [lámina, id] */
 export function agrupar(l, ids, tipo = 'grupo', cambios = {}) {
@@ -633,37 +649,38 @@ export function sitioEnAuto(l, marco, ids, P) {
 }
 
 // ── Alinear y distribuir ──────────────────────────────────────────────
-/** Alinea con la caja de todos o, si es uno solo, con su marco (o el lienzo). `cual`: izq, centro, der, arriba, medio, abajo. */
-export function alinear(l, ids, cual) {
+/** Lo que hay que mover cada uno para alinearlos: [[id, dx, dy]]. Vale también con el diseño de un instante. */
+export function pasosAlinear(l, ids, cual) {
   const rs = raices(l, ids);
-  if (!rs.length) return l;
+  if (!rs.length) return [];
   const I = indice(l);
   const padre = I.get(rs[0]).padre;
   const T = rs.length > 1 ? cajaDe(l, rs) : padre ? cajaMundo(l, padre) : { x: 0, y: 0, w: l.ancho, h: l.alto };
-  const out = rs.map((id) => {
+  return rs.map((id) => {
     const k = cajaMundo(l, id);
     const dx = { izq: T.x - k.x, centro: T.x + T.w / 2 - k.x - k.w / 2, der: T.x + T.w - k.x - k.w }[cual] ?? 0;
     const dy = { arriba: T.y - k.y, medio: T.y + T.h / 2 - k.y - k.h / 2, abajo: T.y + T.h - k.y - k.h }[cual] ?? 0;
     return [id, dx, dy];
   });
-  return out.reduce((m, [id, dx, dy]) => mover(m, [id], dx, dy), l);
 }
-/** El mismo hueco entre todos (o el que se diga) en un eje: 'h' o 'v'. */
-export function distribuir(l, ids, eje, hueco) {
+/** Alinea con la caja de todos o, si es uno solo, con su marco (o el lienzo). `cual`: izq, centro, der, arriba, medio, abajo. */
+export const alinear = (l, ids, cual) => pasosAlinear(l, ids, cual).reduce((m, [id, dx, dy]) => mover(m, [id], dx, dy), l);
+/** Lo mismo para dejar el mismo hueco entre todos (o el que se diga) en un eje: 'h' o 'v'. */
+export function pasosDistribuir(l, ids, eje, hueco) {
   const rs = raices(l, ids);
-  if (rs.length < (hueco === undefined ? 3 : 2)) return l;
+  if (rs.length < (hueco === undefined ? 3 : 2)) return [];
   const [e, t] = eje === 'h' ? ['x', 'w'] : ['y', 'h'];
   const ks = rs.map((id) => ({ id, k: cajaMundo(l, id) })).sort((a, b) => a.k[e] + a.k[t] / 2 - b.k[e] - b.k[t] / 2);
   const u = ks[ks.length - 1].k;
   const g = hueco ?? (u[e] + u[t] - ks[0].k[e] - ks.reduce((s, x) => s + x.k[t], 0)) / (ks.length - 1);
   let pos = ks[0].k[e];
-  for (const { id, k } of ks) {
+  return ks.map(({ id, k }) => {
     const d = pos - k[e];
-    l = mover(l, [id], eje === 'h' ? d : 0, eje === 'h' ? 0 : d);
     pos += k[t] + g;
-  }
-  return l;
+    return [id, eje === 'h' ? d : 0, eje === 'h' ? 0 : d];
+  });
 }
+export const distribuir = (l, ids, eje, hueco) => pasosDistribuir(l, ids, eje, hueco).reduce((m, [id, dx, dy]) => mover(m, [id], dx, dy), l);
 /** El hueco entre los elegidos en ese eje si es el mismo en todos (px), o null. */
 export function huecoEntre(l, ids, eje) {
   const [e, t] = eje === 'h' ? ['x', 'w'] : ['y', 'h'];
@@ -773,7 +790,8 @@ export function aTrazado(n) {
     return { cerrado: t.cerrado, puntos };
   });
   const { radio: _r, arco: _a, lados: _l, puntas: _p, interior: _i, ...resto } = n;
-  return { ...resto, tipo: 'trazado', trazos, nombre: n.nombre ?? nombreNodo(n) };
+  const { radio: _cr, ...claves } = n.claves ?? {}; // (las esquinas pasan a ser puntos: no hay radio que animar)
+  return poner({ ...resto, tipo: 'trazado', trazos, nombre: n.nombre ?? nombreNodo(n) }, { claves: Object.keys(claves).length ? claves : undefined });
 }
 const esRecto = (s) => {
   const [dx, dy] = [s[6] - s[0], s[7] - s[1]];
@@ -988,7 +1006,7 @@ function cruce(a, b) {
 }
 /** Lo que pinta un nodo con todo lo suyo, en su propia caja (para el tamaño de sus filtros). */
 export function cajaPintada(n) {
-  const { x: _x, y: _y, giro: _g, espejoX: _a, espejoY: _b, ...q } = n;
+  const { x: _x, y: _y, giro: _g, espejoX: _a, espejoY: _b, pose: _p, ...q } = n;
   const k = cajaVisible({ nodos: [{ ...q, x: 0, y: 0, opacidad: 1, oculto: false }] });
   const [x, y] = [Math.min(0, k?.x ?? 0), Math.min(0, k?.y ?? 0)];
   return { x, y, w: Math.max(n.ancho, k ? k.x + k.w : 0) - x, h: Math.max(n.alto, k ? k.y + k.h : 0) - y };
@@ -1121,6 +1139,8 @@ export function tramoQuieto(n, hereda, dur) {
   let [a, b, hay] = [0, dur, false];
   const andar = (m, h) => {
     const p = pasosDe(m, h);
+    // Con keyframes nunca está «en su sitio»: hay que mirar cada instante (ratosDe, en shared/pose-lamina.mjs).
+    if (m.claves) [a, hay] = [Infinity, true];
     if (p) {
       hay = true;
       if (p.entra) a = Math.max(a, p.entra.retraso + p.entra.dur);
@@ -1138,6 +1158,7 @@ export const tieneAnima = (l) => l.nodos.some((n) => !!tramoQuieto(n, null, 1e9)
 const MAX_NODOS = 3000;
 const MAX_HONDO = 24;
 const MAX_PUNTOS = 4000;
+const MAX_CLAVES = 40000;
 const HEX = /^#[0-9a-f]{6}$/i;
 const ID = /^[\w-]{1,60}$/;
 const num = (v, a, b, d) => (typeof v === 'number' && Number.isFinite(v) ? lim(v, a, b) : d);
@@ -1180,6 +1201,12 @@ const pasosSanos = (o) => {
   const r = limpio({ entra: pasoSano(o.entra), sale: pasoSano(o.sale) });
   return Object.keys(r).length ? r : undefined;
 };
+/** Punto de anclaje en partes de la caja; el centro es el de fábrica y no se guarda. */
+const anclaSana = (a) => {
+  if (!Array.isArray(a) || a.length !== 2 || !a.every((x) => typeof x === 'number' && Number.isFinite(x))) return undefined;
+  const r = a.map((x) => lim(x, -100, 100));
+  return r[0] === 0.5 && r[1] === 0.5 ? undefined : r;
+};
 const SIN_PUNTO = { x: 0, y: 0, ax: 0, ay: 0, bx: 0, by: 0 };
 const sanas = new WeakSet();
 /** Marca un documento hecho aquí dentro como ya limpio (el del editor, que se cambia nodo a nodo). */
@@ -1192,6 +1219,7 @@ export function normalizarLamina(l) {
   if (l && typeof l === 'object' && sanas.has(l)) return l;
   let quedan = MAX_NODOS;
   let puntos = MAX_PUNTOS;
+  const cupo = { n: MAX_CLAVES };
   const ids = new Set();
   const C = 1e5;
   const nodo = (n, hondo) => {
@@ -1224,6 +1252,8 @@ export function normalizarLamina(l) {
       suelto: n.suelto === true || undefined,
       fijaRazon: n.fijaRazon === true || undefined,
       anima: pasosSanos(n.anima),
+      claves: clavesSanas(n.claves, n.tipo, cupo, color),
+      ancla: anclaSana(n.ancla),
       efectos: Array.isArray(n.efectos)
         ? n.efectos.slice(0, 16).filter((e) => e && ['sombra', 'interior', 'desenfoque'].includes(e.tipo)).map((e) => limpio({ tipo: e.tipo, oculto: e.oculto === true || undefined, radio: num(e.radio, 0, 500, 0), ...(e.tipo === 'desenfoque' ? {} : { color: color(e.color), op: num(e.op, 0, 1, 1), x: num(e.x, -2000, 2000, 0), y: num(e.y, -2000, 2000, 0), crece: num(e.crece, -200, 200, undefined) || undefined }) }))
         : undefined,
