@@ -36,11 +36,12 @@ import { encadenar, radioDe, radioEnLienzo, traslacion } from '../shared/transfo
 import { cortesQuietos, estadosMedio, filtrosMovimiento, margenDesenfoque, reducirAntes } from './movimiento.mjs';
 import { camaraDePista, pilaDeCapas, tandasDe } from '../shared/capas.mjs';
 import { esTitulo, papelTexto } from '../shared/pistas.mjs';
+import { filtroMaster, filtroMatriz, matrizDePista, pistasQueSuenan, vocesQueBajanMusica } from '../shared/mezcla.mjs';
 import { translucido } from '../shared/incluidos.mjs';
 import { A_BT709, archivoIncluido } from './incluidos.mjs';
 import { fondoDeClip, SIN_CLIP } from './fondo.mjs';
 import { conChip, esPuntual, fichasDe, lecturaCorta, pasoFijoDe } from './acelerar.mjs';
-import { conOpacidad, efectosDe, esAjuste, fusionPista, hayFusion, hayPila, opacidadEn, pilaPorFotogramas, tapaLienzo } from '../shared/pila.mjs';
+import { conOpacidad, efectosDe, esAjuste, fusionPista, hayFusion, hayPila, opacidadEn, pilaPorFotogramas, tapaLienzo, SIN_ALFA } from '../shared/pila.mjs';
 import { aRgb, aVideo, DE_GRIS_A_TODO, mezclaFusion, opacidadPorFotogramas, ponerPila, recortarCon } from './pila.mjs';
 import { hayMascaraClip } from '../shared/mascaras.mjs';
 import { mascarasPorFotogramas, ponerMascaras } from './mascaras.mjs';
@@ -507,6 +508,42 @@ const A_VIDEO = aVideo('yuva444p');
 const A_VIDEO_OPACO = aVideo('yuv444p');
 const DE_VIDEO = aRgb(false, 8);
 
+/**
+ * Un recorte (`crop=ancho:alto:x:y`, en números) al píxel. Con el color a la mitad (4:2:0), crop redondea a pares y la
+ * imagen se corre una fracción de píxel; con `exact`, desde una columna impar lee el color desalineado: en lo que da el
+ * chip (nv12, p010) cambia el azul por el rojo, y en los brutos de 10 bits sale cualquier cosa. Por eso, desde un sitio
+ * impar, primero se recorta por el par de antes, se pasa a color entero y ahí se afina.
+ */
+export function recorteExacto(crop) {
+  const [w, h, x, y] = crop.slice('crop='.length).split(':').map(Number);
+  if (![w, h, x, y].every(Number.isInteger)) return [crop];
+  const [dx, dy] = [x % 2, y % 2];
+  if (!dx && !dy) return [`${crop}:exact=1`];
+  const par = (n) => n + (n % 2);
+  return [`crop=${par(w + dx)}:${par(h + dy)}:${x - dx}:${y - dy}:exact=1`, 'format=yuv444p10le', `crop=${w}:${h}:${dx}:${dy}:exact=1`];
+}
+
+const esCubo = (look) => /\.cube$/i.test(look || '');
+/**
+ * El color de un clip: su look y lo corregido a mano. El LUT y la corrección se hacen en RGB, y el RGB tiene que
+ * ser el del vídeo (bt709), como en el visor: con el que hace ffmpeg por su cuenta, un rojo puro salía con verde y
+ * los colores vivos cambiaban solo en el vídeo exportado. Un .ffgraph va tal cual: es suyo decidir en qué trabaja, y
+ * su vista previa la hace ffmpeg con la misma cadena. `imagen`: las fotos ya llegan en RGB. `alfa`: con transparencia.
+ */
+export function filtrosDeColor(c, look, { imagen = false, alfa = false } = {}) {
+  const mano = filtrosColor(c.color);
+  const enRgb = [...(look && esCubo(c.look) ? [look] : []), ...mano];
+  if (imagen || !enRgb.length) return [look, ...mano].filter(Boolean);
+  // (el rango, el que diga el bruto: los hay de rango completo)
+  const entra = `scale=in_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int,format=gbr${alfa ? 'a' : ''}p10le`;
+  return [...(look && !esCubo(c.look) ? [look] : []), entra, ...enRgb, aVideo(alfa ? 'yuva444p10le' : 'yuv444p10le')];
+}
+/** La cadena de un look para la copia ligera de un vídeo (vista previa). */
+export const lookEnVideo = (ruta) => {
+  const look = leerLook(ruta);
+  return look && filtrosDeColor({ look: ruta }, look).join(',');
+};
+
 /** Lee un .ffgraph de resources/looks («[in]…[out]») y devuelve solo la cadena de filtros. */
 export function leerLook(ruta) {
   if (!ruta) return null;
@@ -817,16 +854,18 @@ export function construirGrafo(proyecto, op = {}) {
   // después de su color, a los colores del vídeo (A_BT709).
   // `corte` = lo que saca la copia para el fondo del clip: con él, y con lo que puede llevar transparencia
   // (fotos, incluidos y vídeos con alfa), el orden de siempre.
+  // (sin su ficha, por si acaso, cualquier códec que pueda llevar transparencia)
+  const conAlfaVideo = (m) => prisa?.fichas.get(m.ruta)?.alfa ?? !(m.compuesto || SIN_ALFA.has(m.codec));
   const colorYGeometria = (c, look, negro, geo, corte = null) => {
-    const color = [look, ...filtrosColor(c.color)].filter(Boolean);
     const m = medio(c);
-    const conAlfa = m.tipo === 'imagen' || prisa?.fichas.get(m.ruta)?.alfa;
+    const alfa = conAlfaVideo(m);
+    const conAlfa = m.tipo === 'imagen' || alfa;
+    const color = filtrosDeColor(c, look, { imagen: m.tipo === 'imagen', alfa });
     const j = prisa && !corte && !conAlfa && color.length && esPuntual(look) ? dondeReduce(geo, medio(c).ancho * medio(c).alto) : -1;
     if (j < 0) return [...color, ...aColoresDeVideo(m), ...negro, ...filtrosGiro(c), ...(corte ? [corte] : []), ...geo];
     // Un .cube da igual a cuántos bits; un .ffgraph puede llevar números a la escala del bruto.
-    const formato = !c.look || /\.cube$/i.test(c.look) ? 'gbrp10le' : prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
-    // (exact: en 4:2:0, crop redondea a pares y la imagen se corría una fracción de píxel)
-    const antes = geo.slice(0, j + 1).map((x) => (x.startsWith('crop=') ? `${x}:exact=1` : x));
+    const formato = !c.look || esCubo(c.look) || prisa.fichas.get(medio(c).ruta)?.bits > 8 ? 'yuv444p10le' : 'yuv444p';
+    const antes = geo.slice(0, j + 1).flatMap((x) => (x.startsWith('crop=') ? recorteExacto(x) : [x]));
     return [...filtrosGiro(c), ...antes, `format=${formato}`, ...color, ...negro, ...geo.slice(j + 1)];
   };
 
@@ -1267,7 +1306,7 @@ export function construirGrafo(proyecto, op = {}) {
         }
         filtros.push(
           `[${i}]` +
-            [pre, remapeo, congela, look, ...filtrosColor(c.color), ...aColoresDeVideo(m), ...negro, ...filtrosGiro(c),
+            [pre, remapeo, congela, ...filtrosDeColor(c, look, { imagen: m.tipo === 'imagen', alfa: conAlfaVideo(m) }), ...aColoresDeVideo(m), ...negro, ...filtrosGiro(c),
               `scale=w='max(2,trunc(${n(g.ancho * cubrir0)}*(${esc})/2)*2)':h='max(2,trunc(${n(g.alto * cubrir0)}*(${esc})/2)*2)':eval=frame:flags=bicubic`,
               `format=${base ? 'yuv420p' : 'yuva420p'}`].filter(Boolean).join(',') + `[${sc}]`,
         );
@@ -1698,9 +1737,35 @@ export function construirGrafo(proyecto, op = {}) {
 
   // ── Audio ─────────────────────────────────────────────
   // En la copia limpia solo suenan las pistas de voz (sonido de cámara), sin música ni efectos.
-  const pistasAudio = op.soloVideo ? [] : proyecto.pistas.filter((p) => p.tipo === 'audio' && !p.muda && (!op.limpia || p.papel === 'voz'));
+  // (ahí el solo no cuenta: es para trabajar y dejaría la copia muda si no es de la voz)
+  const pistasAudio = op.soloVideo ? [] : op.limpia ? proyecto.pistas.filter((p) => p.tipo === 'audio' && !p.muda && p.papel === 'voz') : pistasQueSuenan(proyecto);
   const porPapel = { voz: [], musica: [], sfx: [] };
+  // amix (ffmpeg 6) pierde la mezcla entera si todas sus entradas empiezan tarde (adelay de
+  // minutos: un tramo del final de un montaje largo salía en silencio). Una base de silencio
+  // desde el segundo 0 lo evita y no cambia el volumen (normalize=0).
+  const conBase = (lista) => {
+    const sil = `sil${k++}`;
+    filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[${sil}]`);
+    return [sil, ...lista];
+  };
+  const mezclar = (lista, nombre) => {
+    if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
+    else {
+      const todas = conBase(lista);
+      filtros.push(`${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest[${nombre}]`);
+    }
+    return nombre;
+  };
+  const suena = (c) => !!medio(c)?.audio;
+  const filtroPista = new Map(pistasAudio.map((p) => [p.id, filtroMatriz(matrizDePista(p))]));
+  // La música baja con la voz de antes de su fader: subirla o bajarla no cambia cuánto baja. Si ninguna voz
+  // está tocada en el mezclador, la llave es la mezcla de voz tal cual (más abajo).
+  const bajan = new Set(vocesQueBajanMusica(proyecto).map((p) => p.id));
+  const hayMusica = pistasAudio.some((p) => p.papel === 'musica' && proyecto.clips.some((c) => c.pista === p.id && suena(c)));
+  const llaveAparte = hayMusica && pistasAudio.some((p) => p.papel === 'voz' && filtroPista.get(p.id));
+  const llaves = [];
   for (const pista of pistasAudio) {
+    const suyos = [];
     for (const c of proyecto.clips.filter((c) => c.pista === pista.id)) {
       const m = medio(c);
       if (!m || !m.audio) continue;
@@ -1717,8 +1782,31 @@ export function construirGrafo(proyecto, op = {}) {
           filtrosAudioFx(c) +
           `${c.claves?.volumen?.length ? `volume='${expresionClave(c, 'volumen', 1)}':eval=frame` : `volume=${n(c.volumen ?? 1)}`}${fundidos(c)},adelay=${ms}:all=1[${et}]`,
       );
-      (porPapel[pista.papel] || porPapel.sfx).push(et);
+      suyos.push(et);
     }
+    if (!suyos.length) continue;
+    const destino = porPapel[pista.papel] || porPapel.sfx;
+    // Volumen y panorámica de la pista (shared/mezcla.mjs), sobre todos sus clips ya mezclados. Sin nada
+    // puesto en el mezclador, el grafo es el de siempre.
+    const filtro = filtroPista.get(pista.id);
+    const esLlave = llaveAparte && bajan.has(pista.id);
+    if (!filtro && !esLlave) {
+      destino.push(...suyos);
+      continue;
+    }
+    let mp = mezclar(suyos, `mpista${k++}`);
+    if (esLlave) {
+      const [a, b] = [`mp${k++}`, `mp${k++}`];
+      filtros.push(`[${mp}]asplit=2[${a}][${b}]`);
+      mp = a;
+      llaves.push(b);
+    }
+    if (filtro) {
+      const et = `pista${k++}`;
+      filtros.push(`[${mp}]${filtro}[${et}]`);
+      mp = et;
+    }
+    destino.push(mp);
   }
   // Audio que sigue la curva de velocidad sin cambiar el tono: rubberband (hecho para cambiar el
   // tempo sobre la marcha; atempo con cambios cada 10 ms repetía trozos) con el tempo cambiado
@@ -1776,22 +1864,6 @@ export function construirGrafo(proyecto, op = {}) {
     const fs = Math.min(c.fundidoSale || 0, c.dur);
     return (fe > 0.005 ? `,afade=t=in:st=0:d=${n(fe)}` : '') + (fs > 0.005 ? `,afade=t=out:st=${n(Math.max(0, c.dur - fs))}:d=${n(fs)}` : '');
   }
-  // amix (ffmpeg 6) pierde la mezcla entera si todas sus entradas empiezan tarde (adelay de
-  // minutos: un tramo del final de un montaje largo salía en silencio). Una base de silencio
-  // desde el segundo 0 lo evita y no cambia el volumen (normalize=0).
-  const conBase = (lista) => {
-    const sil = `sil${k++}`;
-    filtros.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${n(total)}[${sil}]`);
-    return [sil, ...lista];
-  };
-  const mezclar = (lista, nombre) => {
-    if (lista.length === 1) filtros.push(`[${lista[0]}]anull[${nombre}]`);
-    else {
-      const todas = conBase(lista);
-      filtros.push(`${todas.map((x) => `[${x}]`).join('')}amix=inputs=${todas.length}:normalize=0:duration=longest[${nombre}]`);
-    }
-    return nombre;
-  };
   const finales = [];
   let voz = porPapel.voz.length ? mezclar(porPapel.voz, `mvoz${k++}`) : null;
   if (porPapel.musica.length) {
@@ -1800,12 +1872,22 @@ export function construirGrafo(proyecto, op = {}) {
       // La música baja sola mientras hay voz y vuelve en los silencios. Como mucho 6 dB (mix=0.5
       // deja la mitad sin comprimir): con 10-15 dB, en un vídeo hablado de principio a fin la
       // música desaparecía en la exportación aunque en la vista previa se oyera bien.
-      const llave = `llave${k++}`;
-      const v2 = `v${k++}`;
-      filtros.push(`[${voz}]asplit=2[${v2}][${llave}]`);
+      let llave = `llave${k++}`;
+      const unClip = (llaves.length || porPapel.voz.length) === 1; // las demás mezclas ya duran todo el vídeo
+      if (llaves.length) mezclar(llaves, llave);
+      else {
+        const v2 = `v${k++}`;
+        filtros.push(`[${voz}]asplit=2[${v2}][${llave}]`);
+        voz = v2;
+      }
+      if (unClip) {
+        // El compresor acaba con la primera de sus dos entradas: con un solo clip de voz más corto que la
+        // música, la música se callaba al acabar la voz.
+        filtros.push(`[${llave}]apad=whole_dur=${n(total)}[${llave}s]`);
+        llave += 's';
+      }
       const dk = `duck${k++}`;
       filtros.push(`[${musica}][${llave}]sidechaincompress=threshold=0.03:ratio=4:attack=40:release=400:makeup=1:mix=0.5[${dk}]`);
-      voz = v2;
       musica = dk;
     }
     finales.push(musica);
@@ -1822,7 +1904,9 @@ export function construirGrafo(proyecto, op = {}) {
     const sonoridad = proyecto.sonoridad === false ? '' : ',loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
     // Limitador de picos (el af_lineal de los scripts: ganancia fija y alimiter).
     const limitador = proyecto.limitador ? `,alimiter=limit=${n(proyecto.limitador)}:attack=2:release=60:level=0` : '';
-    filtros.push(`${final}${finales.length === 1 ? '' : ''}apad,atrim=duration=${n(total)}${sonoridad}${limitador}[aout]`);
+    // El máster va antes de llevar la mezcla a −14 LUFS: con eso puesto cambia lo que entra, no lo fuerte que sale.
+    const master = filtroMaster(proyecto);
+    filtros.push(`${final}apad,atrim=duration=${n(total)}${master && `,${master}`}${sonoridad}${limitador}[aout]`);
   }
 
   return { entradas, grafo: filtros.join(';\n'), total, W, H };

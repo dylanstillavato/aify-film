@@ -192,3 +192,51 @@ test('color a mano: el mismo resultado que feColorMatrix en ffmpeg, a 8 y a 10 b
     quiere.flat().forEach((v, i) => assert.ok(Math.abs(v - r.stdout[i]) <= 2, `${fmt} ${i}: ${v} y ${r.stdout[i]}`));
   }
 });
+
+import fsC from 'node:fs';
+import osC from 'node:os';
+import pathC from 'node:path';
+import { filtrosDeColor, recorteExacto } from '../electron/exportar.mjs';
+test('look .cube y color a mano: el vídeo exportado da los colores que hace el visor, también los vivos', () => {
+  const dir = fsC.mkdtempSync(pathC.join(osC.tmpdir(), 'cubo-'));
+  try {
+    // Un LUT que cambia los canales de sitio: rojo → verde → azul → rojo. Exacto con interpolación, y nada neutro.
+    const cube = pathC.join(dir, 'gira.cube');
+    const filas = [0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${b} ${r} ${g}`)));
+    fsC.writeFileSync(cube, `LUT_3D_SIZE 2\n${filas.join('\n')}\n`);
+    const color = { contraste: 1.1, saturacion: 0.8 };
+    const { m, o } = matrizColor(color);
+    const colores = [[0, 191, 0], [191, 0, 0], [30, 120, 255], [225, 29, 42], [128, 128, 128]];
+    const casos = [[{ look: cube }, ([r, g, b]) => [b, r, g]], [{ color }, (c) => m.map((f, i) => f[0] * c[0] + f[1] * c[1] + f[2] * c[2] + 255 * o[i])]];
+    for (const [clip, quiere] of casos)
+      for (const [r, g, b] of colores) {
+        // El color, en YUV bt709 como en un bruto.
+        const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const yuv = [16 + (219 * y) / 255, 128 + (224 * (b - y)) / 1.8556 / 255, 128 + (224 * (r - y)) / 1.5748 / 255].map(Math.round);
+        const cadena = filtrosDeColor(clip, clip.look ? `lut3d=file=${cube}` : null);
+        const s = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=black:s=16x16:r=25:d=0.04,format=yuv420p,geq=lum=${yuv[0]}:cb=${yuv[1]}:cr=${yuv[2]}`, '-vf', [...cadena, 'format=yuv420p'].join(','), '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-']);
+        assert.equal(s.status, 0, String(s.stderr));
+        const [Y, U, V] = [(s.stdout[136] - 16) / 219, (s.stdout[256 + 36] - 128) / 224, (s.stdout[320 + 36] - 128) / 224];
+        const sale = [Y + 1.5748 * V, Y - 0.18732 * U - 0.46812 * V, Y + 1.8556 * U].map((x) => 255 * x);
+        quiere([r, g, b]).forEach((q, i) => assert.ok(Math.abs(Math.min(255, Math.max(0, q)) - Math.min(255, Math.max(0, sale[i]))) <= 4, `${clip.look ? 'LUT' : 'a mano'} ${[r, g, b]}: ${quiere([r, g, b]).map(Math.round)} y ${sale.map(Math.round)}`));
+      }
+  } finally {
+    fsC.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('recorte al píxel: mismo sitio y mismos colores en lo que da el chip y en 10 bits, empiece donde empiece', () => {
+  // Cada columna y cada fila con su luz, y un color con mucho rojo y poco azul.
+  const fuente = "color=c=black:s=64x48:r=25:d=0.04,format=yuv420p,geq=lum='60+2*X+Y/2':cb=90:cr=200";
+  for (const f of ['yuv420p', 'nv12', 'yuv420p10le', 'p010le'])
+    for (const [x, y] of [[0, 0], [7, 4], [6, 5], [13, 9]]) {
+      const [w, h] = [21, 17];
+      const r = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', fuente, '-vf', [`format=${f}`, ...recorteExacto(`crop=${w}:${h}:${x}:${y}`), 'format=yuv444p10le', 'format=yuv444p'].join(','), '-frames:v', '1', '-f', 'rawvideo', '-']);
+      assert.equal(r.status, 0, String(r.stderr));
+      assert.equal(r.stdout.length, w * h * 3, `${f} ${x},${y}`);
+      const [i, q] = [8 * w + 10, w * h];
+      const quiere = [60 + 2 * (x + 10) + (y + 8) / 2, 90, 200];
+      quiere.forEach((v, k) => assert.ok(Math.abs(v - r.stdout[k * q + i]) <= 1, `${f} desde ${x},${y}: ${quiere} y ${[0, 1, 2].map((n) => r.stdout[n * q + i])}`));
+    }
+  assert.deepEqual(recorteExacto('crop=1916:1076:2:2'), ['crop=1916:1076:2:2:exact=1']);
+});

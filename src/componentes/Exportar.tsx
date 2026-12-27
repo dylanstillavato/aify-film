@@ -1,8 +1,10 @@
 import { Programar } from './Programar';
 import { useEffect, useState } from 'react';
 import { duracionProyecto, FORMATOS } from '../../shared/modelo.mjs';
+import { nombrePista } from '../../shared/pistas.mjs';
+import { conMezclaPista, pistasEnSolo } from '../../shared/mezcla.mjs';
 import { rangoDe, segundosRestantes, textoRestante } from '../../shared/exportacion.mjs';
-import { ajustar, almacen, reloj, useEstado } from '../estado';
+import { ajustar, almacen, cambiar, reloj, useEstado } from '../estado';
 import { proyectoDe } from '../../shared/secuencias.mjs';
 import { secuenciasDe } from '../secuencias';
 import type { Destino, OpcionesExportar, Proyecto } from '../tipos';
@@ -206,6 +208,7 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
         </label>
           </>
         )}
+        <AvisoSolo sonido={que === 'video' || que === 'audio'} />
         {pct !== null && (
           <div className="progreso">
             <div style={{ width: `${pct * 100}%` }} />
@@ -246,6 +249,24 @@ export function Exportar({ cerrar }: { cerrar: () => void }) {
         </div>
       </div>
     {programar && <Programar archivo={programar} cerrar={() => setProgramar(null)} />}
+    </div>
+  );
+}
+
+/** El solo del mezclador también vale para lo que se exporta (como en Premiere): si hay uno puesto, se dice. */
+function AvisoSolo({ sonido }: { sonido: boolean }) {
+  const proyecto = useEstado((e) => e.proyecto);
+  const solas = pistasEnSolo(proyecto);
+  if (!sonido || !solas.length) return null;
+  const nombres = solas.map((t) => `«${nombrePista(proyecto, t)}»`).join(', ');
+  return (
+    <div className="aviso aviso-solo" role="alert">
+      <span>
+        {solas.length === 1 ? `La pista ${nombres} está` : `Las pistas ${nombres} están`} en solo: el vídeo saldrá sin el sonido de las demás.
+      </span>
+      <button className="boton-sec" onClick={() => cambiar((p) => solas.reduce((q, t) => conMezclaPista(q, t.id, { solo: false }) as typeof p, p))}>
+        Quitar el solo
+      </button>
     </div>
   );
 }

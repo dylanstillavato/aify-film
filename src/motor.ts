@@ -17,6 +17,8 @@ import { cfgVentana, estadoVentana, k1080 } from '../shared/ventana.mjs';
 import { desenfoqueTodo, zonaEn, zonasDe } from '../shared/desenfoque.mjs';
 import { anguloVineta, cromaticoPx, hayTrato, matrizTrato, paradasVineta } from '../shared/documental.mjs';
 import { audioDe, despertarAudio } from './audioPrevia';
+import { pistasQueSuenan, vocesQueBajanMusica } from '../shared/mezcla.mjs';
+import { aplicarMezcla } from './mezclaPrevia';
 import { LienzoLut, cubo, cuboRoto, esCubo } from './lutVivo';
 import { fuentePieza, mezclaEn, negroEn, piezaEn, piezasPista } from '../shared/transiciones.mjs';
 import { LienzoBorroso } from './borrosoVisor';
@@ -554,8 +556,8 @@ class MotorPista {
         const sReal = fuenteEn(real!, local);
         const vol = real!.claves?.volumen?.length ? valorEn(real!, 'volumen', sReal) : (real!.volumen ?? 1);
         const g = muda ? 0 : vol * ganancia * fe * fs;
-        const grafo = audioDe(el);
-        if (grafo) grafo.aplicar(real, sReal, g);
+        const grafo = audioDe(el, this.pistaId);
+        if (grafo) grafo.aplicar(real, sReal, g, !!med[real!.medio]?.mono && rActivo.src !== med[real!.medio]?.urlVoz);
         else el.volume = Math.max(0, Math.min(1, g));
         if (reproduciendo) despertarAudio();
       }
@@ -696,9 +698,9 @@ export class Motor {
     const maestra = (audios.find((x) => x.papel === 'voz' && activaEn(x.id)) || audios.find((x) => activaEn(x.id)))?.id ?? null;
     this.tiempoMaestro = null;
     // Música por debajo de la voz (como el ducking de la exportación).
-    const vozActiva =
-      p.ducking !== false &&
-      p.pistas.some((x) => x.papel === 'voz' && !x.muda && !!clipsDe.get(x.id)?.some((c) => t >= c.start && t < fin(c)));
+    const { suenan, bajan } = this.queSuena(p);
+    const vozActiva = bajan.some((id) => !!clipsDe.get(id)?.some((c) => t >= c.start && t < fin(c)));
+    aplicarMezcla(p);
     for (const pista of p.pistas) {
       if (pista.tipo === 'texto') continue;
       let mp = this.pistas.get(pista.id);
@@ -708,13 +710,21 @@ export class Motor {
       }
       const ganancia = pista.papel === 'musica' && vozActiva ? 0.32 : 1;
       // El vídeo que tarda en cargar no frena al sonido: solo cuenta para arrancar si no hay maestra.
-      const ok = mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !!pista.muda, ganancia, pista.id === maestra);
+      const ok = mp.actualizar(p, med, t, reproduciendo, !!pista.oculta, !suenan.has(pista.id), ganancia, pista.id === maestra);
       if (!ok && (!maestra || pista.id === maestra)) listo = false;
       if (!ok) completo = false;
       if (pista.id === maestra) this.tiempoMaestro = mp.tiempoMaestro;
     }
     this.completo = completo;
     return listo;
+  }
+
+  private sonando: { pistas: Proyecto['pistas'] | null; ducking?: boolean; suenan: Set<string>; bajan: string[] } = { pistas: null, suenan: new Set(), bajan: [] };
+  /** Pistas que suenan (silencio y solo) y voces que bajan la música (shared/mezcla.mjs), sin rehacerlo en cada fotograma. */
+  private queSuena(p: Proyecto) {
+    if (this.sonando.pistas !== p.pistas || this.sonando.ducking !== p.ducking)
+      this.sonando = { pistas: p.pistas, ducking: p.ducking, suenan: new Set(pistasQueSuenan(p).map((x) => x.id)), bajan: vocesQueBajanMusica(p).map((x) => x.id) };
+    return this.sonando;
   }
 
   destruir() {

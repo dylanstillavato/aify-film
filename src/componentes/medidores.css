@@ -1,0 +1,77 @@
+/* Arriba de la pestaña Color, quietos mientras se recorren los controles. */
+.medidores {
+  position: sticky;
+  top: -10px; /* el margen de .panel-scroll */
+  z-index: 5;
+  margin: -10px -12px 0;
+  padding: 6px 12px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--linea);
+}
+.medidores.plegados {
+  padding-bottom: 6px;
+}
+.medidores-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.medidores-titulo .plegar {
+  margin-right: auto;
+  padding: 2px 4px;
+  background: none;
+  border-color: transparent;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  color: var(--tenue);
+}
+.medidores-titulo .mini {
+  padding: 1px 7px;
+}
+.medidores .segmentado {
+  margin: 6px 0;
+}
+.medidores .segmentado button {
+  padding: 4px 2px;
+  justify-content: center;
+}
+.medidores-pantallas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.medidores-pantallas canvas {
+  display: block;
+  width: 100%;
+  height: clamp(110px, 17vh, 170px);
+  border-radius: 5px;
+  background: #0b0c0e;
+}
+/* Los dos juntos ocupan poco más que uno: los controles siguen a la vista. */
+.medidores-pantallas.n2 canvas {
+  height: clamp(76px, 10vh, 112px);
+}
+.medidores-pantallas.n2 canvas[data-medidor='vector'] {
+  height: clamp(96px, 13vh, 144px);
+}
+.recorte {
+  font-size: 11px;
+  line-height: 14px;
+  height: 14px;
+  contain: strict; /* cambia a cada medida: que no recoloque el panel */
+  color: var(--tenue);
+}
+.recorte.avisa {
+  color: #e0a83c;
+}
+.medidores-falla {
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+  text-align: center;
+  background: #0b0c0eee;
+  color: var(--tenue);
+}

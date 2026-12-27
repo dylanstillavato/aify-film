@@ -7,6 +7,7 @@ import { TIPOS_GRAFICO } from './Graficos';
 import { abrirLamina } from '../lamina';
 import { FACTOR_MAX, FACTOR_MIN, velocidadEn, velocidadVariable } from '../../shared/modelo.mjs';
 import { MenuClip } from './MenuClip';
+import { Mezclador } from './Mezclador';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { aFotograma, duracionProyecto, enlazados, fin, localDeFuente, RAMPAS, valorEn, sobrescribir, timecode, esConstante, factorConstante, finFuente, fuenteEn } from '../../shared/modelo.mjs';
 import { deseleccionar, pegarIzquierda, conTextos, ponerFundido } from '../acciones';
@@ -23,6 +24,7 @@ import { separarSeleccion } from '../acciones';
 import { empezarDeslizar, reemplazarCon, reemplazarConRuta, type InfoDeslizar } from '../reemplazo';
 import { medioCompatible } from '../../shared/reemplazar.mjs';
 import { medioDe } from '../../shared/secuencias.mjs';
+import { conMezclaPista, pistasEnSolo } from '../../shared/mezcla.mjs';
 import { enPista, nombrePista } from '../../shared/pistas.mjs';
 import { VentanaReemplazar } from './Reemplazar';
 import { durArrastrada, pulsarConCmd, soltarTramo } from '../montaje';
@@ -123,6 +125,7 @@ export function Linea() {
   // Recuadro de selección (arrastrar en una zona vacía de la línea de tiempo)
   const [caja, setCaja] = useState<{ x0: number; y0: number; x1: number; y1: number; sumar: boolean; base: string[] } | null>(null);
 
+  const haySolo = pistasEnSolo(proyecto).length > 0;
   const total = duracionProyecto(proyecto);
   const anchoCont = Math.max((total + 30) * zoom, 2000);
   const sel = useMemo(() => new Set(seleccion), [seleccion]);
@@ -608,6 +611,8 @@ export function Linea() {
           </button>
         </div>
       </div>
+      {/* A la derecha, el mezclador (o solo el vúmetro del máster, si está cerrado). */}
+      <div className="linea-y-mezclador">
       <div className={`linea-scroll herr-${herramienta}${compactas ? ' compactas' : ''}`} ref={scroll}>
         <div className="linea-contenido" ref={contenido} style={{ width: CAB + anchoCont }}>
           <div className="fila fila-regla" style={{ height: REGLA }}>
@@ -647,7 +652,7 @@ export function Linea() {
                       pista={pista}
                       desde={trozoDeClip(c, vista, zoom)[0]}
                       hasta={trozoDeClip(c, vista, zoom)[1]}
-                      apagado={pista.tipo === 'audio' ? !!pista.muda : !!pista.oculta}
+                      apagado={pista.tipo === 'audio' ? !!pista.muda || (haySolo && !pista.solo) : !!pista.oculta}
                       alPulsar={alPulsar}
                       alMenu={alMenu}
                     />
@@ -703,6 +708,8 @@ export function Linea() {
           )}
         </div>
       </div>
+      <Mezclador />
+      </div>
       {menu && <MenuClip {...menu} cerrar={cerrarMenu} />}
       <VentanaReemplazar />
       {infoDesliz && (
@@ -756,6 +763,11 @@ function CabeceraPista({ pista, nombre, arrastrar }: { pista: Pista; nombre: str
         ) : (
           <button className={pista.muda ? 'apagado' : ''} title={pista.muda ? 'Activar sonido' : 'Silenciar pista'} onClick={() => cambiarPista({ muda: !pista.muda })}>
             <Icono n={pista.muda ? 'silencio' : 'altavoz'} t={14} />
+          </button>
+        )}
+        {pista.tipo === 'audio' && (
+          <button className={`cab-solo${pista.solo ? ' en' : ''}`} title={pista.solo ? 'Quitar el solo' : 'Solo: suenan nada más las pistas que lo tengan puesto (también en el vídeo que exportes)'} onClick={() => cambiar((p) => conMezclaPista(p, pista.id, { solo: !pista.solo }) as Proyecto)}>
+            S
           </button>
         )}
         <button className={pista.bloqueada ? 'encendido' : ''} title={pista.bloqueada ? 'Desbloquear' : 'Bloquear'} onClick={() => cambiarPista({ bloqueada: !pista.bloqueada })}>

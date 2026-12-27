@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FFMPEG, FFPROBE } from './binarios.mjs';
 import { despremultiplicar } from '../shared/imagen.mjs';
 import { binarioClaude, conAify, conImagenes, proponer } from './claude.mjs';
-import { exportar, exportarAudio, exportarTrozo, leerLook, pintarCompuesto } from './exportar.mjs';
+import { exportar, exportarAudio, exportarTrozo, leerLook, lookEnVideo, pintarCompuesto } from './exportar.mjs';
 import { nombreLibre, rangoDe, srt } from '../shared/exportacion.mjs';
 import { crearTrozos, proyectoVentana } from './trozos.mjs';
 import { conArchivo, esElUltimo } from './incluidos.mjs';
@@ -23,7 +23,7 @@ import { banderasCapas, conVentana, escenaDeTanda, fotosDeTanda, pideSilueta, pi
 import { esTitulo } from '../shared/pistas.mjs';
 import { mediosDeGrafico } from '../shared/lamina.mjs';
 import { seguirPunto } from './seguimiento.mjs';
-import { CACHE, alPintarCompuesto, alPintarSecuencia, pararCodificaciones, analizar, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
+import { CACHE, alPintarCompuesto, alPintarSecuencia, pararCodificaciones, analizar, esMono, carasEnTramo, trayectoriaCara, onda, priorizar, proxy, proxyConLook, tira, siluetaPersona, fotograma, fotogramaConLook, tiraBroll } from './medios.mjs';
 import { rellenarTramo, textoEnCache, transcribir, whisperDisponible } from './transcribir.mjs';
 import { arrancarServidor, servible } from './servidor.mjs';
 import { registrarAlmacenamiento } from './almacenamiento.mjs';
@@ -256,6 +256,7 @@ async function prepararMedio(id, medio) {
       await Promise.all([corto ? t : miniaturas(), o]);
     } else if (medio.tipo === 'audio') {
       avisar({ urlProxy: servidor.url(medio.ruta), proxyPct: 1 });
+      esMono(medio).then((mono) => avisar({ mono })).catch(() => {});
       avisar({ picos: await onda(medio) });
     } else {
       avisar({ urlProxy: servidor.url(medio.ruta), proxyPct: 1 });
@@ -784,9 +785,9 @@ ipcMain.handle('looks:elegir', async () => {
 });
 ipcMain.handle('medios:proxyLook', async (_e, id, medio, look) => {
   try {
-    const ruta = await proxyConLook(medio, leerLook(look), (pct) => enviar('medio:progreso', { id, lookPct: { [look]: pct } }));
+    const ruta = await proxyConLook(medio, lookEnVideo(look), (pct) => enviar('medio:progreso', { id, lookPct: { [look]: pct } }));
     siFalta(ruta, async () => {
-      const r = await proxyConLook(medio, leerLook(look), () => {});
+      const r = await proxyConLook(medio, lookEnVideo(look), () => {});
       enviar('medio:progreso', { id, lookUrl: { [look]: servidor.url(r) } });
     });
     enviar('medio:progreso', { id, lookUrl: { [look]: servidor.url(ruta) } });

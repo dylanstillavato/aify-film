@@ -1,4 +1,4 @@
-.panel-color { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.panel-color { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; }
 .panel-color h4 { margin: 8px 0 0; }
 
 /* Looks con vista previa: el fotograma del clip con cada color. */

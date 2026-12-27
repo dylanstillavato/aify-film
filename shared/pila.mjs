@@ -259,7 +259,7 @@ export function fusionPista(p, id, t, soloVideos = false) {
 }
 
 // ── Lo que llena el lienzo ────────────────────────────────────────────
-const SIN_ALFA = new Set(['h264', 'hevc', 'av1', 'mjpeg', 'mpeg4', 'mpeg2video', 'dvvideo']);
+export const SIN_ALFA = new Set(['h264', 'hevc', 'av1', 'mjpeg', 'mpeg4', 'mpeg2video', 'dvvideo']);
 const tapados = new WeakMap(); // clip → { clave, r }
 /**
  * ¿La imagen del clip tapa siempre el lienzo entero, sin transparencia? (un vídeo o una foto JPG a pantalla completa).

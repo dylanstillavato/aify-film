@@ -7,7 +7,7 @@ import { claveEn, encuadreEn, fuenteEn, localDeFuente, medioFotograma, ponerCurv
 import { textosSiguen, cambiarVelocidades, copiarVelocidad, normalizarVelocidad, ponerClaveVelocidad, quitarClaveVelocidad, velocidadEnFuente } from '../shared/modelo.mjs';
 import { limitarZoom } from '../shared/ventana-linea.mjs';
 import { aFotograma, duracionProyecto, enlazados, fin, MULETILLAS, normalizarProyecto, nuevoId, palabrasDelMontaje, partir, proyectoVacio, puntosDeEdicion, quitarRangos, sobrescribir, unirRangos, hayPersona, hayVoz, separarBroll, repararEnlaces, nuevaPista, ocupada, planAutomatico, planValido, rangosDe, tiemposDePalabras } from '../shared/modelo.mjs';
-import { ajustar, almacen, anclarSecuencia, avisar, cambiar, cambiarSinPaso, crearAlmacen, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
+import { ajustar, almacen, anclarSecuencia, avisar, cambiar, cambiarEnGesto, cambiarSinPaso, crearAlmacen, ia, irA, reproducir, medios, progresoTexto, reiniciarHistorial, reloj, textos } from './estado';
 import type { PropAnimable, ColorManual, Velocidad, Fundido, Trato } from './tipos';
 import { moverTiemposGrafico } from '../shared/parametros-documental.mjs';
 import { detrasEfectivo, ponerDetras } from '../shared/detras.mjs';
@@ -1265,9 +1265,9 @@ export function borrarPista(id: string) {
 const tipoPista = (p: Proyecto, c: Clip) => p.pistas.find((t) => t.id === c.pista)?.tipo;
 
 /** Aplica el mismo cambio a todos los clips seleccionados de ese tipo de pista (vídeo o audio). */
-export function editarSeleccion(cambios: Partial<Clip> | ((c: Clip) => Partial<Clip>), tipo: 'video' | 'audio' | 'texto' = 'video') {
+export function editarSeleccion(cambios: Partial<Clip> | ((c: Clip) => Partial<Clip>), tipo: 'video' | 'audio' | 'texto' = 'video', poner: typeof cambiar = cambiar) {
   const sel = new Set(est().seleccion);
-  cambiar((p) => ({
+  poner((p) => ({
     ...p,
     clips: p.clips.map((c) => (sel.has(c.id) && tipoPista(p, c) === tipo && pistaLibre(p, c) ? { ...c, ...(typeof cambios === 'function' ? cambios(c) : cambios) } : c)),
   }));
@@ -2139,9 +2139,9 @@ export function quitarClavesVelocidad() {
 }
 
 // ── Color manual ──────────────────────────────────────────────────────
-/** Cambia el color manual de los clips de vídeo seleccionados. */
+/** Cambia el color manual de los clips de vídeo seleccionados. Arrastrar un deslizador es un solo paso de deshacer. */
 export function ponerColor(cambios: Partial<ColorManual> | null) {
-  editarSeleccion((c) => ({ color: cambios ? { ...COLOR_NEUTRO, ...(c.color || {}), ...cambios } : undefined }), 'video');
+  editarSeleccion((c) => ({ color: cambios ? { ...COLOR_NEUTRO, ...(c.color || {}), ...cambios } : undefined }), 'video', (fn) => cambiarEnGesto(`color|${cambios && Object.keys(cambios)}`, fn));
 }
 
 /** Textos y gráficos seleccionados (pistas de texto). */

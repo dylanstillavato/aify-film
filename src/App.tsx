@@ -17,6 +17,7 @@ import { PanelChat } from './componentes/PanelChat';
 import { PanelPlantilla } from './componentes/PanelPlantilla';
 import { PanelSonidos } from './componentes/PanelSonidos';
 import { PanelColor } from './componentes/PanelColor';
+import { Medidores } from './componentes/Medidores';
 import { PanelTexto } from './componentes/PanelTexto';
 import { Linea } from './componentes/Linea';
 import { Ordenar } from './componentes/Ordenar';
@@ -274,7 +275,7 @@ export function App() {
       <main className="centro">
         <div className="columna">
           <Pestanas valor={izquierda} cambiar={setIzquierda} opciones={[['medios', 'Medios'], ['sonidos', 'Sonidos'], ['graficos', 'Gráficos'], ['color', 'Color']]} />
-          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : izquierda === 'color' ? <PanelColor /> : <PanelSonidos />}</div>}
+          {izquierda === 'medios' ? <Biblioteca /> : <div className="panel panel-scroll">{izquierda === 'graficos' ? <PanelGraficos /> : izquierda === 'color' ? <><Medidores /><PanelColor /></> : <PanelSonidos />}</div>}
         </div>
         <Visor />
         <div className="columna">

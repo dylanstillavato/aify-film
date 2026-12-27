@@ -26,7 +26,7 @@ import { moverTiemposGrafico } from './parametros-documental.mjs';
  * Lo que es de cada secuencia. Lo demás del proyecto es de todas: medios, estilos de texto, plantilla, look,
  * modo de los subtítulos, sonidos de cada momento, reglas de la IA, cliente y nombre.
  */
-export const DE_CADA_UNA = ['formato', 'fps', 'pistas', 'clips', 'marcadores', 'rango', 'versiones', 'versionActiva', 'ducking', 'sonoridad', 'limitador', 'nota', 'duracionObjetivo'];
+export const DE_CADA_UNA = ['formato', 'fps', 'pistas', 'clips', 'marcadores', 'rango', 'versiones', 'versionActiva', 'ducking', 'sonoridad', 'limitador', 'master', 'nota', 'duracionObjetivo'];
 const PROPIO = new Set(DE_CADA_UNA);
 /** Secuencias dentro de secuencias, contando la de fuera. */
 export const PROFUNDIDAD = 5;
@@ -256,7 +256,7 @@ export function claveSecuencia(p, id, hechas = new Map(), camino = []) {
     // (el tamaño de un color o una textura es el del lienzo de quien lo usa, no el de la secuencia abierta)
     return m.incluido ? [k, m.incluido] : [k, m.ruta, m.clave, m.tipo, m.duracion, m.ancho, m.alto, m.fps, m.vozLimpia ?? null];
   });
-  const clave = `sec${huellaTexto(JSON.stringify([VERSION, s.formato, s.fps, s.ducking !== false, huellaDe(s.pistas), huellaDe(s.clips), p.estilos, p.modoSubtitulos ?? null, medios]))}`;
+  const clave = `sec${huellaTexto(JSON.stringify([VERSION, s.formato, s.fps, s.master ?? 1, s.ducking !== false, huellaDe(s.pistas), huellaDe(s.clips), p.estilos, p.modoSubtitulos ?? null, medios]))}`;
   hechas.set(id, clave);
   return clave;
 }
@@ -323,7 +323,7 @@ export function resolverSecuencias(p) {
     const { medios, clips } = montar({ clips: s.clips, fps: s.fps, medios: suyos }, [...camino, id]);
     const m = {
       ...medioSecuencia(p, id, claves),
-      compuesto: { version: 1, secuencia: true, formato: s.formato, fps: s.fps, origen: 0, pistas: s.pistas, clips, medios, estilos: p.estilos, ...(p.modoSubtitulos ? { modoSubtitulos: p.modoSubtitulos } : {}), ...(p.look !== undefined ? { look: p.look } : {}), ducking: s.ducking !== false },
+      compuesto: { version: 1, secuencia: true, formato: s.formato, fps: s.fps, origen: 0, pistas: s.pistas, clips, medios, estilos: p.estilos, ...(p.modoSubtitulos ? { modoSubtitulos: p.modoSubtitulos } : {}), ...(p.look !== undefined ? { look: p.look } : {}), ...(s.master !== undefined ? { master: s.master } : {}), ducking: s.ducking !== false },
     };
     hechos.set(id, m);
     return m;
@@ -389,8 +389,8 @@ export function contenidoDelTramo(p, a, b) {
   return { ...mezclaDe(p), clips, ...(marcadores.length ? { marcadores } : {}) };
 }
 const mezclaDe = (p) => {
-  const { formato, fps, pistas, ducking, sonoridad, limitador } = p;
-  return contenido({ formato, fps, pistas: pistas.map((t) => (t.bloqueada ? { ...t, bloqueada: false } : t)), ducking, sonoridad, limitador });
+  const { formato, fps, pistas, ducking, sonoridad, limitador, master } = p;
+  return contenido({ formato, fps, pistas: pistas.map((t) => (t.bloqueada ? { ...t, bloqueada: false } : t)), ducking, sonoridad, limitador, master });
 };
 
 /** Los clips elegidos (con su sonido o su vídeo enlazado), empezando en 0. null si no hay ninguno. */

@@ -25,6 +25,9 @@ mientras cortas. La IA es tu Claude: la cuenta que ya tienes en Claude Code, sin
   Con su propia línea de tiempo: keyframes de sitio, escala, giro, opacidad, tamaño, color y trazado en cada
   elemento, «Grabar keyframes» (G), trayectoria en el lienzo y editor de curvas; P, S, R, T, U, J y K como en After.
 - **Vídeo y audio enlazados**: un bruto con sonido en V1 arrastra su voz a A1; Alt para tocar solo uno.
+- **Mezclador** (el vúmetro de la derecha de la línea de tiempo): volumen, panorámica, silencio y solo de cada
+  pista y máster, con vúmetros y LUFS. Lo que se oye es lo que se exporta (el solo también).
+- **Medidores de color** (pestaña Color): histograma, forma de onda, RGB y vectorscopio de lo que se ve en el visor.
 - **Vista previa fluida con 4K LOG**: proxies 720p automáticos (codificador del Mac),
   dos reproductores por pista para que los jump cuts del mismo bruto no se noten.
 - **Formatos** 9:16 (con la zona segura de Instagram), 16:9 y 4:3, con encuadre por clip (zoom y posición).

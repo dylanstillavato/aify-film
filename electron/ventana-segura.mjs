@@ -40,7 +40,8 @@ export function cargarInterfaz(win, hash = '') {
 
 // Lo que pide la interfaz: copiar el texto de la publicación, la lista de fuentes del Mac y saber por dónde
 // suena (salidaAudio.mjs). «media» solo se consulta para los nombres de las salidas: nunca se da el micro.
-const PERMISOS = new Set(['clipboard-sanitized-write', 'local-fonts', 'speaker-selection']);
+// «display-capture» es para los medidores de color (src/capturaVisor.ts), y solo les da su propia ventana.
+const PERMISOS = new Set(['clipboard-sanitized-write', 'local-fonts', 'speaker-selection', 'display-capture']);
 
 export function blindarVentanas() {
   app.on('web-contents-created', (_e, wc) => {
@@ -55,6 +56,8 @@ export function blindarVentanas() {
   });
   const ses = session.defaultSession;
   ses.setPermissionRequestHandler((wc, permiso, si) => si(PERMISOS.has(permiso) && esInterfaz(wc.getURL())));
+  // Nunca la pantalla ni otra ventana: la interfaz puede verse a sí misma, sin sonido, y nada más.
+  ses.setDisplayMediaRequestHandler((r, dar) => dar(r.frame && r.videoRequested && !r.audioRequested && !r.frame.parent && esInterfaz(r.frame.url) ? { video: r.frame } : {}));
   ses.setPermissionCheckHandler((wc, permiso) => (PERMISOS.has(permiso) || permiso === 'media') && (!wc || esInterfaz(wc.getURL())));
 }
 
