@@ -1801,12 +1801,19 @@ export function construirGrafo(proyecto, op = {}) {
       // La música baja sola mientras hay voz y vuelve en los silencios. Como mucho 6 dB (mix=0.5
       // deja la mitad sin comprimir): con 10-15 dB, en un vídeo hablado de principio a fin la
       // música desaparecía en la exportación aunque en la vista previa se oyera bien.
-      const llave = `llave${k++}`;
+      let llave = `llave${k++}`;
+      const unClip = (llaves.length || porPapel.voz.length) === 1; // las demás mezclas ya duran todo el vídeo
       if (llaves.length) mezclar(llaves, llave);
       else {
         const v2 = `v${k++}`;
         filtros.push(`[${voz}]asplit=2[${v2}][${llave}]`);
         voz = v2;
+      }
+      if (unClip) {
+        // El compresor acaba con la primera de sus dos entradas: con un solo clip de voz más corto que la
+        // música, la música se callaba al acabar la voz.
+        filtros.push(`[${llave}]apad=whole_dur=${n(total)}[${llave}s]`);
+        llave += 's';
       }
       const dk = `duck${k++}`;
       filtros.push(`[${musica}][${llave}]sidechaincompress=threshold=0.03:ratio=4:attack=40:release=400:makeup=1:mix=0.5[${dk}]`);

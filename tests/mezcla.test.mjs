@@ -172,6 +172,13 @@ test('el fader va después de que la voz baje la música, y mover el de la voz n
   mismoDb(dos[6000][0], 0.025, 'voz tocada');
 });
 
+test('con un solo clip de voz, la música sigue cuando la voz acaba', () => {
+  for (const voz of [{}, { volumen: 0.5 }]) {
+    const r = exportado(proy([pista('a1', 'voz', voz), pista('a2', 'musica')], [{ ...clip('voz', 'a1'), dur: 0.4 }, clip('mus', 'a2')]));
+    assert.ok(M.aDb(r[1000][0] / 0.1) > -1.5, `la música no se corta (${r[1000][0]})`);
+  }
+});
+
 test('la mezcla no rehace los trozos de vídeo que ya están exportados', () => {
   const p = proy([pista('a1', 'voz')], [clip('voz', 'a1')]);
   const v = { fa: 0, fb: 60, a: 0, b: 2 };
