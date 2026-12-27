@@ -90,19 +90,16 @@ export function histograma(m) {
   return h;
 }
 /**
- * La curva del histograma para pintarla: media de cinco niveles. La luma del vídeo tiene 220 niveles y no 256, y
- * sin esto saldría un peine de huecos que no está en la imagen.
+ * La curva del histograma para pintarla: media de siete niveles. La luma del vídeo tiene 220 niveles y no 256: queda
+ * un hueco cada siete, y sin esto saldría un peine que no está en la imagen.
  */
 export function suavizar(h) {
   const out = new Float32Array(256);
   for (let i = 0; i < 256; i++) {
-    let [s, p] = [0, 0];
-    for (let d = -2; d <= 2; d++) {
-      if (i + d < 0 || i + d > 255) continue;
-      s += h[i + d] * (3 - Math.abs(d));
-      p += 3 - Math.abs(d);
-    }
-    out[i] = s / p;
+    let s = 0;
+    let n = 0;
+    for (let j = Math.max(0, i - 3); j <= Math.min(255, i + 3); j++, n++) s += h[j];
+    out[i] = s / n;
   }
   return out;
 }
@@ -177,5 +174,5 @@ export function trazar(rejilla, ancho, alto, [r, g, b], ref, rgba, { abajo = fal
   }
   return rgba;
 }
-// Un punto suelto se ve (un cuarto del brillo) y mil no queman: 1 − e^(−x).
-const TABLA_BRILLO = Float32Array.from({ length: 1024 }, (_, i) => 0.12 + 0.88 * (1 - Math.exp((-i / 128) * 1.1)));
+// Un punto suelto se ve y mil no queman: 1 − e^(−x).
+const TABLA_BRILLO = Float32Array.from({ length: 1024 }, (_, i) => 0.1 + 0.68 * (1 - Math.exp((-i / 128) * 0.7)));

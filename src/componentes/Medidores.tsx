@@ -220,7 +220,7 @@ function ponerTraza(g: CanvasRenderingContext2D, cual: string, w: number, h: num
   g.globalCompositeOperation = 'lighter';
   g.drawImage(aux, x, y, ancho, alto);
   // El halo del fósforo: un color liso es un solo punto y sin él no se vería.
-  g.filter = 'blur(1px) brightness(1.8)';
+  g.filter = 'blur(0.8px) brightness(0.9)';
   g.drawImage(aux, x, y, ancho, alto);
   g.filter = 'none';
   g.globalCompositeOperation = 'source-over';

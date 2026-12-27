@@ -91,8 +91,8 @@ test('el histograma para pintar no lleva peine y conserva la cuenta', () => {
   assert.ok([...h].filter((n) => !n).length === 36);
   const s = M.suavizar(h);
   const medio = [...s].slice(10, 246);
-  assert.ok(Math.min(...medio) > 60, `sin huecos (${Math.min(...medio)})`);
-  cerca([...s].reduce((a, b) => a + b, 0), 22000, 300);
+  assert.ok(Math.max(...medio) - Math.min(...medio) < 20, `plana (${Math.min(...medio)}-${Math.max(...medio)})`);
+  cerca([...s].reduce((a, b) => a + b, 0), 22000, 400);
 });
 
 test('la traza: lo que no hay no se pinta, más cuentas brillan más y el negro va abajo', () => {
